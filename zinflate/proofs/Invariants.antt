@@ -3,15 +3,18 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.zinflate.crate.given use 
     bits-impl-Bits-number-given, bits-impl-Bits-symbol-given, decode-impl-State-repeat-given,
-    decode-impl-State-set_first-given, stream-impl-State-feed-given, stream-impl-State-run-given
-from Rattle.common.specs.Codes use lengths_of
+    decode-impl-State-set_first-given, stream-impl-State-feed-given, stream-impl-State-run-given,
+    decode-impl-State-burst-given,
+    table-fill-given
+from Rattle.zinflate.specs.Burst use Looped, Turning
+from Rattle.zinflate.specs.Table use Quick, code_lengths, lengths_of
 from Rattle.format.specs.Deflate use length_code
 from Rattle.lemmas.specs.HeaderLaws use AllLe
-from native.List use replicate, take
+from native.List use get_or, replicate, take
 from Rattle.zinflate.specs.Loading use Near
 from Rattle.zinflate.specs.Feeding use Fed
 from Rattle.zinflate.specs.State use Follows, Loads, work
-from RattleGenerated.Prelude use length, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use length, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
 
 abbrev pub bits-impl-Bits-number {𝓁} : bits-impl-Bits-number-given {𝓁, _}
 bits-impl-Bits-number = record {
@@ -53,4 +56,23 @@ abbrev pub stream-impl-State-feed {𝓁} : stream-impl-State-feed-given {𝓁, _
 stream-impl-State-feed = record {
   turns = λ now. Fed now.input.now now.args.self.old now.self.old now.at now.out.old now.wrote;
   turns-measure = λ now. 2 * (length now.out - now.wrote) + (1 - (now.self.end - now.self.sent));
+}
+
+abbrev pub table-fill {𝓁} : table-fill-given {𝓁, _}
+table-fill = record {
+  lengths = λ now. 1 ≤ now.bits × Quick (code_lengths now.code.now) now.quick.old;
+  lengths-measure = λ now. 11 - now.bits;
+  symbols = λ now. get_or now.code.now.first now.bits 0 ≤ now.k × Quick (code_lengths now.code.now) now.quick.old;
+  symbols-measure = λ now. get_or now.code.first (now.bits + 1) 0 - now.k;
+  places = λ now. now.at % 2 ^ now.bits ≡ get_or now.code.now.words now.k 0 % 2 ^ now.bits
+    × Quick (code_lengths now.code.now) now.quick.old;
+  places-measure = λ now. 1024 - now.at;
+}
+
+abbrev pub decode-impl-State-burst {𝓁} : decode-impl-State-burst-given {𝓁, _}
+decode-impl-State-burst = record {
+  loads = λ now. Looped now.input.now now.args.self.old now.args.at.old now.self.old now.at.old;
+  loads-measure = λ now. work (length now.input) now.self now.at;
+  turns = λ now. Turning now.self-initial.old now.word-initial now.all now.self.old now.word now.left;
+  turns-measure = λ now. now.left;
 }

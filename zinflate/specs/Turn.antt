@@ -1,0 +1,192 @@
+-- A literal or a whole match, taken from bits that are all there.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.format.specs.Deflate use copy_back
+from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
+from Rattle.lemmas.specs.Base use
+    Bool, List, Option, [], ap, length, leb, ltb, mod-lt, no_eqb, no_ltb, none, pow_pos, refl, some, subst, sym, set,
+    take, length-take, yes_leb, yes_ltb, ◌++◌, ◌==◌, ◌∙◌, ◌∷◌, ◌≡◌
+from Rattle.lemmas.specs.HuffmanLaws use Code
+from Rattle.lemmas.specs.Look use At, At-short
+from Rattle.lemmas.specs.TableLaws use length_bounds
+from Rattle.lemmas.specs.Words use pick_no, pick_yes
+from Rattle.zinflate.specs.Buffer use ahead, ahead-take, found
+from Rattle.zinflate.specs.Next use At as Point, go_on, number_go, symbol_go
+from Rattle.zinflate.specs.Resume use Dist, DistExtra, LenExtra, Place, Symbol, resume
+from Rattle.zinflate.specs.State use Codes, Room, place, place_of, written
+from Rattle.zinflate.specs.Table use lengths_of
+from Rattle.zinflate.specs.Arms use set_take
+from Rattle.zinflate.types use decode-Mode as Mode, decode-State as State
+from native.Nat use div-div-eq-div-mul, pow-add
+from native.List use length-set
+
+abbrev pub grown : State → (window : List ℕ) (end : ℕ) → State
+grown s window end = record {
+  bits = s.bits; mode = s.mode; last = s.last; main = s.main; back = s.back; given = s.given; lengths = s.lengths;
+  window = window; end = end; sent = s.sent;
+}
+
+pub record Ready (s : State) : Type 0 where
+  pub symbol : s.mode ≡ Mode.Symbol
+  pub codes : Codes s
+  pub room : Room s
+  pub size : length s.window ≡ 65536
+
+-- From the c bits of w it wrote some output, and c' bits are left, which are w'.
+pub record Turned (s : State) (w c : ℕ) (s' : State) (w' c' : ℕ) : Type 0 where
+  pub state : s' ≡ grown s s'.window s'.end
+  pub range : s.end ≤ s'.end × s'.end ≤ 65536
+  pub size : length s'.window ≡ 65536
+  pub fewer : c' ≤ c
+  pub word : w' ≡ w / 2 ^ (c - c')
+  pub same : (rest : List ℕ)
+      → resume (place s) (written s) (ahead w c rest) ≡ resume (place s) (written s') (ahead w' c' rest)
+
+abbrev pub Turns : (s : State) (w c : ℕ) (s' : State) → Option (ℕ × ℕ) → Type 0
+Turns s w c s' none = s' ≡ s
+Turns s w c s' (some (w', c')) = Turned s w c s' w' c' × c' < c
+
+pub shifted : (w a b : ℕ) → w / 2 ^ a / 2 ^ b ≡ w / 2 ^ (a + b)
+shifted w a b = div-div-eq-div-mul w (2 ^ a) (2 ^ b) ∙ ap (λ d. w / d) (sym (pow-add 2 a b))
+
+mod _ (last : Bool) (ls ds : List ℕ) (code : Code ls) (out : List ℕ) (w c v n : ℕ) (a : At ls v n w) (h : n ≤ c) where
+  pub literal : v < 256 → (rest : List ℕ)
+      → resume (Symbol last ls ds) out (ahead w c rest)
+        ≡ resume (Symbol last ls ds) (out ++ [ v ]) (ahead (w / 2 ^ n) (c - n) rest)
+  literal small rest =
+      let r = ahead (w / 2 ^ n) (c - n) rest in
+      symbol_go (Symbol last ls ds) out (ahead w c rest) v r tt (found ls code w c rest v n a h)
+      ∙ ap (λ (p : Point). go_on p r) (pick_yes (ltb v 256) _ _ (yes_ltb small))
+
+  pub length_symbol : 257 ≤ v × v ≤ 285 → (rest : List ℕ)
+      → resume (Symbol last ls ds) out (ahead w c rest)
+        ≡ resume (LenExtra last ls ds (v - 257)) out (ahead (w / 2 ^ n) (c - n) rest)
+  length_symbol range rest =
+      let r = ahead (w / 2 ^ n) (c - n) rest in
+      symbol_go (Symbol last ls ds) out (ahead w c rest) v r tt (found ls code w c rest v n a h)
+      ∙ ap (λ (p : Point). go_on p r)
+          (pick_no (ltb v 256) _ _ (no_ltb omega)
+            ∙ pick_no (v == 256) _ _ (no_eqb omega)
+            ∙ ap (λ (p : Place). (p, out)) (pick_yes (leb v 285) _ _ (yes_leb range.1)))
+
+pub length_bits : (last : Bool) (ls ds out : List ℕ) (k w c : ℕ) → length_extra k ≤ c → (rest : List ℕ)
+    → resume (LenExtra last ls ds k) out (ahead w c rest)
+      ≡ resume (Dist last ls ds (length_base k + w % 2 ^ length_extra k)) out
+          (ahead (w / 2 ^ length_extra k) (c - length_extra k) rest)
+length_bits last ls ds out k w c h rest =
+    let e = length_extra k in
+    ap (resume (LenExtra last ls ds k) out) (ahead-take w c e rest h)
+    ∙ number_go (LenExtra last ls ds k) out (w % 2 ^ e) (ahead (w / 2 ^ e) (c - e) rest) tt (mod-lt _ (pow_pos e))
+
+pub distance_symbol : (last : Bool) (ls ds : List ℕ) (code : Code ds) (out : List ℕ) (len w c v n : ℕ)
+    → At ds v n w
+    → n ≤ c
+    → v < 30
+    → (rest : List ℕ)
+    → resume (Dist last ls ds len) out (ahead w c rest)
+      ≡ resume (DistExtra last ls ds len v) out (ahead (w / 2 ^ n) (c - n) rest)
+distance_symbol last ls ds code out len w c v n a h small rest =
+    let r = ahead (w / 2 ^ n) (c - n) rest in
+    symbol_go (Dist last ls ds len) out (ahead w c rest) v r tt (found ds code w c rest v n a h)
+    ∙ ap (λ (p : Place). resume p out r) (pick_yes (leb v 29) _ _ (yes_leb omega))
+
+pub distance_bits : (last : Bool) (ls ds out : List ℕ) (len k w c : ℕ)
+    → distance_extra k ≤ c
+    → distance_base k + w % 2 ^ distance_extra k ≤ length out
+    → (rest : List ℕ)
+    → resume (DistExtra last ls ds len k) out (ahead w c rest)
+      ≡ resume (Symbol last ls ds) (copy_back len (distance_base k + w % 2 ^ distance_extra k) out)
+          (ahead (w / 2 ^ distance_extra k) (c - distance_extra k) rest)
+distance_bits last ls ds out len k w c h inside rest =
+    let e = distance_extra k in
+    let r = ahead (w / 2 ^ e) (c - e) rest in
+    ap (resume (DistExtra last ls ds len k) out) (ahead-take w c e rest h)
+    ∙ number_go (DistExtra last ls ds len k) out (w % 2 ^ e) r tt (mod-lt _ (pow_pos e))
+    ∙ ap (λ (p : Point). go_on p r) (pick_yes (leb (distance_base k + w % 2 ^ e) (length out)) _ _ (yes_leb inside))
+
+-- ---- what `turn` does
+
+pub place_symbol : (s : State) → s.mode ≡ Mode.Symbol → place s ≡ Symbol s.last (lengths_of s.main) (lengths_of s.back)
+place_symbol s e = ap (λ m. place_of m s) e
+
+mod _ (s : State) (ready : Ready s) (w c v n : ℕ) (enough : 48 ≤ c) (a : At (lengths_of s.main) v n w) where
+  abbrev ls : List ℕ
+  ls = lengths_of s.main
+
+  abbrev ds : List ℕ
+  ds = lengths_of s.back
+
+  short : n ≤ 15
+  short = At-short ls v n w ready.codes.0.code a
+
+  pub turn_literal : (window : List ℕ)
+      → v < 256
+      → window ≡ set s.window s.end v
+      → Turned s w c (grown s window (s.end + 1)) (w / 2 ^ n) (c - n) × c - n < c
+  turn_literal window small is =
+      (record {
+        state = refl;
+        range = omega ready.room;
+        size = ap length is ∙ length-set s.window s.end v ∙ ready.size;
+        fewer = omega;
+        word = ap (λ k. w / 2 ^ k) {x = n} {y = c - (c - n)} (omega (short, enough));
+        same = λ rest. rw (place_symbol s ready.symbol)
+          (literal s.last ls ds ready.codes.0.code (written s) w c v n a (omega (short, enough)) small rest
+            ∙ ap (λ out. resume (Symbol s.last ls ds) out (ahead (w / 2 ^ n) (c - n) rest))
+                (sym (ap (take (s.end + 1)) is ∙ set_take s.window s.end v (omega (ready.size, ready.room)))));
+      }, omega (a.some, enough))
+
+  mod _ (range : 257 ≤ v × v ≤ 285) where
+    abbrev k : ℕ
+    k = v - 257
+
+    abbrev e : ℕ
+    e = length_extra k
+
+    abbrev w1 : ℕ
+    w1 = w / 2 ^ n
+
+    abbrev w2 : ℕ
+    w2 = w1 / 2 ^ e
+
+    abbrev len : ℕ
+    len = length_base k + w1 % 2 ^ e
+
+    pub match_long : len ≤ 258
+    match_long = omega (length_bounds k omega, mod-lt w1 (pow_pos e))
+
+    pub turn_match : (d m : ℕ) (window : List ℕ) (end : ℕ)
+        → e ≤ 5
+        → At ds d m w2
+        → d < 30
+        → distance_extra d ≤ 13
+        → distance_base d + w2 / 2 ^ m % 2 ^ distance_extra d ≤ s.end
+        → length window ≡ 65536
+        → end ≡ s.end + len
+        → take end window ≡ copy_back len (distance_base d + w2 / 2 ^ m % 2 ^ distance_extra d) (written s)
+        → Turned s w c (grown s window end) (w2 / 2 ^ m / 2 ^ distance_extra d) (c - n - e - m - distance_extra d)
+          × c - n - e - m - distance_extra d < c
+    turn_match d m window end few b far few' inside size ends wrote =
+        let f = distance_extra d in
+        let short' : m ≤ 15 = At-short ds d m w2 ready.codes.1.code b in
+        let out = written s in
+        (record {
+          state = refl;
+          range = omega (ends, match_long, ready.room);
+          size = size;
+          fewer = omega;
+          word =
+              shifted (w1 / 2 ^ e) m f ∙ shifted w1 e (m + f) ∙ shifted w n (e + (m + f))
+              ∙ ap (λ k. w / 2 ^ k) {x = n + (e + (m + f))} {y = c - (c - n - e - m - f)}
+                  (omega (short, short', few, few', enough));
+          same = λ rest. rw (place_symbol s ready.symbol)
+            (length_symbol s.last ls ds ready.codes.0.code out w c v n a (omega (short, enough)) range rest
+              ∙ length_bits s.last ls ds out k w1 (c - n) (omega (short, enough, few)) rest
+              ∙ distance_symbol s.last ls ds ready.codes.1.code out len w2 (c - n - e) d m b
+                  (omega (short, short', enough, few)) far rest
+              ∙ distance_bits s.last ls ds out len d (w2 / 2 ^ m) (c - n - e - m)
+                  (omega (short, short', enough, few, few'))
+                  (omega (length-take s.end s.window, ready.size, ready.room, inside)) rest
+              ∙ ap (λ o. resume (Symbol s.last ls ds) o
+                    (ahead (w2 / 2 ^ m / 2 ^ f) (c - n - e - m - f) rest)) (sym wrote));
+        }, omega (a.some, enough))

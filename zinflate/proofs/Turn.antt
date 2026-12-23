@@ -1,0 +1,266 @@
+-- Taking a literal or a match from bits that are all there
+from RattleGenerated.Prelude use ThisTarget
+mod Turn ⦃this_target : ThisTarget⦄ where
+
+from Rattle.zinflate.crate.needs use
+    bits-split-overflow_sub-result-goal, bits-split-returns-goal,
+    decode-impl-State-turn-copy_exact-end-requires-clause-room-goal, decode-impl-State-turn-overflow_add-distance-goal,
+    decode-impl-State-turn-overflow_add-len-goal, decode-impl-State-turn-returns-goal,
+    decode-impl-State-turn-returns-then-symbol-lt256-goal, decode-impl-State-burst-known-28,
+    decode-impl-State-burst-loads-preserved-goal, decode-impl-State-burst-loads-smaller-goal,
+    decode-impl-State-burst-returns-then-left-all-goal, decode-impl-State-burst-turns-init-goal,
+    decode-impl-State-burst-turns-preserved-goal
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use bit_and
+from Rattle.format.specs.Deflate use copy_back
+from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
+from Rattle.lemmas.specs.Base use
+    inl, inr, List, Option, ap, drop, length-drop, length-take, subst₂, length, none, ◌≢◌, mod-lt, pow_pos, refl, set,
+    subst, sym, take, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.Look use At
+from Rattle.lemmas.specs.TableLaws use length_bounds
+from Rattle.zinflate.specs.Table use lengths_of
+from Rattle.zinflate.specs.Turn use Turned, Turns, match_long, turn_literal, turn_match
+from Rattle.zinflate.specs.Burst use Bursts, Looped, Turning, burst_ends, turned_refl, turned_symbol, turned_trans
+from Rattle.zinflate.specs.Loading use taken_clean
+from native.Bits use bit_and-two-pow-sub-one
+from Rattle.core.specs.Sequences.Slice use Gets
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.zinflate.specs.State use work
+from Rattle.zinflate.specs.Stepping use follows_trans
+from Rattle.zinflate.types use decode-State as State
+from native.Nat use add-mul, mul-le-mul_right, pow-add, pow-le-pow_right
+
+small_power : (k : ℕ) → k ≤ 16 → 1 * 2 ^ k % 2 ^ 64 ≡ 2 ^ k
+small_power k h =
+    let most : 2 ^ k ≤ 2 ^ 16 = pow-le-pow_right {n = 2} omega h in
+    omega
+
+pub bits-split-overflow_sub-result {𝓁} : bits-split-overflow_sub-result-goal {𝓁}
+bits-split-overflow_sub-result known =
+    let k = known.args.k in
+    omega (small_power k known.requires.short, pow_pos k)
+
+pub bits-split-returns {𝓁} : bits-split-returns-goal {𝓁}
+bits-split-returns known =
+    let k = known.args.k in
+    (ap (λ y. bit_and known.args.word (y - 1)) (small_power k known.requires.short)
+      ∙ bit_and-two-pow-sub-one k known.args.word, refl)
+
+pub decode-impl-State-turn-returns-then-symbol-lt256 {𝓁} : decode-impl-State-turn-returns-then-symbol-lt256-goal {𝓁}
+decode-impl-State-turn-returns-then-symbol-lt256 known =
+    let s = known.args.self.old in
+    let found = known.find-symbol.ensures.some known.if-length-eq0.is in
+    rw (known.end-self, known.after.is)
+      (turn_literal s known.requires.ready known.args.word known.args.left _ _ known.requires.enough.0 found
+        known.borrow-deref_mut.new known.if-symbol-lt256.is
+        (sym known.deref_mut.ensures.after ∙ known.end-value
+          ∙ ap (λ l. set l s.end known.find-symbol.result.0) known.deref_mut.ensures.before))
+
+pub decode-impl-State-turn-overflow_add-len {𝓁} : decode-impl-State-turn-overflow_add-len-goal {𝓁}
+decode-impl-State-turn-overflow_add-len known =
+    let k = known.find-symbol.result.0 - 257 in
+    let e = known.length_extra-bits.result in
+    let much : 2 ^ e ≤ 2 ^ 5 = pow-le-pow_right {n = 2} omega known.length_extra-bits.ensures.bound in
+    omega (known.length_base.ensures.value, length_bounds k (omega (known.if-symbol-ge286.is)),
+      known.split-more.ensures.value.0, mod-lt known.after.result (pow_pos e), much, known.wide_words.address_space)
+
+pub decode-impl-State-turn-overflow_add-distance {𝓁} : decode-impl-State-turn-overflow_add-distance-goal {𝓁}
+decode-impl-State-turn-overflow_add-distance known =
+    let e = known.distance_extra-far_bits.result in
+    let much : 2 ^ e ≤ 2 ^ 13 = pow-le-pow_right {n = 2} omega known.distance_extra-far_bits.ensures.bound in
+    omega (known.distance_base.ensures.bound, known.split-more-2.ensures.value.0,
+      mod-lt (known.split-more.result.1 / 2 ^ known.find-far.result.1) (pow_pos e), much, known.wide_words.address_space)
+
+-- The length in the code is the one of the format.
+long : (r e x w k n word : ℕ)
+    → r ≡ length_base k
+    → e ≡ length_extra k
+    → x ≡ w % 2 ^ e
+    → w ≡ word / 2 ^ n
+    → r + x ≡ length_base k + word / 2 ^ n % 2 ^ length_extra k
+long r e x w k n word a b c d = rw (a, c, b, d) refl
+
+pub decode-impl-State-turn-copy_exact-end-requires-clause-room {𝓁} : decode-impl-State-turn-copy_exact-end-requires-clause-room-goal {𝓁}
+decode-impl-State-turn-copy_exact-end-requires-clause-room known =
+    let s = known.args.self.old in
+    let ready = known.requires.ready in
+    let n = known.find-symbol.result.1 in
+    let found = known.find-symbol.ensures.some known.if-length-eq0.is in
+    let range : 257 ≤ known.find-symbol.result.0 × known.find-symbol.result.0 ≤ 285 =
+      omega (known.if-symbol-lt256.is, known.if-symbol-eq256.is, known.if-symbol-ge286.is) in
+    omega (known.len.is, match_long s ready known.args.word known.args.left _ n known.requires.enough.0 found range,
+      long known.length_base.result known.length_extra-bits.result known.split-more.result.0 known.after.result
+        (known.find-symbol.result.0 - 257) n known.args.word known.length_base.ensures.value
+        known.length_extra-bits.ensures.value known.split-more.ensures.value.0 known.after.is,
+      ready.room, ap length known.deref_mut-2.ensures.before, ready.size)
+
+pub decode-impl-State-turn-returns {𝓁} : decode-impl-State-turn-returns-goal {𝓁}
+decode-impl-State-turn-returns known =
+    let s = known.args.self.old in
+    let n = known.find-symbol.result.1 in
+    let k = known.find-symbol.result.0 - 257 in
+    let m = known.find-far.result.1 in
+    let d = known.find-far.result.0 in
+    let word = known.args.word in
+    let e = known.length_extra-bits.result in
+    let f = known.distance_extra-far_bits.result in
+    let found = known.find-symbol.ensures.some known.if-length-eq0.is in
+    let range : 257 ≤ known.find-symbol.result.0 × known.find-symbol.result.0 ≤ 285 =
+      omega (known.if-symbol-lt256.is, known.if-symbol-eq256.is, known.if-symbol-ge286.is) in
+    let e' = known.length_extra-bits.ensures.value in
+    let f' = known.distance_extra-far_bits.ensures.value in
+    let after = known.after.is in
+    let back : known.split-more.result.1 ≡ word / 2 ^ n / 2 ^ length_extra k =
+      known.split-more.ensures.value.1 ∙ λ i. after i / 2 ^ e' i in
+    let run = known.len.is
+      ∙ long known.length_base.result e known.split-more.result.0 known.after.result k n word
+          known.length_base.ensures.value e' known.split-more.ensures.value.0 after in
+    let far : known.distance.result ≡ distance_base d + word / 2 ^ n / 2 ^ length_extra k / 2 ^ m % 2 ^ distance_extra d =
+      known.distance.is ∙ λ i. known.distance_base.ensures.value i
+        + (known.split-more-2.ensures.value.0 ∙ λ j. back j / 2 ^ m % 2 ^ f' j) i in
+    rw (known.end-self, known.split-more-2.ensures.value.1, back, e', f')
+      (turn_match s known.requires.ready word known.args.left _ n known.requires.enough.0 found range d m
+        known.borrow-deref_mut-2.new known.copy_exact-end.result
+        (omega (known.length_extra-bits.ensures.bound, e'))
+        (subst (At (lengths_of s.back) d m) back (known.find-far.ensures.some known.if-far_length-eq0.is))
+        known.if-far-ge30.is
+        (omega (known.distance_extra-far_bits.ensures.bound, f'))
+        (omega (far, known.if-distance-end.is))
+        (ap length (sym known.deref_mut-2.ensures.after) ∙ known.deref_mut-2.range-last_length
+          ∙ ap length known.deref_mut-2.ensures.before ∙ known.requires.ready.size)
+        (known.copy_exact-end.ensures.end ∙ ap (λ l. s.end + l) run)
+        (ap (take known.copy_exact-end.result) (sym known.deref_mut-2.ensures.after)
+          ∙ known.copy_exact-end.ensures.written
+          ∙ λ i. copy_back (run i) (far i) (take s.end (known.deref_mut-2.ensures.before i))))
+
+-- ---- burst
+
+-- The word that is loaded
+loaded : (w c x r : ℕ)
+    → w < 2 ^ c
+    → c < 8
+    → r ≡ w + x % (1 * 2 ^ 56 % 2 ^ 64) * 2 ^ c % 2 ^ 64
+    → r ≡ w + x % 2 ^ 56 * 2 ^ c × r < 2 ^ (c + 56)
+loaded w c x r small few is =
+    let v = x % 2 ^ 56 in
+    let below : (v + 1) * 2 ^ c ≤ 2 ^ 56 * 2 ^ c = mul-le-mul_right (2 ^ c) (omega (mod-lt x (pow_pos 56))) in
+    let sum : 2 ^ (c + 56) ≡ 2 ^ c * 2 ^ 56 = pow-add 2 c 56 in
+    let most : 2 ^ (c + 56) ≤ 2 ^ 63 = pow-le-pow_right {n = 2} omega {i = c + 56} {j = 63} omega in
+    let total : w + v * 2 ^ c < 2 ^ (c + 56) = omega (add-mul v 1 (2 ^ c), below, sum, small) in
+    let word : r ≡ w + v * 2 ^ c = omega (is, total, most) in
+    (word, omega (word, total))
+
+pub decode-impl-State-burst-turns-init {𝓁} : decode-impl-State-burst-turns-init-goal {𝓁}
+decode-impl-State-burst-turns-init known =
+    let s = known.loads.self in
+    let fine = known.loads.invariant.bursts.follows.fine in
+    record {
+      turned = turned_refl s known.word.result known.all.result fine.inside.1 fine.sizes.0;
+      below = rw known.all.is
+        (loaded s.bits.word s.bits.count known.from_le_bytes.result known.word.result fine.clean known.loads-test.is
+          known.word.is).1;
+      still = λ _. refl;
+    }
+
+pub decode-impl-State-burst-turns-preserved {𝓁} : decode-impl-State-burst-turns-preserved-goal {𝓁}
+decode-impl-State-burst-turns-preserved known =
+    let s = known.loads.self in
+    let t = known.turns.invariant in
+    let new = subst (Turns known.turns.self known.turns.word known.turns.left known.borrow-turn.new) known.in-Some-turn.is
+      known.turn-rest.ensures.value in
+    record {
+      turned = turned_trans s known.word.result known.all.result known.turns.self known.turns.word known.turns.left
+        known.borrow-turn.new known.in-Some-turn.field-0.0 known.in-Some-turn.field-0.1 known.loads.invariant.symbol
+        t.turned new.0;
+      below = rw new.0.word (subst (λ d. known.turns.word / 2 ^ (known.turns.left - known.in-Some-turn.field-0.1) < 2 ^ d)
+        {x = known.turns.left - (known.turns.left - known.in-Some-turn.field-0.1)} {y = known.in-Some-turn.field-0.1} (omega new.0.fewer)
+        (taken_clean known.turns.word known.turns.left (known.turns.left - known.in-Some-turn.field-0.1) omega t.below));
+      still = λ same. absurd (omega (new.1, t.turned.fewer, same));
+    }
+
+-- If `turn` does nothing, the state is the one before.
+stays : (s : State) (w c : ℕ) (s' : State) (r : Option (ℕ × ℕ)) → Turns s w c s' r → r ≡ none → s' ≡ s
+stays s w c s' r t e = subst (Turns s w c s') e t
+
+-- What the loop did with eight bytes. `state` is how the loop left the state.
+mod _ (input : List ℕ) (start s : State) (at0 at x word all : ℕ) (s' after : State) (w' c' : ℕ)
+    (loop : Looped input start at0 s at)
+    (few : s.bits.count < 8)
+    (next : List ℕ)
+    (bytes : little_endian 8 x ≡ next)
+    (front : next ≡ take 8 (drop at input))
+    (long : at + 8 ≤ length input)
+    (is : word ≡ s.bits.word + x % (1 * 2 ^ 56 % 2 ^ 64) * 2 ^ s.bits.count % 2 ^ 64)
+    (count : all ≡ s.bits.count + 56)
+    (turning : Turning s word all s' w' c')
+    (state : after ≡ s')
+    (some : c' ≢ all)
+  where
+  ends : (b : ℕ)
+      → b ≡ w' % 2 ^ (c' % 8)
+      → Looped input start at0 (record after { bits = record { word = b; count = c' % 8; } }) (at + (7 - c' / 8))
+        × work (length input) (record after { bits = record { word = b; count = c' % 8; } }) (at + (7 - c' / 8))
+          < work (length input) s at
+  ends b low =
+      let fine = loop.bursts.follows.fine in
+      let w = (loaded s.bits.word s.bits.count x word fine.clean few is).0 in
+      let t = subst (λ a. Turned s a (s.bits.count + 56) s' w' c') w
+        (subst (λ a. Turned s word a s' w' c') count turning.turned) in
+      let done = burst_ends input s at fine loop.symbol few x (bytes ∙ front) long s' w' c' t (omega (some, count)) in
+      rw (state, low) (record {
+        bursts = record {
+          follows = follows_trans input start s _ at0 at _ loop.bursts.follows done.0.follows;
+          less = omega (loop.bursts.less, done.1);
+        };
+        symbol = turned_symbol s _ _ s' w' c' t loop.symbol;
+      }, done.1)
+
+eight : (input next : List ℕ) (at : ℕ) → at ≤ length input → next ≡ take 8 (drop at input) → length next ≡ 8 → at + 8 ≤ length input
+eight input next at l e n = omega (l, n, ap length e, length-take 8 (drop at input), length-drop at input)
+
+-- Both goals at the end of the loop
+after_load {𝓁} : (known : decode-impl-State-burst-known-28 {𝓁})
+    → Looped known.args.input.now known.args.self.old known.args.at.old
+        (record known.after-turns.self { bits = record { word = known.split.result.0; count = known.turns.left % 8; } })
+        (known.loads.at + (7 - known.turns.left / 8))
+      × work (length known.args.input.now)
+          (record known.after-turns.self { bits = record { word = known.split.result.0; count = known.turns.left % 8; } })
+          (known.loads.at + (7 - known.turns.left / 8))
+        < work (length known.args.input.now) known.loads.self known.loads.at
+after_load known =
+    let input = known.args.input.now in
+    let state : known.after-turns.self ≡ known.turns.self = elim known.after-turns.branch [
+      | inl way ↦ way.self-is ∙ stays known.turns.self known.turns.word known.turns.left way.borrow-turn.new
+          way.turn-rest.result way.turn-rest.ensures.value way.in-None-turn.is
+      | inr way ↦ way.self-is
+    ] in
+    let next = known.in-Some.field-0.0.now in
+    let gets = subst (Gets (8 ≤ length known.split_at.result.1.now) (λ it.
+        (it.0.now ≡ take 8 known.split_at.result.1.now) × (it.1.now ≡ drop 8 known.split_at.result.1.now)))
+      known.in-Some.is known.split_first_chunk-next.ensures.value in
+    let front : next ≡ take 8 (drop known.loads.at input) = gets.1.0 ∙ ap (take 8) known.split_at.ensures.rest in
+    let loop = known.loads.invariant in
+    ends input known.args.self.old known.loads.self known.args.at.old known.loads.at known.from_le_bytes.result
+      known.word.result known.all.result known.turns.self known.after-turns.self known.turns.word known.turns.left
+      loop known.loads-test.is next known.from_le_bytes.ensures.value.1 front
+      (eight input next known.loads.at loop.bursts.follows.range.1 front known.ranges-next.next-length)
+      known.word.is known.all.is known.turns.invariant state known.if-left-all.is
+      known.split.result.0 known.split.ensures.value.0
+
+pub decode-impl-State-burst-loads-preserved {𝓁} : decode-impl-State-burst-loads-preserved-goal {𝓁}
+decode-impl-State-burst-loads-preserved known = (after_load known).0
+
+pub decode-impl-State-burst-loads-smaller {𝓁} : decode-impl-State-burst-loads-smaller-goal {𝓁}
+decode-impl-State-burst-loads-smaller known = (after_load known).1
+
+pub decode-impl-State-burst-returns-then-left-all {𝓁} : decode-impl-State-burst-returns-then-left-all-goal {𝓁}
+decode-impl-State-burst-returns-then-left-all known =
+    let same = known.turns.invariant.still known.if-left-all.is in
+    let state : known.after-turns.self ≡ known.turns.self = elim known.after-turns.branch [
+      | inl way ↦ way.self-is ∙ stays known.turns.self known.turns.word known.turns.left way.borrow-turn.new
+          way.turn-rest.result way.turn-rest.ensures.value way.in-None-turn.is
+      | inr way ↦ way.self-is
+    ] in
+    subst₂ (λ a b. Bursts known.args.input.now known.args.self.old known.args.at.old a b)
+      (sym (known.end-self ∙ state ∙ same)) (sym known.end-at) known.loads.invariant.bursts

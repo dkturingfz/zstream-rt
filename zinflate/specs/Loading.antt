@@ -69,7 +69,7 @@ load_fits w c x small byte few =
     let most : 2 ^ (c + 8) ≤ 2 ^ 64 = pow-le-pow_right {n = 2} omega {i = c + 8} {j = 64} omega in
     omega (load_clean w c x small byte, most)
 
-taken_clean : (w c n : ℕ) → n ≤ c → w < 2 ^ c → w / 2 ^ n < 2 ^ (c - n)
+pub taken_clean : (w c n : ℕ) → n ≤ c → w < 2 ^ c → w / 2 ^ n < 2 ^ (c - n)
 taken_clean w c n h small =
     let e : 2 ^ c ≡ 2 ^ (c - n) * 2 ^ n =
       ap (λ m. 2 ^ m) {x = c} {y = c - n + n} omega ∙ pow-add 2 (c - n) n in

@@ -15,7 +15,7 @@ from Rattle.zinflate.crate.needs use
     decode-impl-State-symbol-returns-goal
 from native.List use drop, take
 from Prim.Native.Nat use ◌+◌, ◌≤◌
-from Rattle.common.specs.Codes use lengths_of
+from Rattle.zinflate.specs.Table use lengths_of
 from Rattle.lemmas.specs.Paste use paste
 from Rattle.lemmas.specs.Words use pick_no, pick_yes
 from Rattle.zinflate.specs.Arms use

@@ -98,16 +98,20 @@ stream-impl-State-run-steps-init known =
 
 pub stream-impl-State-run-step-flow-requires-clause-fine {𝓁} : stream-impl-State-run-step-flow-requires-clause-fine-goal {𝓁}
 stream-impl-State-run-step-flow-requires-clause-fine known =
-    known.steps.invariant.fine
+    known.burst.ensures.value.follows.fine
 
 pub stream-impl-State-run-step-flow-requires-clause-at {𝓁} : stream-impl-State-run-step-flow-requires-clause-at-goal {𝓁}
 stream-impl-State-run-step-flow-requires-clause-at known =
-    known.steps.invariant.range.1
+    known.burst.ensures.value.follows.range.1
 
 pub stream-impl-State-run-returns-else-flow {𝓁} : stream-impl-State-run-returns-else-flow-goal {𝓁}
 stream-impl-State-run-returns-else-flow known =
     rw (known.end-self, known.end-at) (record {
-      follows = follows_trans known.args.input.now known.args.self.old known.steps.self known.borrow-step-2.new known.args.at.old known.steps.at known.borrow-step.new known.steps.invariant known.step-flow.ensures.value.follows;
+      follows = follows_trans known.args.input.now known.args.self.old known.borrow-burst-2.new known.borrow-step-2.new known.args.at.old
+        known.borrow-burst.new known.borrow-step.new
+        (follows_trans known.args.input.now known.args.self.old known.steps.self known.borrow-burst-2.new known.args.at.old
+          known.steps.at known.borrow-burst.new known.steps.invariant known.burst.ensures.value.follows)
+        known.step-flow.ensures.value.follows;
       ends = known.step-flow.ensures.value.ends;
       stops = elim known.in_default.is [
         | inl h ↦ rw h.is tt
@@ -118,12 +122,19 @@ stream-impl-State-run-returns-else-flow known =
 
 pub stream-impl-State-run-steps-preserved {𝓁} : stream-impl-State-run-steps-preserved-goal {𝓁}
 stream-impl-State-run-steps-preserved known =
-    follows_trans known.args.input.now known.args.self.old known.steps.self known.borrow-step-2.new known.args.at.old known.steps.at known.borrow-step.new known.steps.invariant known.step-flow.ensures.value.follows
+    follows_trans known.args.input.now known.args.self.old known.borrow-burst-2.new known.borrow-step-2.new known.args.at.old
+        known.borrow-burst.new known.borrow-step.new
+        (follows_trans known.args.input.now known.args.self.old known.steps.self known.borrow-burst-2.new known.args.at.old
+          known.steps.at known.borrow-burst.new known.steps.invariant known.burst.ensures.value.follows)
+        known.step-flow.ensures.value.follows
 
 pub stream-impl-State-run-steps-smaller {𝓁} : stream-impl-State-run-steps-smaller-goal {𝓁}
 stream-impl-State-run-steps-smaller known =
-    subst (λ f. Less known.args.input.now known.steps.self known.steps.at known.borrow-step-2.new known.borrow-step.new f)
-      known.in-Go.is known.step-flow.ensures.value.less
+    let less = subst
+      (λ f. Less known.args.input.now known.borrow-burst-2.new known.borrow-burst.new known.borrow-step-2.new
+        known.borrow-step.new f)
+      known.in-Go.is known.step-flow.ensures.value.less in
+    omega (less, known.burst.ensures.value.less)
 
 pub stream-impl-State-feed-turns-init {𝓁} : stream-impl-State-feed-turns-init-goal {𝓁}
 stream-impl-State-feed-turns-init known =

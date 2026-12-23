@@ -17,7 +17,7 @@ from Rattle.zinflate.crate.needs use
     decode-impl-State-step-overflow_add-distance-goal,
     decode-impl-State-step-returns-in-DistExtra-goal
 from Prim.Native.Nat use ◌+◌, ◌^◌, ◌<◌, ◌≤◌, ℕ, ◌*◌
-from Rattle.common.specs.Codes use lengths_of
+from Rattle.zinflate.specs.Table use lengths_of
 from Rattle.format.specs.Deflate use copy_back
 from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
 from Rattle.lemmas.specs.Base use

@@ -12,7 +12,7 @@ from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
     Some, bit_and, length, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
 from Rattle.zinflate.specs.Loading use load_fits, loads_next, near_next, none_among, nothing_read, reads, takes
-from Rattle.common.specs.Codes use lengths_of
+from Rattle.zinflate.specs.Table use lengths_of
 from Rattle.zinflate.specs.State use Takes, TakesSymbol, Reads
 from Rattle.zinflate.types use bits-Found as Found
 from Rattle.lemmas.specs.Ops use read

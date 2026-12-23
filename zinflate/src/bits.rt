@@ -1,6 +1,6 @@
 //! The bits that were loaded and not yet taken.
 
-use common::Code;
+use crate::table::Table;
 
 /// The low `count` bits of `word`, the next one lowest. The others are 0.
 #[derive(Clone, Copy)]
@@ -53,7 +53,7 @@ impl Bits {
     }
 
     /// The next symbol of a prefix code
-    pub fn symbol(&mut self, code: &Code, input: &[u8], at: &mut usize) -> Found
+    pub fn symbol(&mut self, code: &Table, input: &[u8], at: &mut usize) -> Found
         requires clean { specs.IsClean self.old }
         requires code { specs.Canonical code.now }
         requires near { specs.Near (specs.lengths_of code.now) self.old }
@@ -76,4 +76,13 @@ impl Bits {
             self.load(input, at);
         }
     }
+}
+
+/// The low `k` bits of `word`, and the others.
+#[inline(always)]
+pub fn split(word: u64, k: usize) -> (u64, u64)
+    requires short { k ≤ 16 }
+    ensures { (result.0 ≡ word % 2 ^ k) × (result.1 ≡ word / 2 ^ k) }
+{
+    (word & ((1 << k) - 1), word >> k)
 }

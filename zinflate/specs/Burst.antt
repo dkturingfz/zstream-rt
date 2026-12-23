@@ -1,0 +1,237 @@
+-- Eight bytes of the input at a time, and what isn't needed goes back.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.format.specs.Bits use bits, lsb
+from Rattle.lemmas.specs.Base use
+    List, [], ap, append_assoc, div-one, drop, drop-drop, drop_at, inl, length, mod-lt, mod-mul, pow_pos, refl, subst,
+    suc, sym, take, take-append-drop, zero, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≢◌
+from Rattle.lemmas.specs.BitLaws use lsb-append, lsb-mod, lsb_joined
+from Rattle.zinflate.specs.Buffer use ahead, ahead-take
+from Rattle.zinflate.specs.Resume use resume
+from Rattle.zinflate.specs.State use Codes, Fine, Follows, Suits, coming, place, rank, rest_of, work, written
+from Rattle.zinflate.specs.Turn use Turned, grown, place_symbol, shifted
+from Rattle.zinflate.types use decode-Mode as Mode, decode-State as State
+from native.List use take-take
+from native.Nat use add-mul-div_right, div-eq_of_lt, pow-add
+
+pub record Bursts (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) : Type 0 where
+  pub follows : Follows input s at s' at'
+  pub less : work (length input) s' at' ≤ work (length input) s at
+
+-- Between two loads
+pub record Looped (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) : Type 0 where
+  pub bursts : Bursts input s at s' at'
+  pub symbol : s'.mode ≡ Mode.Symbol
+
+-- Between two symbols
+pub record Turning (s : State) (w c : ℕ) (s' : State) (w' c' : ℕ) : Type 0 where
+  pub turned : Turned s w c s' w' c'
+  pub below : w' < 2 ^ c'
+  pub still : c' ≡ c → s' ≡ s
+
+-- ---- many symbols
+
+pub turned_refl : (s : State) (w c : ℕ) → s.end ≤ 65536 → length s.window ≡ 65536 → Turned s w c s w c
+turned_refl s w c inside size = record {
+  state = refl;
+  range = (omega, inside);
+  size = size;
+  fewer = omega;
+  word = sym (div-one w) ∙ ap (λ k. w / 2 ^ k) {x = 0} {y = c - c} omega;
+  same = λ rest. refl;
+}
+
+pub turned_symbol : (s : State) (w c : ℕ) (s' : State) (w' c' : ℕ)
+    → Turned s w c s' w' c'
+    → s.mode ≡ Mode.Symbol
+    → s'.mode ≡ Mode.Symbol
+turned_symbol s w c s' w' c' t e = ap (λ (x : State). x.mode) t.state ∙ e
+
+same_place : (s : State) (w c : ℕ) (s' : State) (w' c' : ℕ)
+    → Turned s w c s' w' c'
+    → s.mode ≡ Mode.Symbol
+    → place s' ≡ place s
+same_place s w c s' w' c' t e =
+    ap place t.state ∙ place_symbol (grown s s'.window s'.end) e ∙ sym (place_symbol s e)
+
+pub turned_trans : (a : State) (u i : ℕ) (b : State) (v j : ℕ) (c : State) (w k : ℕ)
+    → a.mode ≡ Mode.Symbol
+    → Turned a u i b v j
+    → Turned b v j c w k
+    → Turned a u i c w k
+turned_trans a u i b v j c w k e f g = record {
+  state = g.state ∙ ap (λ s. grown s c.window c.end) f.state;
+  range = omega (f.range, g.range);
+  size = g.size;
+  fewer = omega (f.fewer, g.fewer);
+  word =
+      g.word ∙ ap (λ x. x / 2 ^ (j - k)) f.word ∙ shifted u (i - j) (j - k)
+      ∙ ap (λ d. u / 2 ^ d) {x = i - j + (j - k)} {y = i - k} (omega (f.fewer, g.fewer));
+  same = λ rest.
+    f.same rest
+    ∙ subst (λ p. resume p (written b) (ahead v j rest) ≡ resume p (written c) (ahead w k rest))
+        (same_place a u i b v j f e) (g.same rest);
+}
+
+-- ---- bytes as a number
+
+pub bytes_bits : (n v : ℕ) (rest : List ℕ) → bits (little_endian n v ++ rest) ≡ lsb (n * 8) v ++ bits rest
+bytes_bits zero v rest = refl
+bytes_bits (suc n) v rest =
+    ap (λ l. lsb 8 (v % 256) ++ l) (bytes_bits n (v / 256) rest)
+    ∙ sym (append_assoc (lsb 8 (v % 256)) (lsb (n * 8) (v / 256)) (bits rest))
+    ∙ ap (λ l. l ++ bits rest)
+        (ap (λ l. l ++ lsb (n * 8) (v / 256)) (lsb-mod 8 v)
+          ∙ lsb-append 8 (n * 8) v
+          ∙ ap (λ m. lsb m v) {x = n * 8 + 8} {y = suc n * 8} omega)
+
+pub bytes_split : (m j v : ℕ) → little_endian (m + j) v ≡ little_endian m v ++ little_endian j (v / 2 ^ (m * 8))
+bytes_split zero j v =
+    ap (λ n. little_endian n v) {x = 0 + j} {y = j} omega
+    ∙ ap (little_endian j) (sym (div-one v) ∙ ap (λ d. v / 2 ^ d) {x = 0} {y = 0 * 8} omega)
+bytes_split (suc m) j v =
+    ap (λ n. little_endian n v) {x = suc m + j} {y = suc (m + j)} omega
+    ∙ ap (λ l. v % 256 ∷ l)
+      (bytes_split m j (v / 256)
+        ∙ ap (λ x. little_endian m (v / 256) ++ little_endian j x)
+            (shifted v 8 (m * 8) ∙ ap (λ d. v / 2 ^ d) {x = 8 + m * 8} {y = suc m * 8} omega))
+
+pub length-bytes : (n v : ℕ) → length (little_endian n v) ≡ n
+length-bytes zero v = refl
+length-bytes (suc n) v = ap suc (length-bytes n (v / 256))
+
+-- The higher bytes don't matter.
+bytes_low : (n v : ℕ) → little_endian n (v % 2 ^ (n * 8)) ≡ little_endian n v
+bytes_low zero v = refl
+bytes_low (suc n) v =
+    let m = 2 ^ (n * 8) in
+    let more : 2 ^ (suc n * 8) ≡ m * 256 =
+      ap (λ d. 2 ^ d) {x = suc n * 8} {y = n * 8 + 8} omega ∙ pow-add 2 (n * 8) 8 in
+    let parts : v % 2 ^ (suc n * 8) ≡ v / 256 % m * 256 + v % 256 =
+      ap (λ d. v % d) more ∙ mod-mul v {m = m} {c = 256} (pow_pos (n * 8)) omega in
+    let first : v % 2 ^ (suc n * 8) % 256 ≡ v % 256 = omega parts in
+    let others : v % 2 ^ (suc n * 8) / 256 ≡ v / 256 % m = omega parts in
+    (λ i. first i ∷ little_endian n (others i)) ∙ ap (λ l. v % 256 ∷ l) (bytes_low n (v / 256))
+
+-- ---- a load, and what goes back
+
+mod _ (w c v : ℕ) (small : w < 2 ^ c) where
+  pub load_all : (n : ℕ) (rest : List ℕ)
+      → ahead w c (little_endian n v ++ rest) ≡ ahead (w + v * 2 ^ c) (c + n * 8) rest
+  load_all n rest =
+      ap (λ l. lsb c w ++ l) (bytes_bits n v rest)
+      ∙ sym (append_assoc (lsb c w) (lsb (n * 8) v) (bits rest))
+      ∙ ap (λ l. l ++ bits rest) (sym (lsb_joined w v c (n * 8) small))
+      ∙ ap (λ x. ahead x (c + n * 8) rest) {x = v * 2 ^ c + w} {y = w + v * 2 ^ c} omega
+
+  pub high : (m : ℕ) → (w + v * 2 ^ c) / 2 ^ (c + m * 8) ≡ v / 2 ^ (m * 8)
+  high m =
+      sym (shifted (w + v * 2 ^ c) c (m * 8))
+      ∙ ap (λ x. x / 2 ^ (m * 8)) (add-mul-div_right w v (pow_pos c) ∙ ap (λ x. x + v) (div-eq_of_lt small) ∙ ap (λ y. y) {x = 0 + v} {y = v} omega)
+
+pub hand_back : (w r j : ℕ) (rest : List ℕ)
+    → ahead w (r + j * 8) rest ≡ ahead (w % 2 ^ r) r (little_endian j (w / 2 ^ r) ++ rest)
+hand_back w r j rest =
+    ahead-take w (r + j * 8) r rest omega
+    ∙ ap (λ n. lsb r (w % 2 ^ r) ++ ahead (w / 2 ^ r) n rest) {x = r + j * 8 - r} {y = j * 8} omega
+    ∙ ap (λ l. lsb r (w % 2 ^ r) ++ l) (sym (bytes_bits j (w / 2 ^ r) rest))
+
+-- Eight bytes at `at`, as `burst` reads them, are a number, of which it uses seven.
+pub first_seven : (input : List ℕ) (at x : ℕ)
+    → little_endian 8 x ≡ take 8 (drop at input)
+    → drop at input ≡ little_endian 7 (x % 2 ^ 56) ++ drop (at + 7) input
+first_seven input at x e =
+    sym (take-append-drop 7 (drop at input))
+    ∙ ap (λ l. l ++ drop 7 (drop at input)) (sym (bytes_low 7 x ∙ ap (take 7) e ∙ take_seven (drop at input)))
+    ∙ ap (λ l. little_endian 7 (x % 2 ^ 56) ++ l) (drop-drop 7 at input)
+  where
+    take_seven : (l : List ℕ) → take 7 (take 8 l) ≡ take 7 l
+    take_seven l = take-take 7 8 l
+
+mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (symbol : s.mode ≡ Mode.Symbol) (few : s.bits.count < 8)
+    (x : ℕ) (e : little_endian 8 x ≡ take 8 (drop at input)) (long : at + 8 ≤ length input) (s' : State) (w' c' : ℕ) where
+  abbrev c : ℕ
+  c = s.bits.count
+
+  abbrev v : ℕ
+  v = x % 2 ^ 56
+
+  abbrev j : ℕ
+  j = c' / 8
+
+  abbrev r : ℕ
+  r = c' % 8
+
+  abbrev at' : ℕ
+  at' = at + (7 - j)
+
+  abbrev closed : State → State
+  closed y = record {
+    bits = record { word = w' % 2 ^ r; count = r; }; mode = y.mode; last = y.last; main = y.main; back = y.back;
+    given = y.given; lengths = y.lengths; window = y.window; end = y.end; sent = y.sent;
+  }
+
+  abbrev s'' : State
+  s'' = closed s'
+
+  mod _ (t : Turned s (s.bits.word + v * 2 ^ c) (c + 56) s' w' c') (some : c' ≢ c + 56) where
+    room : j ≤ 7
+    room = omega (t.fewer, few, some)
+
+    others : drop at' input ≡ little_endian j (v / 2 ^ ((7 - j) * 8)) ++ drop (at + 7) input
+    others =
+        let m = 7 - j in
+        let l = little_endian m v in
+        let h = little_endian j (v / 2 ^ (m * 8)) in
+        sym (drop-drop m at input)
+        ∙ ap (drop m) (first_seven input at x e
+            ∙ ap (λ p. p ++ drop (at + 7) input)
+                (ap (λ n. little_endian n v) {x = 7} {y = m + j} (omega room) ∙ bytes_split m j v)
+            ∙ append_assoc l h (drop (at + 7) input))
+        ∙ drop_at l (h ++ drop (at + 7) input) m (length-bytes m v)
+
+    left : w' / 2 ^ r ≡ v / 2 ^ ((7 - j) * 8)
+    left =
+        ap (λ w. w / 2 ^ r) t.word
+        ∙ shifted (s.bits.word + v * 2 ^ c) (c + 56 - c') r
+        ∙ ap (λ d. (s.bits.word + v * 2 ^ c) / 2 ^ d) {x = c + 56 - c' + r} {y = c + (7 - j) * 8}
+            (omega (t.fewer, room))
+        ∙ high s.bits.word c v fine.clean (7 - j)
+
+    pub burst_ends : Bursts input s at s'' at' × work (length input) s'' at' < work (length input) s at
+    burst_ends =
+        let less : work (length input) s'' at' < work (length input) s at =
+          omega (ap rank (ap (λ (y : State). y.mode) t.state), t.fewer, some, few, long, room) in
+        (record {
+          follows = record {
+            fine = record {
+              clean = mod-lt w' (pow_pos r);
+              loaded = inl omega;
+              sizes = (t.size, ap (λ (y : State). length y.given) t.state ∙ fine.sizes.1,
+                ap (λ (y : State). length y.lengths) t.state ∙ fine.sizes.2);
+              inside = omega (ap (λ (y : State). y.sent) t.state, fine.inside, t.range);
+              suits = subst (λ (m : Mode). Suits m s'') (sym (turned_symbol s _ _ s' w' c' t symbol))
+                (subst (λ (y : State). Codes y) (sym t.state) (subst (λ (m : Mode). Suits m s) symbol fine.suits));
+            };
+            range = omega (long, room);
+            sent = (ap (λ (y : State). y.sent) t.state, t.range.0);
+            same = λ more.
+              let tail = drop (at + 7) input ++ more in
+              ap (λ l. rest_of s (coming s.bits l))
+                (ap (λ l. l ++ more) (first_seven input at x e) ∙ append_assoc (little_endian 7 v) (drop (at + 7) input) more)
+              ∙ ap (resume (place s) (written s)) (load_all s.bits.word c v fine.clean 7 tail)
+              ∙ t.same tail
+              ∙ ap (resume (place s) (written s'))
+                  (ap (λ n. ahead w' n tail) {x = c'} {y = r + j * 8} omega
+                    ∙ hand_back w' r j tail
+                    ∙ ap (ahead (w' % 2 ^ r) r)
+                        (ap (λ n. little_endian j n ++ tail) left
+                          ∙ sym (append_assoc (little_endian j (v / 2 ^ ((7 - j) * 8))) (drop (at + 7) input) more)
+                          ∙ ap (λ l. l ++ more) (sym others)))
+              ∙ ap (λ p. resume p (written s') (coming s''.bits (drop at' input ++ more)))
+                  (place_symbol s symbol
+                    ∙ sym (ap (λ (y : State). place y) (ap closed t.state) ∙ place_symbol (closed (grown s s'.window s'.end)) symbol));
+          };
+          less = omega less;
+        }, less)

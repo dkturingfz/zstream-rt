@@ -1,7 +1,7 @@
 -- How the decoder's fields stand for a place in the stream, and what its functions do in these terms.
 
 from Prim.Native.Nat use ℕ, ◌/◌, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.common.specs.Codes use Canonical, lengths_of
+from Rattle.zinflate.specs.Table use Canonical, lengths_of
 from Rattle.lemmas.specs.Chained.Deflate use Decoded
 from Rattle.lemmas.specs.Chained.Huffman use decode, words
 from Rattle.lemmas.specs.HeaderLaws use AllLe

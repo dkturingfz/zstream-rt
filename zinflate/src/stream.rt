@@ -1,10 +1,10 @@
 //! The decoder with its window, from which the output is handed out.
 
 use bytes::put;
-use common::Code;
 use core::marker::Model;
 use crate::bits::Bits;
 use crate::decode::{Flow, MOST, Mode, State, WINDOW};
+use crate::table::Table;
 
 ghost { from Rattle.format.specs.Deflate use inflate };
 
@@ -52,8 +52,8 @@ impl Inflate {
                 bits: Bits { word: 0, count: 0 },
                 mode: Mode::Head,
                 last: false,
-                main: Code::new(),
-                back: Code::new(),
+                main: Table::new(),
+                back: Table::new(),
                 given: [0; 19],
                 lengths: [0; 316],
                 window: Vec::zeroed(WINDOW),
@@ -158,6 +158,7 @@ impl State {
         ensures { specs.Runs_to input.now self.old at.old self.new at.new result }
     {
         'steps: loop {
+            self.burst(input, at);
             let flow = self.step(input, at);
             let Flow::Go = flow else { return flow };
         }

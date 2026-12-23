@@ -1,0 +1,90 @@
+//! A prefix code, with a table that finds its short codes at once.
+
+use common::Code;
+
+const SIZE: usize = 1024;
+
+#[derive(Drop)]
+pub struct Table {
+    pub code: Code,
+    /// For the next ten bits a symbol times 16, plus the length of its code. It is 0 if only `code` can tell.
+    pub quick: [u16; SIZE],
+}
+
+impl Table {
+    pub fn new() -> Table {
+        Table { code: Code::new(), quick: [0; SIZE] }
+    }
+
+    /// It can find symbols only if the code space has room for them.
+    pub fn set(&mut self, lengths: &[u8])
+        requires few { length lengths.now ≤ 288 }
+        requires short { specs.AllLe 15 lengths.now }
+        ensures lengths { specs.lengths_of self.new ≡ lengths.now }
+        ensures measured { specs.Measured self.new }
+        ensures canonical { specs.used lengths.now 15 ≤ 2 ^ 15 → specs.Canonical self.new }
+    {
+        self.code.set(lengths);
+        self.quick = [0; SIZE];
+        if self.code.used[15] <= 1 << 15 {
+            fill(&self.code, &mut self.quick);
+        }
+    }
+
+    pub fn is_whole(&self) -> bool
+        requires { specs.Measured self.now }
+        ensures { result ≡ specs.whole (specs.lengths_of self.now) }
+    {
+        self.code.is_whole()
+    }
+
+    pub fn is_lone(&self) -> bool
+        requires { specs.Measured self.now }
+        ensures { result ≡ specs.lone (specs.lengths_of self.now) }
+    {
+        self.code.is_lone()
+    }
+
+    pub fn is_codeless(&self) -> bool
+        requires { specs.Measured self.now }
+        ensures { result ≡ specs.codeless (specs.lengths_of self.now) }
+    {
+        self.code.is_codeless()
+    }
+
+    /// The symbol that `word` starts with and the length of its code, which is 0 if there is none.
+    #[inline(always)]
+    pub fn find(&self, word: u64) -> (usize, usize)
+        requires { specs.Canonical self.now }
+        ensures none { result.1 ≡ 0 → (v n : ℕ) → ¬ (specs.At (specs.lengths_of self.now) v n word) }
+        ensures some { result.1 ≢ 0 → specs.At (specs.lengths_of self.now) result.0 result.1 word }
+    {
+        let entry = self.quick[(word % SIZE as u64) as usize] as usize;
+        if entry != 0 {
+            return (entry / 16, entry % 16);
+        }
+        self.code.find(word)
+    }
+}
+
+/// Writes each code of up to ten bits wherever these bits come first.
+fn fill(code: &Code, quick: &mut [u16; SIZE])
+    requires canonical { specs.IsSorted code.now }
+    requires right { specs.Quick (specs.code_lengths code.now) quick.old }
+    ensures { specs.Quick (specs.code_lengths code.now) quick.new }
+{
+    let mut bits = 1;
+    'lengths: while bits <= 10 {
+        let mut k = code.first[bits] as usize;
+        'symbols: while k < code.first[bits + 1] as usize {
+            let entry = code.sorted[k] * 16 + bits as u16;
+            let mut at = code.words[k] as usize;
+            'places: while at < SIZE {
+                quick[at] = entry;
+                at += 1 << bits;
+            }
+            k += 1;
+        }
+        bits += 1;
+    }
+}

@@ -1,8 +1,9 @@
 //! One step of the decoder: a number, a symbol or a run of stored bytes. It writes only to the window.
 
 use bytes::put;
-use common::{Code, copy_exact, distance_base, distance_extra, fixed_distances, fixed_lengths, length_base, length_extra, order};
-use crate::bits::{Bits, Found};
+use common::{copy_exact, distance_base, distance_extra, fixed_distances, fixed_lengths, length_base, length_extra, order};
+use crate::bits::{Bits, Found, split};
+use crate::table::Table;
 
 /// What the next bits are.
 #[derive(Clone, Copy)]
@@ -58,9 +59,9 @@ pub struct State {
     /// Whether this is the last block
     pub last: bool,
     /// The literal/length code
-    pub main: Code,
+    pub main: Table,
     /// The distance code. While a header is read, the code length code.
-    pub back: Code,
+    pub back: Table,
     /// The lengths of the code length code, in the order of the header
     pub given: [u8; 19],
     pub lengths: [u8; 316],
@@ -163,6 +164,71 @@ impl State {
             }
             Mode::Done | Mode::Bad => Flow::Stop,
         }
+    }
+
+    /// Takes literals and whole matches for as long as eight bytes of the input are left. `step` can do all of this too.
+    pub fn burst(&mut self, input: &[u8], at: &mut usize)
+        requires fine { specs.Fine self.old }
+        requires at { at.old ≤ length input.now }
+        ensures { specs.Bursts input.now self.old at.old self.new at.new }
+    {
+        let Mode::Symbol = self.mode else { return };
+        'loads: while self.bits.count < 8 {
+            let Some((next, _)) = input.split_at(*at).1.split_first_chunk::<8>() else { return };
+            let all = self.bits.count + 56;
+            let mut word = self.bits.word + (u64::from_le_bytes(*next) % (1 << 56) << self.bits.count);
+            let mut left = all;
+            // A match takes at most 48 bits.
+            'turns: while left >= 48 && WINDOW - self.end >= MOST {
+                let Some((rest, few)) = self.turn(word, left) else { break };
+                word = rest;
+                left = few;
+            }
+            if left == all {
+                return;
+            }
+            // The whole bytes that are left go back.
+            self.bits = Bits { word: split(word, left % 8).0, count: left % 8 };
+            *at += 7 - left / 8;
+        }
+    }
+
+    /// Takes a literal or a whole match from `word`, which has `left` bits, and writes it. It gives what is left of these.
+    /// If something else comes next, it does nothing.
+    #[inline(always)]
+    fn turn(&mut self, word: u64, left: usize) -> Option<(u64, usize)>
+        requires ready { specs.Ready self.old }
+        requires enough { 48 ≤ left × left < 64 }
+        ensures { specs.Turns self.old word left self.new result }
+    {
+        let (symbol, length) = self.main.find(word);
+        if length == 0 {
+            return None;
+        }
+        let after = word >> length;
+        if symbol < 256 {
+            self.window[self.end] = symbol as u8;
+            self.end += 1;
+            return Some((after, left - length));
+        }
+        if symbol == 256 || symbol >= 286 {
+            return None;
+        }
+        let bits = length_extra(symbol - 257);
+        let (more, back) = split(after, bits);
+        let len = length_base(symbol - 257) + more as usize;
+        let (far, far_length) = self.back.find(back);
+        if far_length == 0 || far >= 30 {
+            return None;
+        }
+        let far_bits = distance_extra(far);
+        let (more, rest) = split(back >> far_length, far_bits);
+        let distance = distance_base(far) + more as usize;
+        if distance > self.end {
+            return None;
+        }
+        self.end = copy_exact(&mut self.window, self.end, len, distance);
+        Some((rest, left - length - bits - far_length - far_bits))
     }
 
     /// What follows the end of a block

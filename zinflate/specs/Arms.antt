@@ -2,8 +2,8 @@
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
 from native.List use elements, length-set, lengths, take-set_of_le
-from Rattle.common.specs.Codes use Canonical, lengths_of
-from Rattle.common.types use code-Code as Code
+from Rattle.zinflate.specs.Table use Canonical, lengths_of
+from Rattle.zinflate.types use table-Table as Table
 from Rattle.format.specs.Deflate use copy_back, fixed_distances, fixed_lengths, length_code
 from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
 from Rattle.lemmas.specs.Base use
@@ -262,7 +262,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
             ∙ λ j. Triples s.last literals total count (sym more j)) i, written s))
           omega
 
-    pub triples_last : (back' : Code) (ok : Bool)
+    pub triples_last : (back' : Table) (ok : Bool)
         → ¬ (got + 1 < count)
         → ok ≡ whole (length_code (take count given'))
         → (ok ≡ true → Canonical back' × (lengths_of back' ≡ length_code (take count given')))
@@ -448,7 +448,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
         (record { sizes = fine.sizes; inside = (refl, omega, fine.inside.1); suits = refl })
         v b e took kind (refl, refl) refl refl refl
 
-  pub head_fixed : (v : ℕ) (main' back' : Code)
+  pub head_fixed : (v : ℕ) (main' back' : Table)
       → s.mode ≡ Mode.Head
       → Takes input s.bits at b at' 3 v
       → v / 2 ≡ 1
@@ -679,7 +679,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
               ∙ λ j. Runs s.last literals total (lengths_of s.back) (sym wrote j)) i, written s))
             omega
 
-      pub repeat_last : (main' back' : Code) (ok : Bool) (m : Mode)
+      pub repeat_last : (main' back' : Table) (ok : Bool) (m : Mode)
           → ¬ (filled + n < total)
           → ok ≡ codes_do literals (take total lengths')
           → (ok ≡ true

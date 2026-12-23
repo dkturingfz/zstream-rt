@@ -12,7 +12,7 @@ from Rattle.zinflate.crate.needs use
     decode-impl-State-set_codes-returns-clause-does-goal, decode-impl-State-set_codes-returns-clause-codes-goal
 from native.List use get_or-take
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.common.specs.Codes use lengths_of
+from Rattle.zinflate.specs.Table use lengths_of
 from Rattle.format.specs.Deflate use length_code
 from Rattle.format.specs.Tables use length_code_order
 from Rattle.lemmas.specs.Base use
