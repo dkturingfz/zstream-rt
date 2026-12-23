@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.zinflate.crate.given use bits-impl-Bits-number-given, bits-impl-Bits-symbol-given
+from Rattle.common.specs.Codes use lengths_of
+from Rattle.zinflate.specs.Loading use Near
+from Rattle.zinflate.specs.State use Loads
+from RattleGenerated.Prelude use length, ◌+◌, ◌-◌, ◌<◌, ◌≡◌
+
+abbrev pub bits-impl-Bits-number {𝓁} : bits-impl-Bits-number-given {𝓁, _}
+bits-impl-Bits-number = record {
+  load = λ now. Loads now.input.now now.args.self.old now.args.at.old now.self.old now.at.old
+    × now.self.old.count < now.k + 8;
+  load-measure = λ now. length now.input - now.at;
+}
+
+abbrev pub bits-impl-Bits-symbol {𝓁} : bits-impl-Bits-symbol-given {𝓁, _}
+bits-impl-Bits-symbol = record {
+  load = λ now. Loads now.input.now now.args.self.old now.args.at.old now.self.old now.at.old
+    × Near (lengths_of now.code.now) now.self.old;
+  load-measure = λ now. length now.input - now.at;
+}

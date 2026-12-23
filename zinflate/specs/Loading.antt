@@ -3,7 +3,8 @@
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.lemmas.specs.Base use
     List, [], ap, drop, get_elem?, get_or, none-ne-some, some-injective, subst, inl, inr, length, mod-lt, pow_pos, refl, some, suc, sym, zero, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
-from native.Nat use add-mul, mul_comm, add-mul-mod_self_right, div-lt_iff_lt-mul, mul-le-mul_right, mul_assoc, pow-add
+from native.Nat use add-mul, mul_comm, add-mul-mod_self_right, div-lt_iff_lt-mul, mul-le-mul_right, mul_assoc, pow-add, pow-le-pow_right
+from native.List use get_elem?-eq-get_or
 from Rattle.lemmas.specs.Chained.Huffman use decode, words
 from Rattle.lemmas.specs.HuffmanLaws use Code
 from Rattle.lemmas.specs.Look use At, At-mod, At-unique
@@ -49,6 +50,24 @@ loads_more input b at b' at' x b'' l e byte inside word count = record {
     ∙ ahead-load b'.word b'.count x (drop (at' + 1) input ++ more) l.clean
     ∙ λ i. ahead (sym word i) (sym count i) (drop (at' + 1) input ++ more);
 }
+
+-- One more byte, as `load` says it
+pub loads_next : (input : List ℕ) (b : Bits) (at : ℕ) (b' : Bits) (at' : ℕ) (b'' : Bits) (at'' : ℕ)
+    → Loads input b at b' at'
+    → at' < length input
+    → get_or input at' 0 < 256
+    → b''.word ≡ b'.word + get_or input at' 0 * 2 ^ b'.count
+    → b''.count ≡ b'.count + 8
+    → at'' ≡ at' + 1
+    → Loads input b at b'' at''
+loads_next input b at b' at' b'' at'' l inside byte word count next =
+    subst (λ i. Loads input b at b'' i) (sym next)
+      (loads_more input b at b' at' (get_or input at' 0) b'' l (get_elem?-eq-get_or input 0 inside) byte inside word count)
+
+pub load_fits : (w c x : ℕ) → w < 2 ^ c → x < 256 → c < 16 → w + x * 2 ^ c < 2 ^ 64
+load_fits w c x small byte few =
+    let most : 2 ^ (c + 8) ≤ 2 ^ 64 = pow-le-pow_right {n = 2} omega {i = c + 8} {j = 64} omega in
+    omega (load_clean w c x small byte, most)
 
 taken_clean : (w c n : ℕ) → n ≤ c → w < 2 ^ c → w / 2 ^ n < 2 ^ (c - n)
 taken_clean w c n h small =
@@ -144,3 +163,11 @@ mod _ (ls : List ℕ) (code : Code ls) where
                 ∙ ap (λ y. x * y) (pow-add 2 (c - m) m)
                 ∙ sym (mul_assoc x (2 ^ (c - m)) (2 ^ m)))
             ∙ add-mul-mod_self_right w (x * 2 ^ (c - m)) (2 ^ m))
+
+pub near_next : (ls : List ℕ) (code : Code ls) (b b' : Bits) (x : ℕ)
+    → ((u m : ℕ) → At ls u m b.word → b.count < m)
+    → b'.word ≡ b.word + x * 2 ^ b.count
+    → b'.count ≡ b.count + 8
+    → Near ls b'
+near_next ls code b b' x far word count u m a =
+    rw count (near_more ls code b.word b.count x far u m (subst (At ls u m) word a))

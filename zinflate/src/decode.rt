@@ -174,7 +174,7 @@ impl State {
     }
 
     fn head(&mut self, input: &[u8], at: &mut usize) -> Flow
-        requires fine { specs.Fine self.old × (self.old.mode ≡ types.Mode.Head) }
+        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Head) }
         requires at { at.old ≤ length input.now }
         ensures { specs.Steps input.now self.old at.old self.new at.new result }
     {
@@ -198,7 +198,7 @@ impl State {
     }
 
     fn raw(&mut self, left: usize, input: &[u8], at: &mut usize) -> Flow
-        requires fine { specs.Fine self.old × (self.old.mode ≡ types.Mode.Raw left) }
+        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Raw left) }
         requires at { at.old ≤ length input.now }
         ensures { specs.Steps input.now self.old at.old self.new at.new result }
     {
@@ -221,7 +221,7 @@ impl State {
     }
 
     fn symbol(&mut self, input: &[u8], at: &mut usize) -> Flow
-        requires fine { specs.Fine self.old × (self.old.mode ≡ types.Mode.Symbol) }
+        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Symbol) }
         requires at { at.old ≤ length input.now }
         ensures { specs.Steps input.now self.old at.old self.new at.new result }
     {
@@ -282,7 +282,7 @@ impl State {
         input: &[u8],
         at: &mut usize,
     ) -> Flow
-        requires fine { specs.Fine self.old × (self.old.mode ≡ types.Mode.RunExtra literals total filled symbol) }
+        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-RunExtra literals total filled symbol) }
         requires at { at.old ≤ length input.now }
         ensures { specs.Steps input.now self.old at.old self.new at.new result }
     {

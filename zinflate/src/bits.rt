@@ -25,7 +25,8 @@ impl Bits {
         ensures clean { specs.IsClean self.new }
         ensures count { self.new.count ≡ self.old.count + 8 }
         ensures at { at.new ≡ at.old + 1 }
-        ensures word { self.new.word ≡ self.old.word + get_or input.now at.old 0 * 2 ^ self.old.count }
+        ensures byte { specs.get_or input.now at.old 0 < 256 }
+        ensures word { self.new.word ≡ self.old.word + specs.get_or input.now at.old 0 * 2 ^ self.old.count }
     {
         self.word += (input[*at] as u64) << self.count;
         self.count += 8;

@@ -1,0 +1,150 @@
+-- Loading bits, and taking a number or a symbol
+from RattleGenerated.Prelude use ThisTarget
+mod Bits ⦃this_target : ThisTarget⦄ where
+
+from Rattle.zinflate.crate.needs use
+    bits-impl-Bits-load-overflow_add-word-goal, bits-impl-Bits-load-returns-clause-byte-goal,
+    bits-impl-Bits-load-returns-clause-word-goal, bits-impl-Bits-number-load-preserved-goal,
+    bits-impl-Bits-number-overflow_sub-number-goal, bits-impl-Bits-number-returns-goal,
+    bits-impl-Bits-symbol-load-preserved-goal, bits-impl-Bits-symbol-returns-then-at-len-goal,
+    bits-impl-Bits-symbol-returns-then-count-ge15-goal, bits-impl-Bits-symbol-returns-then-length-count-goal
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Some, bit_and, length, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.zinflate.specs.Loading use load_fits, loads_next, near_next, none_among, nothing_read, reads, takes
+from Rattle.common.specs.Codes use lengths_of
+from Rattle.zinflate.specs.State use Takes, TakesSymbol, Reads
+from Rattle.zinflate.types use bits-Found as Found
+from Rattle.lemmas.specs.Ops use read
+from native.Bits use bit_and-two-pow-sub-one
+from native.List use get_elem?, get_elem?-eq-get_or, get_or
+from native.Nat use pow-le-pow_right
+from std.List use List
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+loaded_bits : (w c x : ℕ) → w < 2 ^ c → x < 256 → c < 16 → w + x * 2 ^ c % 2 ^ 64 ≡ w + x * 2 ^ c
+loaded_bits w c x small byte few = ap (λ y. w + y) (small-mod (load_fits w c x small byte few))
+  where
+    small-mod : w + x * 2 ^ c < 2 ^ 64 → x * 2 ^ c % 2 ^ 64 ≡ x * 2 ^ c
+    small-mod h = omega
+
+pub bits-impl-Bits-load-overflow_add-word {𝓁} : bits-impl-Bits-load-overflow_add-word-goal {𝓁}
+bits-impl-Bits-load-overflow_add-word known =
+    let w = known.args.self.old.word in
+    let c = known.args.self.old.count in
+    let x = known.element-input.value in
+    let few = known.requires.few in
+    let byte : x < 256 = known.ranges-input.value in
+    subst (λ y. y < 2 ^ 64) (sym (loaded_bits w c x few.0 byte few.1)) (load_fits w c x few.0 byte few.1)
+
+pub bits-impl-Bits-load-returns-clause-byte {𝓁} : bits-impl-Bits-load-returns-clause-byte-goal {𝓁}
+bits-impl-Bits-load-returns-clause-byte known =
+    let got = read known.args.input.now known.args.at.old known.element-input.value known.element-input.is in
+    subst (λ y. y < 256) (sym got.1) known.ranges-input.value
+
+pub bits-impl-Bits-load-returns-clause-word {𝓁} : bits-impl-Bits-load-returns-clause-word-goal {𝓁}
+bits-impl-Bits-load-returns-clause-word known =
+    let w = known.args.self.old.word in
+    let c = known.args.self.old.count in
+    let x = known.element-input.value in
+    let few = known.requires.few in
+    let got = read known.args.input.now known.args.at.old x known.element-input.is in
+    ap (λ b. b.word) known.end-self
+    ∙ loaded_bits w c x few.0 known.ranges-input.value few.1
+    ∙ ap (λ y. w + y * 2 ^ c) (sym got.1)
+
+pub bits-impl-Bits-number-load-preserved {𝓁} : bits-impl-Bits-number-load-preserved-goal {𝓁}
+bits-impl-Bits-number-load-preserved known =
+    let l = known.load.invariant.0 in
+    let e = known.load-2.ensures in
+    let inside : known.load.at < length known.args.input.now =
+      omega (l.range, known.if-at-len.is, known.len.ensures.value) in
+    (loads_next known.args.input.now known.args.self.old known.args.at.old known.load.self known.load.at
+      known.borrow-load-2.new known.borrow-load.new l inside e.byte e.word e.count e.at
+    , omega (known.load-test.is, e.count))
+
+small_power : (k : ℕ) → k ≤ 16 → 1 * 2 ^ k % 2 ^ 64 ≡ 2 ^ k
+small_power k h =
+    let most : 2 ^ k ≤ 2 ^ 16 = pow-le-pow_right {n = 2} omega h in
+    omega
+
+pub bits-impl-Bits-number-overflow_sub-number {𝓁} : bits-impl-Bits-number-overflow_sub-number-goal {𝓁}
+bits-impl-Bits-number-overflow_sub-number known =
+    let least : 2 ^ 0 ≤ 2 ^ known.args.k = pow-le-pow_right {n = 2} omega {i = 0} {j = known.args.k} omega in
+    subst (λ y. 1 ≤ y) (sym (small_power known.args.k known.requires.few.0)) least
+
+pub bits-impl-Bits-number-returns {𝓁} : bits-impl-Bits-number-returns-goal {𝓁}
+bits-impl-Bits-number-returns known =
+    let k = known.args.k in
+    let w = known.load.self.word in
+    let is : known.number.result ≡ w % 2 ^ k =
+      known.number.is
+      ∙ ap (λ y. bit_and w (y - 1)) (small_power k known.requires.few.0)
+      ∙ bit_and-two-pow-sub-one k w in
+    subst (λ at. Takes known.args.input.now known.args.self.old known.args.at.old known.args.self.new at k
+        known.number.result) (sym known.end-at)
+      (takes known.args.input.now known.args.self.old known.args.at.old known.load.self known.load.at k
+        known.args.self.new known.number.result known.load.invariant.0 known.load-test.is known.load.invariant.1 is
+        (ap (λ b. b.word) known.end-self) (ap (λ b. b.count) known.end-self))
+
+pub bits-impl-Bits-symbol-returns-then-length-count {𝓁} :
+    bits-impl-Bits-symbol-returns-then-length-count-goal {𝓁}
+bits-impl-Bits-symbol-returns-then-length-count known =
+    let ls = lengths_of known.args.code.now in
+    let v = known.find-symbol.result.0 in
+    let n = known.find-symbol.result.1 in
+    subst (λ at. Reads known.args.input.now known.args.self.old known.args.at.old known.args.self.new at ls v)
+      (sym known.end-at)
+      (reads ls known.requires.code.code known.args.input.now known.args.self.old known.args.at.old known.load.self
+        known.load.at v n known.args.self.new known.load.invariant.0 known.load.invariant.1
+        (known.find-symbol.ensures.some known.if-length-ne0.is) known.if-length-count.is
+        (ap (λ b. b.word) known.end-self) (ap (λ b. b.count) known.end-self))
+
+pub bits-impl-Bits-symbol-returns-then-count-ge15 {𝓁} : bits-impl-Bits-symbol-returns-then-count-ge15-goal {𝓁}
+bits-impl-Bits-symbol-returns-then-count-ge15 known =
+    let ls = lengths_of known.args.code.now in
+    let n = known.find-symbol.result.1 in
+    let far : (n ≡ 0) ⊎ (known.load.self.count < n) =
+      elim known.not-then-length-ne0.branch [ inl way ↦ inl way.if-length-ne0.is | inr way ↦ inr way.if-length-count.is ] in
+    let e = known.find-symbol.ensures in
+    subst (λ b. TakesSymbol known.args.input.now known.args.self.old known.args.at.old b known.args.at.new ls Found.Nothing)
+      (sym known.end-self)
+      (subst (λ at. TakesSymbol known.args.input.now known.args.self.old known.args.at.old known.load.self at ls
+          Found.Nothing) (sym known.end-at)
+        (nothing_read ls known.requires.code.code known.args.input.now known.args.self.old known.args.at.old
+          known.load.self known.load.at known.load.invariant.0 known.if-count-ge15.is
+          (none_among ls known.requires.code.code known.load.self.word known.load.self.count known.find-symbol.result.0 n
+            e.none e.some far)))
+
+pub bits-impl-Bits-symbol-returns-then-at-len {𝓁} : bits-impl-Bits-symbol-returns-then-at-len-goal {𝓁}
+bits-impl-Bits-symbol-returns-then-at-len known =
+    let ls = lengths_of known.args.code.now in
+    let n = known.find-symbol.result.1 in
+    let far : (n ≡ 0) ⊎ (known.load.self.count < n) =
+      elim known.not-then-length-ne0.branch [ inl way ↦ inl way.if-length-ne0.is | inr way ↦ inr way.if-length-count.is ] in
+    let e = known.find-symbol.ensures in
+    subst (λ b. TakesSymbol known.args.input.now known.args.self.old known.args.at.old b known.args.at.new ls Found.Short)
+      (sym known.end-self)
+      (subst (λ at. TakesSymbol known.args.input.now known.args.self.old known.args.at.old known.load.self at ls
+          Found.Short) (sym known.end-at)
+        ((known.load.invariant.0, known.if-at-len.is ∙ known.len.ensures.value)
+        , none_among ls known.requires.code.code known.load.self.word known.load.self.count known.find-symbol.result.0 n
+            e.none e.some far))
+
+pub bits-impl-Bits-symbol-load-preserved {𝓁} : bits-impl-Bits-symbol-load-preserved-goal {𝓁}
+bits-impl-Bits-symbol-load-preserved known =
+    let ls = lengths_of known.args.code.now in
+    let n = known.find-symbol.result.1 in
+    let far : (n ≡ 0) ⊎ (known.load.self.count < n) =
+      elim known.not-then-length-ne0.branch [ inl way ↦ inl way.if-length-ne0.is | inr way ↦ inr way.if-length-count.is ] in
+    let found = known.find-symbol.ensures in
+    let l = known.load.invariant.0 in
+    let e = known.load-2.ensures in
+    let inside : known.load.at < length known.args.input.now =
+      omega (l.range, known.if-at-len.is, known.len.ensures.value) in
+    (loads_next known.args.input.now known.args.self.old known.args.at.old known.load.self known.load.at
+      known.borrow-load-2.new known.borrow-load.new l inside e.byte e.word e.count e.at
+    , near_next ls known.requires.code.code known.load.self known.borrow-load-2.new
+        (get_or known.args.input.now known.load.at 0)
+        (none_among ls known.requires.code.code known.load.self.word known.load.self.count known.find-symbol.result.0 n
+          found.none found.some far) e.word e.count)
