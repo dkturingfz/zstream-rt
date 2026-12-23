@@ -1,0 +1,484 @@
+-- A new decoder has the whole file to decode, as the reference does it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.crc32.specs use crc32, ones, run, run-append
+from Rattle.format.specs.Bytes use little_endian
+from Rattle.format.specs.Bits use bits
+from Rattle.format.specs.Deflate use blocks, inflate
+from Rattle.format.specs.Parser use
+    Turn, again, and_then, at_most, done, expect, next, pure, require, times, if◌then◌else◌, ◌<?◌, ◌==◌, ◌>>=◌
+from Rattle.gunzip.specs.Reference use
+    extra, flag, given, gunzip, header, is_fixed, member, next_member, next_member, text, trailer
+from Rattle.gunzip.specs.Rest use
+    Answer, after_comment, after_extra, after_fixed, after_name, check_from, content, extra_high, extra_low, fits,
+    fixed_from, members, prepend
+from native.Bool use eqb-eq-false_iff
+from native.List use drop, get_or, length, length-drop
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {A B X : Type 0} where
+  unfolding and_then
+
+  then_then : (p : Option (A × List ℕ)) (f : A → List ℕ → Option (B × List ℕ)) (g : B → List ℕ → Option X)
+      → and_then (and_then p f) g ≡ and_then p (λ a r. and_then (f a r) g)
+  then_then none f g = refl
+  then_then (some p) f g = refl
+
+mod _ {A X : Type 0} where
+  unfolding and_then
+
+  then_same : (p : Option (A × List ℕ)) (f g : A → List ℕ → Option X)
+      → ((a : A) (r : List ℕ) → f a r ≡ g a r)
+      → and_then p f ≡ and_then p g
+  then_same p f g h = λ i. and_then p λ a r. h a r i
+
+  then_if : (c : Bool) (x y : Option (A × List ℕ)) (g : A → List ℕ → Option X)
+      → and_then (if c then x else y) g ≡ (if c then and_then x g else and_then y g)
+  unfolding if◌then◌else◌
+  then_if true x y g = refl
+  then_if false x y g = refl
+
+if_same : {X : Type 0} (c : Bool) {x x' y y' : X} → x ≡ x' → y ≡ y' → (if c then x else y) ≡ (if c then x' else y')
+if_same c h k = λ i. if c then h i else k i
+
+-- ---- one member
+
+rest_of_file : List ℕ → List ℕ → Answer
+rest_of_file out left = prepend out (members left)
+
+body_part : List ℕ → Option (List ℕ × List ℕ)
+body_part = λ r. and_then (inflate r) λ out l. and_then (expect (trailer out) l) λ _ l'. some (out, l')
+
+low_bits : (n : ℕ) → little_endian 4 (n % 2 ^ 32) ≡ little_endian 4 n
+low_bits n = λ i. a i ∷ b i ∷ c i ∷ d i ∷ []
+  where
+    a : n % 2 ^ 32 % 256 ≡ n % 256
+    a = omega
+    b : n % 2 ^ 32 / 256 % 256 ≡ n / 256 % 256
+    b = omega
+    c : n % 2 ^ 32 / 256 / 256 % 256 ≡ n / 256 / 256 % 256
+    c = omega
+    d : n % 2 ^ 32 / 256 / 256 / 256 % 256 ≡ n / 256 / 256 / 256 % 256
+    d = omega
+
+prepend_then : (out : List ℕ) (p : Option (Unit {0} × List ℕ))
+    → and_then (and_then p λ _ l. some (out, l)) rest_of_file ≡ prepend out (and_then p λ _ l. members l)
+unfolding and_then prepend rest_of_file
+prepend_then out none = refl
+prepend_then out (some p) = refl
+
+is_content : (r : List ℕ) → and_then (body_part r) rest_of_file ≡ content r
+unfolding body_part crc32
+is_content r =
+    then_then (inflate r) _ rest_of_file
+    ∙ then_same (inflate r) _ _ λ out l.
+      prepend_then out (expect (trailer out) l)
+      ∙ ap (λ s. prepend out (and_then (expect (little_endian 4 (crc32 out) ++ s) l) λ _ l'. members l'))
+          (sym (low_bits (length out)) ∙ ap (λ n. little_endian 4 (n % 2 ^ 32)) {x = length out} {y = 0 + length out} omega)
+
+mod _ (flags : ℕ) where
+  checked : (h r : List ℕ) → Answer
+  checked h r = and_then ((if flag 2 flags then expect (little_endian 2 (crc32 h)) else pure tt) r) λ _. content
+
+  is_checked : (h r : List ℕ) → checked h r ≡ after_comment flags (run ones h) r
+  unfolding checked and_then crc32 if◌then◌else◌
+  is_checked h r = go (flag 2 flags)
+    where
+      go : (c : Bool)
+          → and_then ((if c then expect (little_endian 2 (crc32 h)) else pure tt) r) (λ _. content)
+            ≡ (if c then check_from 0 (run ones h) r else content r)
+      go true = refl
+      go false = refl
+
+  -- an optional part, whose bytes go into the checksum
+  part : (c : Bool) (p : List ℕ → Option (List ℕ × List ℕ)) (h r : List ℕ) (go go' : List ℕ → List ℕ → Answer)
+      → ((h r : List ℕ) → go h r ≡ go' h r)
+      → and_then (given c p r) (λ xs. go (h ++ xs))
+        ≡ (if c then and_then (p r) (λ xs. go' (h ++ xs)) else go' h r)
+  unfolding and_then if◌then◌else◌
+  part true p h r go go' same = then_same (p r) _ _ λ xs l. same (h ++ xs) l
+  part false p h r go go' same = same (h ++ []) r ∙ ap (λ x. go' x r) (append-nil h)
+
+  joined : (p : Option (List ℕ × List ℕ)) (h : List ℕ) (K : ℕ → List ℕ → Answer)
+      → and_then p (λ xs. K (run ones (h ++ xs))) ≡ and_then p (λ xs. K (run (run ones h) xs))
+  joined p h K = then_same p _ _ λ xs l. ap (λ c. K c l) (run-append ones h xs)
+
+  commented : (h r : List ℕ) → Answer
+  commented h r = and_then (given (flag 16 flags) text r) λ xs. checked (h ++ xs)
+
+  is_commented : (h r : List ℕ) → commented h r ≡ after_name flags (run ones h) r
+  unfolding commented
+  is_commented h r =
+      part (flag 16 flags) text h r checked (λ h. after_comment flags (run ones h)) is_checked
+      ∙ if_same (flag 16 flags) (joined (text r) h (after_comment flags)) refl
+
+  named : (h r : List ℕ) → Answer
+  named h r = and_then (given (flag 8 flags) text r) λ xs. commented (h ++ xs)
+
+  is_named : (h r : List ℕ) → named h r ≡ after_extra flags (run ones h) r
+  unfolding named
+  is_named h r =
+      part (flag 8 flags) text h r commented (λ h. after_name flags (run ones h)) is_commented
+      ∙ if_same (flag 8 flags) (joined (text r) h (after_name flags)) refl
+
+  extras : (h r : List ℕ) → Answer
+  extras h r = and_then (given (flag 4 flags) extra r) λ xs. named (h ++ xs)
+
+  is_extra : (c : ℕ) (r : List ℕ) → and_then (extra r) (λ xs. after_extra flags (run c xs)) ≡ extra_low flags c r
+  unfolding and_then extra next extra_low extra_high run
+  is_extra c [] = refl
+  is_extra c (x ∷ []) = refl
+  is_extra c (x ∷ y ∷ r) = then_then (times (x + 256 * y) next r) _ _
+
+  is_extras : (h r : List ℕ) → extras h r ≡ after_fixed flags (run ones h) r
+  unfolding extras
+  is_extras h r =
+      part (flag 4 flags) extra h r named (λ h. after_extra flags (run ones h)) is_named
+      ∙ if_same (flag 4 flags) (joined (extra r) h (after_extra flags) ∙ is_extra (run ones h) r) refl
+
+-- the header's parts, and what follows a header with them
+rest_of_header : (h r : List ℕ) → Option (Unit {0} × List ℕ)
+rest_of_header h = do
+  let flags = get_or h 3 0
+  field ← given (flag 4 flags) extra
+  name ← given (flag 8 flags) text
+  comment ← given (flag 16 flags) text
+  if flag 2 flags then expect (little_endian 2 (crc32 (h ++ field ++ name ++ comment))) else pure tt
+
+sum_of : (flags : ℕ) → List ℕ → List ℕ → Option (Unit {0} × List ℕ)
+sum_of flags h = if flag 2 flags then expect (little_endian 2 (crc32 h)) else pure tt
+
+mod _ (flags : ℕ) (h : List ℕ) where
+  last : (f n r : List ℕ)
+      → and_then (and_then (given (flag 16 flags) text r) λ c. sum_of flags (h ++ f ++ n ++ c)) (λ _. content)
+        ≡ commented flags ((h ++ f) ++ n) r
+  unfolding commented checked sum_of
+  last f n r =
+      then_then (given (flag 16 flags) text r) (λ c. sum_of flags (h ++ f ++ n ++ c)) (λ _. content)
+
+  middle : (f r : List ℕ)
+      → and_then (and_then (given (flag 8 flags) text r) λ n r₂.
+          and_then (given (flag 16 flags) text r₂) λ c. sum_of flags (h ++ f ++ n ++ c)) (λ _. content)
+        ≡ named flags (h ++ f) r
+  unfolding named
+  middle f r =
+      then_then (given (flag 8 flags) text r)
+        (λ n r₂. and_then (given (flag 16 flags) text r₂) λ c. sum_of flags (h ++ f ++ n ++ c)) (λ _. content)
+      ∙ then_same (given (flag 8 flags) text r)
+          (λ n l. and_then (and_then (given (flag 16 flags) text l) λ c. sum_of flags (h ++ f ++ n ++ c))
+            (λ _. content))
+          (λ n. commented flags ((h ++ f) ++ n))
+          (last f)
+
+is_rest : (h r : List ℕ)
+    → and_then (rest_of_header h r) (λ _. content) ≡ after_fixed (get_or h 3 0) (run ones h) r
+unfolding rest_of_header extras sum_of
+is_rest h r =
+    let flags = get_or h 3 0 in
+    then_then (given (flag 4 flags) extra r)
+      (λ f r₁. and_then (given (flag 8 flags) text r₁) λ n r₂.
+        and_then (given (flag 16 flags) text r₂) λ c. sum_of flags (h ++ f ++ n ++ c)) (λ _. content)
+    ∙ then_same (given (flag 4 flags) extra r)
+        (λ f l. and_then (and_then (given (flag 8 flags) text l) λ n r₂.
+          and_then (given (flag 16 flags) text r₂) λ c. sum_of flags (h ++ f ++ n ++ c)) (λ _. content))
+        (λ f. named flags (h ++ f)) (middle flags h)
+    ∙ is_extras flags h r
+
+short_times : (n : ℕ) (r : List ℕ) → length r < n → times n next r ≡ none
+unfolding times next and_then
+short_times zero r h = absurd omega
+short_times (suc n) [] h = refl
+short_times (suc n) (x ∷ r) h = ap (λ p. and_then p λ xs. pure (x ∷ xs)) (short_times n r omega)
+
+if_none : {X : Type 0} (c : Bool) {x : Option X} → x ≡ none → (if c then x else none) ≡ none
+unfolding if◌then◌else◌
+if_none true e = e
+if_none false e = refl
+
+short_fixed : (n flags c : ℕ) (r : List ℕ) → length r < n → fixed_from n flags c r ≡ none
+unfolding fixed_from
+short_fixed zero flags c r h = absurd omega
+short_fixed (suc n) flags c [] h = refl
+short_fixed (suc n) flags c (x ∷ r) h = if_none (fits (9 - n) x) (short_fixed n _ _ r omega)
+
+four_checks : {X : Type 0} (a b c d : Bool) (x : Option X)
+    → (if a then if b then if c then if d then x else none else none else none else none)
+      ≡ (if a && b && c && d then x else none)
+unfolding if◌then◌else◌
+four_checks true true true true x = refl
+four_checks true true true false x = refl
+four_checks true true false d x = refl
+four_checks true false c d x = refl
+four_checks false b c d x = refl
+
+after_ten : List ℕ → List ℕ → Answer
+after_ten h r = if is_fixed h then after_fixed (get_or h 3 0) (run ones h) r else none
+
+is_ten : (flags : ℕ) (r : List ℕ) → fixed_from 10 flags ones r ≡ and_then (times 10 next r) after_ten
+unfolding fixed_from times next and_then run after_ten if◌then◌else◌
+is_ten flags (a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ g ∷ h ∷ i ∷ j ∷ r) = four_checks (a == 0x1f) (b == 0x8b) (c == 8) (d <? 32) _
+is_ten flags r =
+    short_fixed 10 flags ones r omega ∙ sym (ap (λ p. and_then p after_ten) (short_times 10 r omega))
+
+if_required : (c : Bool) (p : List ℕ → Option (Unit {0} × List ℕ)) (l : List ℕ) (g : List ℕ → Answer)
+    → and_then (and_then (require c l) λ _. p) (λ _. g) ≡ (if c then and_then (p l) (λ _. g) else none)
+unfolding and_then if◌then◌else◌
+if_required true p l g = refl
+if_required false p l g = refl
+
+is_header : (r : List ℕ) → and_then (header r) (λ _. content) ≡ fixed_from 10 0 ones r
+unfolding header rest_of_header after_ten
+is_header r =
+    then_then (times 10 next r) (λ h l. and_then (require (is_fixed h) l) λ _. rest_of_header h) (λ _. content)
+    ∙ then_same (times 10 next r)
+        (λ h l. and_then (and_then (require (is_fixed h) l) λ _. rest_of_header h) (λ _. content)) after_ten
+        (λ h l. if_required (is_fixed h) (rest_of_header h) l content
+          ∙ ap (λ (x : Answer). if is_fixed h then x else none) (is_rest h l))
+    ∙ sym (is_ten 0 r)
+
+is_member : (r : List ℕ) → and_then (member r) rest_of_file ≡ fixed_from 10 0 ones r
+unfolding member body_part
+is_member r =
+    then_then (header r) _ _
+    ∙ then_same (header r) _ _ (λ _. is_content)
+    ∙ is_header r
+
+-- ---- one member after another
+
+mod _ {A : Type 0} where
+  -- what p leaves, if anything, is at most n bytes
+  unfoldable pub Leaves : ℕ → Option (A × List ℕ) → Type 0
+  Leaves n none = Unit
+  Leaves n (some (x, l)) = length l ≤ n
+
+mod _ {A B : Type 0} where
+  unfolding and_then Leaves
+  leaves_then : (n : ℕ) (p : Option (A × List ℕ)) (f : A → List ℕ → Option (B × List ℕ))
+      → Leaves n p
+      → ((a : A) (l : List ℕ) → length l ≤ n → Leaves n (f a l))
+      → Leaves n (and_then p f)
+  leaves_then n none f h g = tt
+  leaves_then n (some (a, l)) f h g = g a l h
+
+mod _ {A X : Type 0} where
+  unfolding and_then Leaves
+  same_within : (n : ℕ) (p : Option (A × List ℕ)) (f g : A → List ℕ → Option X)
+      → Leaves n p
+      → ((a : A) (l : List ℕ) → length l ≤ n → f a l ≡ g a l)
+      → and_then p f ≡ and_then p g
+  same_within n none f g h e = refl
+  same_within n (some (a, l)) f g h e = e a l h
+
+times_leaves : (k n : ℕ) (r : List ℕ) → length r ≤ n → Leaves n (times k next r)
+unfolding times next and_then Leaves
+times_leaves zero n r h = h
+times_leaves (suc k) n [] h = tt
+times_leaves (suc k) n (x ∷ r) h = leaves_then n (times k next r) _ (times_leaves k n r omega) λ a l h. h
+
+if_leaves : {A : Type 0} (n : ℕ) (c : Bool) (p q : Option (A × List ℕ))
+    → Leaves n p → Leaves n q → Leaves n (if c then p else q)
+unfolding if◌then◌else◌
+if_leaves n true p q h k = h
+if_leaves n false p q h k = k
+
+expect_leaves : (xs : List ℕ) (n : ℕ) (r : List ℕ) → length r ≤ n → Leaves n (expect xs r)
+unfolding expect next and_then Leaves if◌then◌else◌
+expect_leaves [] n r h = h
+expect_leaves (x ∷ xs) n [] h = tt
+expect_leaves (x ∷ xs) n (y ∷ r) h = go (y == x) (expect_leaves xs n r omega)
+  where
+    go : (c : Bool) → Leaves n (expect xs r) → Leaves n (and_then (require c r) λ _. expect xs)
+    go true k = k
+    go false k = tt
+
+inflate_leaves : (n : ℕ) (r : List ℕ) → length r ≤ n → Leaves n (inflate r)
+unfolding and_then Leaves inflate
+inflate_leaves n r h = go (blocks (bits r))
+  where
+    go : (d : Option (List ℕ × List ℕ))
+        → Leaves n (and_then d λ x left. some (x, drop (length r - length left / 8) r))
+    go none = tt
+    go (some (x, left)) = omega (h, length-drop (length r - length left / 8) r)
+
+text_leaves : (n : ℕ) (r : List ℕ) → length r ≤ n → Leaves n (text r)
+unfolding text and_then Leaves if◌then◌else◌
+text_leaves n [] h = tt
+text_leaves n (x ∷ r) h =
+    if_leaves n (x == 0) (some ([ 0 ], r)) (and_then (text r) λ xs l. some (x ∷ xs, l)) omega
+      (leaves_then n (text r) _ (text_leaves n r omega) λ a l h. h)
+
+given_leaves : (n : ℕ) (c : Bool) (p : List ℕ → Option (List ℕ × List ℕ)) (r : List ℕ)
+    → Leaves n (p r) → length r ≤ n → Leaves n (given c p r)
+unfolding if◌then◌else◌ Leaves
+given_leaves n true p r h k = h
+given_leaves n false p r h k = k
+
+extra_leaves : (n : ℕ) (r : List ℕ) → length r ≤ n → Leaves n (extra r)
+unfolding extra next and_then Leaves
+extra_leaves n [] h = tt
+extra_leaves n (x ∷ []) h = tt
+extra_leaves n (x ∷ y ∷ r) h =
+    leaves_then n (times (x + 256 * y) next r) _ (times_leaves (x + 256 * y) n r omega) λ a l h. h
+
+sum_leaves : (flags n : ℕ) (h r : List ℕ) → length r ≤ n → Leaves n (sum_of flags h r)
+unfolding sum_of if◌then◌else◌ Leaves
+sum_leaves flags n h r k = go (flag 2 flags)
+  where
+    go : (c : Bool) → Leaves n ((if c then expect (little_endian 2 (crc32 h)) else pure tt) r)
+    go true = expect_leaves (little_endian 2 (crc32 h)) n r k
+    go false = k
+
+rest_leaves : (n : ℕ) (h r : List ℕ) → length r ≤ n → Leaves n (rest_of_header h r)
+unfolding rest_of_header sum_of
+rest_leaves n h r k =
+    let flags = get_or h 3 0 in
+    leaves_then n (given (flag 4 flags) extra r) _
+      (given_leaves n (flag 4 flags) extra r (extra_leaves n r k) k) λ a r₁ k₁.
+    leaves_then n (given (flag 8 flags) text r₁) _
+      (given_leaves n (flag 8 flags) text r₁ (text_leaves n r₁ k₁) k₁) λ b r₂ k₂.
+    leaves_then n (given (flag 16 flags) text r₂) _
+      (given_leaves n (flag 16 flags) text r₂ (text_leaves n r₂ k₂) k₂) λ c r₃ k₃.
+    sum_leaves flags n (h ++ a ++ b ++ c) r₃ k₃
+
+require_leaves : (n : ℕ) (c : Bool) (p : List ℕ → Option (Unit {0} × List ℕ)) (r : List ℕ)
+    → Leaves n (p r) → Leaves n (and_then (require c r) λ _. p)
+unfolding and_then if◌then◌else◌ Leaves
+require_leaves n true p r h = h
+require_leaves n false p r h = tt
+
+ten_leaves : (n : ℕ) (r : List ℕ) → length r ≤ suc n → Leaves n (times 10 next r)
+unfolding times next and_then Leaves
+ten_leaves n [] h = tt
+ten_leaves n (x ∷ r) h = leaves_then n (times 9 next r) _ (times_leaves 9 n r omega) λ a l h. h
+
+-- A member takes a byte, at least.
+member_leaves : (n : ℕ) (r : List ℕ) → length r ≤ suc n → Leaves n (member r)
+unfolding member header rest_of_header Leaves
+member_leaves n r h =
+    leaves_then n (header r) _
+      (leaves_then n (times 10 next r) (λ h l. and_then (require (is_fixed h) l) λ _. rest_of_header h)
+        (ten_leaves n r h) λ a l k. require_leaves n (is_fixed a) (rest_of_header a) l (rest_leaves n a l k))
+      λ _ l k.
+    leaves_then n (inflate l) (λ out l. and_then (expect (trailer out) l) λ _ l'. some (out, l'))
+      (inflate_leaves n l k) λ out l' k'.
+    leaves_then n (expect (trailer out) l') _ (expect_leaves (trailer out) n l' k') λ a l h. h
+
+-- ---- the loop
+
+runs : (turns : ℕ) (before r : List ℕ) → Answer
+runs t before r = and_then (at_most next_member t (again before) r) λ out _. some out
+
+-- what follows a member
+goes_on : (turns : ℕ) (before out l : List ℕ) → Answer
+goes_on t before out l = if length l == 0 then some (before ++ out) else runs t (before ++ out) l
+
+runs_on : (t : ℕ) (before r : List ℕ) → runs (suc t) before r ≡ and_then (member r) (goes_on t before)
+unfolding runs goes_on at_most next_member if◌then◌else◌ and_then
+runs_on t before r =
+    ap (λ p. and_then p λ out _. some out)
+      (then_then (member r) (λ out l. some (turn out l, l)) (at_most next_member t))
+    ∙ then_then (member r) (λ out l. at_most next_member t (turn out l) l) (λ out _. some out)
+    ∙ then_same (member r) _ _ λ out l. go (length l == 0) out l
+  where
+    turn : (out l : List ℕ) → Turn (List ℕ)
+    turn out l = if length l == 0 then done (before ++ out) else again (before ++ out)
+    go : (c : Bool) (out l : List ℕ)
+        → and_then (at_most next_member t (if c then done (before ++ out) else again (before ++ out)) l)
+            (λ out _. some out)
+          ≡ (if c then some (before ++ out) else runs t (before ++ out) l)
+    go true out l = refl
+    go false out l = refl
+
+member_none : member [] ≡ none
+unfolding member header times next and_then
+member_none = refl
+
+pub prepend_same : (xs ys : List ℕ) (a : Answer) → prepend xs (prepend ys a) ≡ prepend (xs ++ ys) a
+unfolding prepend
+prepend_same xs ys none = refl
+prepend_same xs ys (some zs) = ap some (sym (append_assoc xs ys zs))
+
+prepend_if : (xs : List ℕ) (c : Bool) (a b : Answer)
+    → prepend xs (if c then a else b) ≡ (if c then prepend xs a else prepend xs b)
+unfolding if◌then◌else◌
+prepend_if xs true a b = refl
+prepend_if xs false a b = refl
+
+prepend_member : (xs : List ℕ) (p : Option (List ℕ × List ℕ)) (f : List ℕ → List ℕ → Answer)
+    → prepend xs (and_then p f) ≡ and_then p (λ a l. prepend xs (f a l))
+unfolding prepend and_then
+prepend_member xs none f = refl
+prepend_member xs (some p) f = refl
+
+runs_none : (t : ℕ) (before : List ℕ) → runs (suc t) before [] ≡ none
+unfolding and_then
+runs_none t before = runs_on t before [] ∙ ap (λ p. and_then p (goes_on t before)) member_none
+
+-- The bound on the turns doesn't matter, and neither does what came before.
+runs_same : (t u : ℕ) (before r : List ℕ) → length r < t → length r < u → runs t before r ≡ runs u before r
+unfolding goes_on
+runs_same zero u before r h k = absurd omega
+runs_same (suc t) zero before r h k = absurd omega
+runs_same (suc t) (suc u) before [] h k = runs_none t before ∙ sym (runs_none u before)
+runs_same (suc t) (suc u) before (x ∷ r) h k =
+    runs_on t before (x ∷ r)
+    ∙ same_within (length r) (member (x ∷ r)) (goes_on t before) (goes_on u before) (member_leaves (length r) (x ∷ r) omega)
+        (λ out l short. if_same (length l == 0) refl (runs_same t u (before ++ out) l omega omega))
+    ∙ sym (runs_on u before (x ∷ r))
+
+runs_before : (t : ℕ) (before r : List ℕ) → length r < t → runs t before r ≡ prepend before (runs t [] r)
+unfolding goes_on prepend
+runs_before zero before r h = absurd omega
+runs_before (suc t) before [] h = runs_none t before ∙ ap (prepend before) (sym (runs_none t []))
+runs_before (suc t) before (x ∷ r) h =
+    runs_on t before (x ∷ r)
+    ∙ same_within (length r) (member (x ∷ r)) (goes_on t before) (λ out l. prepend before (goes_on t [] out l))
+        (member_leaves (length r) (x ∷ r) omega)
+        (λ out l short.
+          if_same (length l == 0) refl
+            (runs_before t (before ++ out) l omega
+              ∙ sym (prepend_same before out (runs t [] l))
+              ∙ ap (prepend before) (sym (runs_before t out l omega)))
+          ∙ sym (prepend_if before (length l == 0) (some out) (runs t out l)))
+    ∙ sym (prepend_member before (member (x ∷ r)) (goes_on t []))
+    ∙ ap (prepend before) (sym (runs_on t [] (x ∷ r)))
+
+gunzip_runs : (file : List ℕ) → gunzip file ≡ runs (suc (length file)) [] file
+unfolding gunzip runs
+gunzip_runs file = refl
+
+follow_none : (t : ℕ) (out : List ℕ) → goes_on t [] out [] ≡ rest_of_file out []
+unfolding goes_on rest_of_file prepend members if◌then◌else◌
+follow_none t out = ap some (sym (append-nil out))
+
+not_zero : (n : ℕ) → (suc n == 0) ≡ false
+not_zero n = (eqb-eq-false_iff (suc n) 0).1 omega
+
+follow_more : (t : ℕ) (out : List ℕ) (y : ℕ) (l : List ℕ) → length (y ∷ l) < t
+    → goes_on t [] out (y ∷ l) ≡ rest_of_file out (y ∷ l)
+unfolding goes_on rest_of_file members if◌then◌else◌
+follow_more t out y l h =
+    ap (λ c. if c then some out else runs t out (y ∷ l)) (not_zero (length l))
+    ∙ runs_same t (suc (length (y ∷ l))) out (y ∷ l) h omega
+    ∙ runs_before (suc (length (y ∷ l))) out (y ∷ l) omega
+    ∙ ap (prepend out) (sym (gunzip_runs (y ∷ l)))
+
+pub gunzip_is : (file : List ℕ) → gunzip file ≡ fixed_from 10 0 ones file
+unfolding and_then
+gunzip_is [] = gunzip_runs [] ∙ runs_none 0 [] ∙ sym (short_fixed 10 0 ones [] omega)
+gunzip_is (x ∷ r) =
+    gunzip_runs (x ∷ r)
+    ∙ runs_on (suc (length r)) [] (x ∷ r)
+    ∙ same_within (length r) (member (x ∷ r)) (goes_on (suc (length r)) []) rest_of_file
+        (member_leaves (length r) (x ∷ r) omega) follow
+    ∙ is_member (x ∷ r)
+  where
+    follow : (out l : List ℕ) → length l ≤ length r → goes_on (suc (length r)) [] out l ≡ rest_of_file out l
+    follow out [] h = follow_none (suc (length r)) out
+    follow out (y ∷ l) h = follow_more (suc (length r)) out y l omega
+
+pub gunzip_starts : (flags : ℕ) (file : List ℕ) → gunzip file ≡ fixed_from 10 flags ones file
+gunzip_starts flags file = gunzip_is file ∙ is_ten 0 file ∙ sym (is_ten flags file)

@@ -1,0 +1,89 @@
+-- What a decoder that stopped anywhere in a file still has to do, as a function of the bytes still to come.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌^◌
+from Rattle.crc32.specs use ones, run
+from Rattle.format.specs.Bytes use little_endian
+from Rattle.format.specs.Deflate use inflate
+from Rattle.format.specs.Parser use
+    and_then, expect, next, times, if◌then◌else◌, ◌<?◌, ◌==◌
+from Rattle.gunzip.specs.Reference use flag, gunzip, text
+from native.List use drop, length
+from std.Bool use Bool, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub Answer : Type 0
+Answer = Option (List ℕ)
+
+unfoldable pub prepend : List ℕ → Answer → Answer
+prepend xs none = none
+prepend xs (some ys) = some (xs ++ ys)
+
+-- after a whole member
+unfoldable pub members : List ℕ → Answer
+members [] = some []
+members (x ∷ rest) = gunzip (x ∷ rest)
+
+-- CRC32 and ISIZE, from the register c and the length n
+abbrev pub sums : (c n : ℕ) → List ℕ
+sums c n = little_endian 4 (bit_xor c ones) ++ little_endian 4 n
+
+abbrev pub trailer_from : (at c n : ℕ) → List ℕ → Answer
+trailer_from at c n rest = and_then (expect (drop at (sums c n)) rest) λ _ left. members left
+
+-- `body` is what a decoder of deflate still has to do.
+abbrev pub body_from : (body : List ℕ → Option (List ℕ × List ℕ)) (c n : ℕ) → List ℕ → Answer
+body_from body c n rest =
+    and_then (body rest) λ out left. prepend out (trailer_from 0 (run c out) ((n + length out) % 2 ^ 32) left)
+
+abbrev pub content : List ℕ → Answer
+content = body_from inflate ones 0
+
+abbrev pub check_from : (at c : ℕ) → List ℕ → Answer
+check_from at c rest = and_then (expect (drop at (little_endian 2 (bit_xor c ones))) rest) λ _ left. content left
+
+mod _ (flags : ℕ) where
+  abbrev pub after_comment : (c : ℕ) → List ℕ → Answer
+  after_comment c rest = if flag 2 flags then check_from 0 c rest else content rest
+
+  abbrev pub comment_from : (c : ℕ) → List ℕ → Answer
+  comment_from c rest = and_then (text rest) λ xs left. after_comment (run c xs) left
+
+  abbrev pub after_name : (c : ℕ) → List ℕ → Answer
+  after_name c rest = if flag 16 flags then comment_from c rest else after_comment c rest
+
+  abbrev pub name_from : (c : ℕ) → List ℕ → Answer
+  name_from c rest = and_then (text rest) λ xs left. after_name (run c xs) left
+
+  abbrev pub after_extra : (c : ℕ) → List ℕ → Answer
+  after_extra c rest = if flag 8 flags then name_from c rest else after_name c rest
+
+  abbrev pub extra_from : (left c : ℕ) → List ℕ → Answer
+  extra_from n c rest = and_then (times n next rest) λ xs left. after_extra (run c xs) left
+
+  unfoldable pub extra_high : (low c : ℕ) → List ℕ → Answer
+  extra_high low c [] = none
+  extra_high low c (x ∷ rest) = extra_from (low + 256 * x) (run c (x ∷ [])) rest
+
+  unfoldable pub extra_low : (c : ℕ) → List ℕ → Answer
+  extra_low c [] = none
+  extra_low c (x ∷ rest) = extra_high x (run c (x ∷ [])) rest
+
+  abbrev pub after_fixed : (c : ℕ) → List ℕ → Answer
+  after_fixed c rest = if flag 4 flags then extra_low c rest else after_extra c rest
+
+-- whether x may be byte `at` of a header
+abbrev pub fits : (at x : ℕ) → Bool
+fits at x =
+    if at == 0 then x == 0x1f else if at == 1 then x == 0x8b else if at == 2 then x == 8
+    else if at == 3 then x <? 32 else true
+
+abbrev pub flags_after : (at x flags : ℕ) → ℕ
+flags_after at x flags = if at == 3 then x else flags
+
+-- with `left` more bytes of the ten
+unfoldable pub fixed_from : (left flags c : ℕ) → List ℕ → Answer
+fixed_from zero flags c rest = after_fixed flags c rest
+fixed_from (suc n) flags c [] = none
+fixed_from (suc n) flags c (x ∷ rest) =
+    if fits (9 - n) x then fixed_from n (flags_after (9 - n) x flags) (run c (x ∷ [])) rest else none

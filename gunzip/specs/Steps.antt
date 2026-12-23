@@ -1,0 +1,198 @@
+-- What each byte does to what is left to decode.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.crc32.specs use ones, run, run-append
+from Rattle.format.specs.Parser use and_then, expect, next, require, times, if◌then◌else◌, ◌<?◌, ◌==◌
+from Rattle.gunzip.specs.Reference use text
+from Rattle.gunzip.specs.Rest use
+    Answer, after_comment, after_extra, after_fixed, after_name, body_from, check_from, comment_from, content,
+    extra_from, extra_high, extra_low, fits, fixed_from, flags_after, members, name_from, prepend, sums, trailer_from
+from Rattle.gunzip.specs.Whole use gunzip_starts, prepend_same
+from native.Bool use eqb-eq-true_iff
+from native.List use drop, length, length-append
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub start_step : (flags x : ℕ) (r : List ℕ) → members (x ∷ r) ≡ fixed_from 10 flags ones (x ∷ r)
+unfolding members
+start_step flags x r = gunzip_starts flags (x ∷ r)
+
+pub fixed_step : (n flags c x : ℕ) (r : List ℕ)
+    → fixed_from (suc n) flags c (x ∷ r)
+      ≡ (if fits (9 - n) x then fixed_from n (flags_after (9 - n) x flags) (run c (x ∷ [])) r else none)
+unfolding fixed_from
+fixed_step n flags c x r = refl
+
+pub fixed_ends : (flags c : ℕ) (r : List ℕ) → fixed_from 0 flags c r ≡ after_fixed flags c r
+unfolding fixed_from
+fixed_ends flags c r = refl
+
+pub low_step : (flags c x : ℕ) (r : List ℕ)
+    → extra_low flags c (x ∷ r) ≡ extra_high flags x (run c (x ∷ [])) r
+unfolding extra_low
+low_step flags c x r = refl
+
+pub high_step : (flags low c x : ℕ) (r : List ℕ)
+    → extra_high flags low c (x ∷ r) ≡ extra_from flags (low + 256 * x) (run c (x ∷ [])) r
+unfolding extra_high
+high_step flags low c x r = refl
+
+pub extra_ends : (flags c : ℕ) (r : List ℕ) → extra_from flags 0 c r ≡ after_extra flags c r
+unfolding times and_then run
+extra_ends flags c r = refl
+
+pub extra_step : (flags n c x : ℕ) (r : List ℕ)
+    → extra_from flags (suc n) c (x ∷ r) ≡ extra_from flags n (run c (x ∷ [])) r
+unfolding times next and_then run
+extra_step flags n c x r = go (times n next r)
+  where
+    go : (p : Option (List ℕ × List ℕ))
+        → and_then (and_then p λ xs l. some (x ∷ xs, l)) (λ xs l. after_extra flags (run c xs) l)
+          ≡ and_then p λ xs l. after_extra flags (run (run c (x ∷ [])) xs) l
+    go none = refl
+    go (some p) = refl
+
+text_step : (K : ℕ → List ℕ → Answer) (c x : ℕ) (r : List ℕ)
+    → and_then (text (x ∷ r)) (λ xs l. K (run c xs) l)
+      ≡ (if x == 0 then K (run c (x ∷ [])) r else and_then (text r) λ xs l. K (run (run c (x ∷ [])) xs) l)
+unfolding text and_then if◌then◌else◌ run
+text_step K c x r = go (x == 0) refl
+  where
+    more : (p : Option (List ℕ × List ℕ))
+        → and_then (and_then p λ xs l. some (x ∷ xs, l)) (λ xs l. K (run c xs) l)
+          ≡ and_then p λ xs l. K (run (run c (x ∷ [])) xs) l
+    more none = refl
+    more (some p) = refl
+    go : (b : Bool) → (x == 0) ≡ b
+        → and_then (if b then some (0 ∷ [], r) else and_then (text r) λ xs l. some (x ∷ xs, l)) (λ xs l. K (run c xs) l)
+          ≡ (if b then K (run c (x ∷ [])) r else and_then (text r) λ xs l. K (run (run c (x ∷ [])) xs) l)
+    go true e = ap (λ y. K (run c (y ∷ [])) r) (sym ((eqb-eq-true_iff x 0).0 e))
+    go false e = more (text r)
+
+pub name_step : (flags c x : ℕ) (r : List ℕ)
+    → name_from flags c (x ∷ r)
+      ≡ (if x == 0 then after_name flags (run c (x ∷ [])) r else name_from flags (run c (x ∷ [])) r)
+name_step flags = text_step (after_name flags)
+
+pub comment_step : (flags c x : ℕ) (r : List ℕ)
+    → comment_from flags c (x ∷ r)
+      ≡ (if x == 0 then after_comment flags (run c (x ∷ [])) r else comment_from flags (run c (x ∷ [])) r)
+comment_step flags = text_step (after_comment flags)
+
+-- ---- the bytes of a checksum
+
+digit_step : (K : List ℕ → Answer) (d : ℕ) (ds : List ℕ) (x : ℕ) (r : List ℕ)
+    → and_then (expect (d ∷ ds) (x ∷ r)) (λ _. K) ≡ (if x == d then and_then (expect ds r) (λ _. K) else none)
+unfolding expect next and_then if◌then◌else◌
+digit_step K d ds x r = go (x == d)
+  where
+    go : (c : Bool)
+        → and_then (and_then (require c r) λ _. expect ds) (λ _. K)
+          ≡ (if c then and_then (expect ds r) (λ _. K) else none)
+    go true = refl
+    go false = refl
+
+-- Byte `at` of a number
+abbrev pub byte_of : (v at : ℕ) → ℕ
+byte_of v at = v / 2 ^ (8 * at) % 256
+
+pub check_step : (at c x : ℕ) (r : List ℕ) → at < 2
+    → check_from at c (x ∷ r)
+      ≡ (if x == byte_of (bit_xor c ones) at then (if at == 0 then check_from 1 c r else content r) else none)
+unfolding expect and_then if◌then◌else◌
+check_step zero c x r h =
+    let v = bit_xor c ones in
+    digit_step content (v % 256) (v / 256 % 256 ∷ []) x r
+    ∙ ap (λ d. if x == d then check_from 1 c r else none) {x = v % 256} {y = byte_of v 0} omega
+check_step (suc zero) c x r h =
+    let v = bit_xor c ones in
+    digit_step content (v / 256 % 256) [] x r
+    ∙ ap (λ d. if x == d then content r else none) {x = v / 256 % 256} {y = byte_of v 1} omega
+check_step (suc (suc at)) c x r h = absurd omega
+
+pub trailer_step : (at c n x : ℕ) (r : List ℕ) → at < 8
+    → trailer_from at c n (x ∷ r)
+      ≡ (if x == byte_of (if at <? 4 then bit_xor c ones else n) (at % 4)
+         then (if at == 7 then members r else trailer_from (at + 1) c n r)
+         else none)
+unfolding expect and_then if◌then◌else◌
+trailer_step zero c n x r h =
+    let v = bit_xor c ones in
+    digit_step members (v % 256) (drop 1 (sums c n)) x r
+    ∙ ap (λ d. if x == d then trailer_from 1 c n r else none) {x = v % 256} {y = byte_of v 0} omega
+trailer_step (suc zero) c n x r h =
+    let v = bit_xor c ones in
+    digit_step members (v / 256 % 256) (drop 2 (sums c n)) x r
+    ∙ ap (λ d. if x == d then trailer_from 2 c n r else none) {x = v / 256 % 256} {y = byte_of v 1} omega
+trailer_step (suc (suc zero)) c n x r h =
+    let v = bit_xor c ones in
+    digit_step members (v / 256 / 256 % 256) (drop 3 (sums c n)) x r
+    ∙ ap (λ d. if x == d then trailer_from 3 c n r else none) {x = v / 256 / 256 % 256} {y = byte_of v 2} omega
+trailer_step (suc (suc (suc zero))) c n x r h =
+    let v = bit_xor c ones in
+    digit_step members (v / 256 / 256 / 256 % 256) (drop 4 (sums c n)) x r
+    ∙ ap (λ d. if x == d then trailer_from 4 c n r else none) {x = v / 256 / 256 / 256 % 256} {y = byte_of v 3} omega
+trailer_step (suc (suc (suc (suc zero)))) c n x r h =
+    let v = n in
+    digit_step members (v % 256) (drop 5 (sums c n)) x r
+    ∙ ap (λ d. if x == d then trailer_from 5 c n r else none) {x = v % 256} {y = byte_of v 0} omega
+trailer_step (suc (suc (suc (suc (suc zero))))) c n x r h =
+    let v = n in
+    digit_step members (v / 256 % 256) (drop 6 (sums c n)) x r
+    ∙ ap (λ d. if x == d then trailer_from 6 c n r else none) {x = v / 256 % 256} {y = byte_of v 1} omega
+trailer_step (suc (suc (suc (suc (suc (suc zero)))))) c n x r h =
+    let v = n in
+    digit_step members (v / 256 / 256 % 256) (drop 7 (sums c n)) x r
+    ∙ ap (λ d. if x == d then trailer_from 7 c n r else none) {x = v / 256 / 256 % 256} {y = byte_of v 2} omega
+trailer_step (suc (suc (suc (suc (suc (suc (suc zero))))))) c n x r h =
+    let v = n in
+    digit_step members (v / 256 / 256 / 256 % 256) (drop 8 (sums c n)) x r
+    ∙ ap (λ d. if x == d then members r else none) {x = v / 256 / 256 / 256 % 256} {y = byte_of v 3} omega
+trailer_step (suc (suc (suc (suc (suc (suc (suc (suc at)))))))) c n x r h = absurd omega
+
+-- ---- the body
+
+prepend_none : (a : Answer) → prepend [] a ≡ a
+unfolding prepend
+prepend_none none = refl
+prepend_none (some xs) = refl
+
+pub body_step : (body body' : List ℕ → Option (List ℕ × List ℕ)) (c n : ℕ) (w r r' : List ℕ)
+    → body r ≡ and_then (body' r') (λ o l. some (w ++ o, l))
+    → body_from body c n r ≡ prepend w (body_from body' (run c w) ((n + length w) % 2 ^ 32) r')
+unfolding prepend and_then
+body_step body body' c n w r r' e =
+    ap (λ p. and_then p λ out l. prepend out (trailer_from 0 (run c out) ((n + length out) % 2 ^ 32) l)) e
+    ∙ go (body' r')
+  where
+    go : (p : Option (List ℕ × List ℕ))
+        → and_then (and_then p λ o l. some (w ++ o, l))
+            (λ out l. prepend out (trailer_from 0 (run c out) ((n + length out) % 2 ^ 32) l))
+          ≡ prepend w (and_then p λ out l.
+              prepend out (trailer_from 0 (run (run c w) out) (((n + length w) % 2 ^ 32 + length out) % 2 ^ 32) l))
+    go none = refl
+    go (some (o, l)) =
+        (λ i. prepend (w ++ o) (trailer_from 0 (run-append c w o i) (sizes i) l))
+        ∙ sym (prepend_same w o _)
+      where
+        sizes : (n + length (w ++ o)) % 2 ^ 32 ≡ ((n + length w) % 2 ^ 32 + length o) % 2 ^ 32
+        sizes = omega (length-append w o)
+
+pub body_ends : (body : List ℕ → Option (List ℕ × List ℕ)) (c n : ℕ) (r : List ℕ)
+    → n < 2 ^ 32
+    → body r ≡ some ([], r)
+    → body_from body c n r ≡ trailer_from 0 c n r
+unfolding prepend and_then run
+body_ends body c n r h e =
+    ap (λ p. and_then p λ out l. prepend out (trailer_from 0 (run c out) ((n + length out) % 2 ^ 32) l)) e
+    ∙ ap (λ m. prepend [] (trailer_from 0 c m r)) {x = (n + 0) % 2 ^ 32} {y = n} omega
+    ∙ prepend_none (trailer_from 0 c n r)
+
+pub body_fails : (body : List ℕ → Option (List ℕ × List ℕ)) (c n : ℕ) (r : List ℕ)
+    → body r ≡ none
+    → body_from body c n r ≡ none
+unfolding and_then
+body_fails body c n r e =
+    ap (λ p. and_then p λ out l. prepend out (trailer_from 0 (run c out) ((n + length out) % 2 ^ 32) l)) e
