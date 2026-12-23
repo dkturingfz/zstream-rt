@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.adler32.crate.given use impl-Adler32-update-given
+from Rattle.adler32.specs use run
+from RattleGenerated.Prelude use ◌≡◌, ◌<◌
+
+abbrev pub impl-Adler32-update {𝓁} : impl-Adler32-update-given {𝓁, _}
+impl-Adler32-update = record {
+  loop-byte = λ now.
+    now.low < 65521 × now.high < 65521
+    × (run (now.low, now.high) now.byte-iterator ≡ run now.args.self.old now.bytes.now);
+}

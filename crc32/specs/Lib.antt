@@ -2,8 +2,9 @@
 
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌-◌, ◌/◌, ◌^◌
 from Rattle.format.specs.Parser use if◌then◌else◌, ◌==◌
-from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
-from std.Path use refl, ◌≡◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
+from std.Path use ap, refl, ◌≡◌
 
 abbrev pub polynomial : ℕ
 polynomial = 0xEDB88320
@@ -32,3 +33,23 @@ pub run-append : (c : ℕ) (xs ys : List ℕ) → run c (xs ++ ys) ≡ run (run 
 unfolding run
 run-append c [] ys = refl
 run-append c (x ∷ xs) ys = run-append (shifts 8 (bit_xor c x)) xs ys
+
+pub run-none : (c : ℕ) → run c [] ≡ c
+unfolding run
+run-none c = refl
+
+pub run-next : (c x : ℕ) (xs : List ℕ) → run c (x ∷ xs) ≡ run (shifts 8 (bit_xor c x)) xs
+unfolding run
+run-next c x xs = refl
+
+pub shift-odd : (c : ℕ) → c % 2 ≡ 1 → shift c ≡ bit_xor (c / 2) polynomial
+unfolding shift if◌then◌else◌
+shift-odd c h = ap (λ b. if b then bit_xor (c / 2) polynomial else c / 2) ((eqb-eq-true_iff (c % 2) 1).1 h)
+
+pub shift-even : (c : ℕ) → ¬ (c % 2 ≡ 1) → shift c ≡ c / 2
+unfolding shift if◌then◌else◌
+shift-even c h = ap (λ b. if b then bit_xor (c / 2) polynomial else c / 2) ((eqb-eq-false_iff (c % 2) 1).1 h)
+
+pub shifts-eight : (c : ℕ) → shifts 8 c ≡ shift (shift (shift (shift (shift (shift (shift (shift c)))))))
+unfolding shifts
+shifts-eight c = refl
