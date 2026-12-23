@@ -3,14 +3,15 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.zinflate.crate.given use 
     bits-impl-Bits-number-given, bits-impl-Bits-symbol-given, decode-impl-State-repeat-given,
-    decode-impl-State-set_first-given
+    decode-impl-State-set_first-given, stream-impl-State-feed-given, stream-impl-State-run-given
 from Rattle.common.specs.Codes use lengths_of
 from Rattle.format.specs.Deflate use length_code
 from Rattle.lemmas.specs.HeaderLaws use AllLe
 from native.List use replicate, take
 from Rattle.zinflate.specs.Loading use Near
-from Rattle.zinflate.specs.State use Loads
-from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.zinflate.specs.Feeding use Fed
+from Rattle.zinflate.specs.State use Follows, Loads, work
+from RattleGenerated.Prelude use length, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 
 abbrev pub bits-impl-Bits-number {𝓁} : bits-impl-Bits-number-given {𝓁, _}
 bits-impl-Bits-number = record {
@@ -39,4 +40,17 @@ decode-impl-State-repeat = record {
     × take now.i now.self.old.lengths
       ≡ take now.filled now.args.self.old.lengths ++ replicate (now.i - now.filled) now.length;
   loop-i-measure = λ now. now.filled + now.n - now.i;
+}
+
+abbrev pub stream-impl-State-run {𝓁} : stream-impl-State-run-given {𝓁, _}
+stream-impl-State-run = record {
+  steps = λ now. Follows now.input.now now.args.self.old now.args.at.old now.self.old now.at.old;
+  steps-measure = λ now. work (length now.input) now.self now.at;
+}
+
+-- A turn writes something, or it began with nothing to write and ends with some.
+abbrev pub stream-impl-State-feed {𝓁} : stream-impl-State-feed-given {𝓁, _}
+stream-impl-State-feed = record {
+  turns = λ now. Fed now.input.now now.args.self.old now.self.old now.at now.out.old now.wrote;
+  turns-measure = λ now. 2 * (length now.out - now.wrote) + (1 - (now.self.end - now.self.sent));
 }

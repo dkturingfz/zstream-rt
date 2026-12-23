@@ -1,0 +1,131 @@
+-- The windows that `send` and `slide` leave, and where a stream starts.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.lemmas.specs.Base use
+    List, ap, drop, drop_at, append_assoc, inl, inr, length, length-drop, length-take, refl, subst, sym, take, take_at, ◌++◌, ◌∙◌, ◌≡◌, ◌⊎◌
+from Rattle.lemmas.specs.Paste use paste, take-paste_below
+from Rattle.zinflate.specs.Feeding use sends, slides
+from Rattle.zinflate.specs.Moves use Loaded
+from Rattle.zinflate.specs.State use Fine, Sends, Slides, Suits, place_of
+from Rattle.zinflate.types use decode-Mode as Mode, decode-State as State
+
+pub paste_after : (at : ℕ) (whole part : List ℕ)
+    → at + length part ≤ length whole
+    → take (length part) (drop at (paste at whole part)) ≡ part
+paste_after at whole part h =
+    let front : length (take at whole) ≡ at = omega (length-take at whole, h) in
+    let after = drop (at + length part) whole in
+    ap (λ l. take (length part) (drop at l)) (append_assoc (take at whole) part after)
+    ∙ ap (take (length part)) (drop_at (take at whole) (part ++ after) at front)
+    ∙ take_at part after (length part) refl
+
+-- the state with another window
+abbrev pub in_window : List ℕ → ℕ → State → State
+in_window w n s = record {
+  bits = s.bits; mode = s.mode; last = s.last; main = s.main; back = s.back; given = s.given;
+  lengths = s.lengths; window = w; end = n; sent = n;
+}
+
+suits_window : (m : Mode) (w : List ℕ) (n : ℕ) (s : State) → n + 258 ≤ 65536 → Suits m s → Suits m (in_window w n s)
+suits_window Mode.Head w n s room h = h
+suits_window Mode.StoredLen w n s room h = h
+suits_window (Mode.StoredCheck x) w n s room h = h
+suits_window (Mode.Raw x) w n s room h = h
+suits_window Mode.Counts w n s room h = h
+suits_window (Mode.Triples x y z k) w n s room h = h
+suits_window (Mode.Runs x y z) w n s room h = h
+suits_window (Mode.RunExtra x y z k) w n s room h = h
+suits_window Mode.Symbol w n s room h = h
+suits_window (Mode.LenExtra x) w n s room h = (h.0, room, h.2)
+suits_window (Mode.Dist x) w n s room h = (h.0, room, h.2)
+suits_window (Mode.DistExtra x y) w n s room h = (h.0, room, h.2, h.3)
+suits_window Mode.Done w n s room h = h
+suits_window Mode.Bad w n s room h = h
+
+place_window : (m : Mode) (w : List ℕ) (n : ℕ) (s : State) → place_of m s ≡ place_of m (in_window w n s)
+place_window Mode.Head w n s = refl
+place_window Mode.StoredLen w n s = refl
+place_window (Mode.StoredCheck x) w n s = refl
+place_window (Mode.Raw x) w n s = refl
+place_window Mode.Counts w n s = refl
+place_window (Mode.Triples x y z k) w n s = refl
+place_window (Mode.Runs x y z) w n s = refl
+place_window (Mode.RunExtra x y z k) w n s = refl
+place_window Mode.Symbol w n s = refl
+place_window (Mode.LenExtra x) w n s = refl
+place_window (Mode.Dist x) w n s = refl
+place_window (Mode.DistExtra x y) w n s = refl
+place_window Mode.Done w n s = refl
+place_window Mode.Bad w n s = refl
+
+pub sends_paste : (s : State) (out : List ℕ) (wrote : ℕ) (n : ℕ)
+    → Fine s
+    → wrote + n ≤ length out
+    → s.sent + n ≤ s.end
+    → (s.sent + n < s.end → wrote + n ≡ length out)
+    → Sends s
+        (record { bits = s.bits; mode = s.mode; last = s.last; main = s.main; back = s.back; given = s.given;
+          lengths = s.lengths; window = s.window; end = s.end; sent = s.sent + n })
+        out wrote (paste wrote out (take n (drop s.sent s.window))) n
+sends_paste s out wrote n fine inside less all =
+    let part = take n (drop s.sent s.window) in
+    let long : length part ≡ n =
+      omega (length-take n (drop s.sent s.window), length-drop s.sent s.window, fine.sizes, fine.inside, less) in
+    sends s out wrote (paste wrote out part) n fine inside less all
+      (take-paste_below wrote out part (omega (long, inside)) wrote omega)
+      (ap (λ k. take k (drop wrote (paste wrote out part))) (sym long) ∙ paste_after wrote out part (omega (long, inside)))
+
+pub slides_moved : (s : State) (w : List ℕ)
+    → Fine s
+    → s.sent ≡ s.end
+    → 65536 < s.end + 258
+    → length w ≡ 65536
+    → take 32768 w ≡ take 32768 (drop (s.end - 32768) s.window)
+    → Slides s (in_window w 32768 s)
+slides_moved s w fine sent full long kept =
+    slides s (in_window w 32768 s) fine sent full (sym (place_window s.mode w 32768 s)) refl (refl, refl) kept
+      (record {
+        clean = fine.clean;
+        loaded = subst (λ p. Loaded p s.bits.word s.bits.count) (place_window s.mode w 32768 s) fine.loaded;
+        sizes = (long, fine.sizes.1, fine.sizes.2);
+        inside = (omega, omega);
+        suits = suits_window s.mode w 32768 s omega fine.suits;
+      })
+
+pub slides_none : (s : State) → Fine s → s.sent ≡ s.end → s.end + 258 ≤ 65536 → Slides s s
+slides_none s fine sent room = record { fine = fine; room = room; sent = sent; same = λ rest. refl; }
+
+pub starts_fine : (s : State)
+    → s.mode ≡ Mode.Head
+    → s.bits.word ≡ 0 × s.bits.count ≡ 0
+    → s.end ≡ 0 × s.sent ≡ 0
+    → length s.window ≡ 65536 × length s.given ≡ 19 × length s.lengths ≡ 316
+    → Fine s
+starts_fine s head clear empty sizes = record {
+  clean = rw (clear.0, clear.1) omega;
+  loaded = inl (omega clear.1);
+  sizes = sizes;
+  inside = (omega empty, omega empty);
+  suits = subst (λ m. Suits m s) (sym head) tt;
+}
+
+-- what `slide` moves to the front
+pub moved_front : (old new : List ℕ) (a b : ℕ) (rest : List ℕ)
+    → b ≡ a + 32768
+    → b ≤ length old
+    → new ≡ take 0 old ++ (take (b - a) (drop a old) ++ rest)
+    → take 32768 new ≡ take 32768 (drop a old)
+moved_front old new a b rest far fits is =
+    let part = take (b - a) (drop a old) in
+    let long : length part ≡ 32768 = omega (length-take (b - a) (drop a old), length-drop a old, far, fits) in
+    ap (take 32768) is
+    ∙ take_at part rest 32768 long
+    ∙ ap (λ n. take n (drop a old)) {x = b - a} {y = 32768} (omega far)
+
+abbrev pub is_done : Mode → ℕ
+is_done Mode.Done = 1
+is_done _ = 0
+
+pub stop_bad : (m : Mode) → (m ≡ Mode.Done) ⊎ (m ≡ Mode.Bad) → is_done m ≡ 0 → m ≡ Mode.Bad
+stop_bad m (inl h) other = absurd (omega (ap is_done h, other))
+stop_bad m (inr h) other = h

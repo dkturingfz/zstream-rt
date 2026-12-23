@@ -10,6 +10,7 @@ pub mod Shift
 pub mod State
 pub mod Stepping
 pub mod Waits
+pub mod Windows
 pub from Loading use Near
 pub from Moves use prepend
 pub from Next use after_block, codes_do
