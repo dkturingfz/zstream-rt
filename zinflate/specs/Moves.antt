@@ -1,0 +1,195 @@
+-- What the decoder does that isn't decoding: it copies stored bytes, hands out its output, and moves on in the input.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.format.specs.Bits use bits, from_lsb, lsb
+from Rattle.format.specs.Deflate use inflate
+from Rattle.format.specs.Parser use and_then
+from Rattle.lemmas.specs.Base use
+    Bool, List, [], ap, append-nil, append_assoc, append_snoc, drop, drop-drop, drop_all, drop_at, get_elem?, inl, inr, length, length-append, length-drop, mod-eq_of_lt,
+    none, refl, some, suc, sym, take, take-append-drop, zero, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.lemmas.specs.BitLaws use from_lsb-lsb
+from Rattle.lemmas.specs.Chained.Bits use bytes_of, with_bits
+from Rattle.lemmas.specs.Chained.Deflate use Decoded
+from Rattle.lemmas.specs.Same use inflate_same
+from Rattle.zinflate.specs.Buffer use ahead, ahead-IsBits, length-ahead
+from Rattle.zinflate.specs.Next use after_block, ended
+from Rattle.zinflate.specs.Resume use Done, Head, Place, Raw, in_bytes, proceed, resume
+from Rattle.zinflate.specs.Shift use Resumable, Shifts, resume_extends, resume_rel
+from Rattle.zinflate.specs.Waits use Valid, Waits, waits_ends
+from native.List use drop-append_of_le, take-append_of_le
+
+-- ---- stored bytes
+
+after_bits : (xs ys : List ℕ) (k : ℕ) (K : List ℕ → List ℕ → Decoded)
+    → with_bits (length xs + k) (xs ++ ys) K ≡ with_bits k ys λ zs r. K (xs ++ zs) r
+unfolding with_bits
+after_bits [] ys k K = ap (λ n. with_bits n ys K) {x = 0 + k} {y = k} omega
+after_bits (x ∷ xs) ys k K =
+    ap (λ n. with_bits n (x ∷ xs ++ ys) K) {x = suc (length xs) + k} {y = suc (length xs + k)} omega
+    ∙ after_bits xs ys k λ zs. K (x ∷ zs)
+
+raw_byte : (last : Bool) (n x : ℕ) (out rest : List ℕ)
+    → x < 256
+    → resume (Raw last (suc n)) out (ahead 0 0 (x ∷ rest)) ≡ resume (Raw last n) (out ++ [ x ]) (ahead 0 0 rest)
+unfolding bytes_of
+raw_byte last n x out rest small =
+    let byte : from_lsb (lsb 8 x) ≡ x = from_lsb-lsb 8 x ∙ mod-eq_of_lt small in
+    ap (λ k. proceed last (with_bits k (lsb 8 x ++ bits rest) λ xs r. some (out ++ bytes_of (suc n) xs, r)))
+      {x = suc n * 8} {y = length (lsb 8 x) + n * 8} omega
+    ∙ ap (proceed last)
+        (after_bits (lsb 8 x) (bits rest) (n * 8) λ xs r. some (out ++ bytes_of (suc n) xs, r))
+    ∙ ap (λ b. proceed last (with_bits (n * 8) (bits rest) λ xs r. some (out ++ b ∷ bytes_of n xs, r))) byte
+    ∙ sym (λ i. proceed last (with_bits (n * 8) (bits rest) λ xs r. some (append_snoc out x (bytes_of n xs) i, r)))
+
+pub raw_go : (last : Bool) (n : ℕ) (xs out rest : List ℕ)
+    → ((i x : ℕ) → get_elem? xs i ≡ some x → x < 256)
+    → length xs ≤ n
+    → resume (Raw last n) out (ahead 0 0 (xs ++ rest))
+      ≡ resume (Raw last (n - length xs)) (out ++ xs) (ahead 0 0 rest)
+raw_go last n [] out rest small l =
+    (λ i. resume (Raw last (minus i)) (sym (append-nil out) i) (ahead 0 0 rest))
+  where
+    minus : n ≡ n - length {A = ℕ} []
+    minus = omega
+raw_go last zero (x ∷ xs) out rest small l = absurd omega
+raw_go last (suc n) (x ∷ xs) out rest small l =
+    raw_byte last n x out (xs ++ rest) (small 0 x refl)
+    ∙ raw_go last n xs (out ++ [ x ]) rest (λ i. small (suc i)) omega
+    ∙ ap (λ o. resume (Raw last (n - length xs)) o (ahead 0 0 rest)) (append_assoc out [ x ] xs)
+    ∙ ap (λ k. resume (Raw last k) (out ++ x ∷ xs) (ahead 0 0 rest)) {x = n - length xs}
+        {y = suc n - length (x ∷ xs)} omega
+
+pub raw_end : (last : Bool) (out bs : List ℕ) → resume (Raw last 0) out bs ≡ resume (after_block last) out bs
+unfolding with_bits bytes_of
+raw_end last out bs = ap (λ o. proceed last (some (o, bs))) (append-nil out) ∙ ended last out bs
+
+-- ---- from outside
+
+-- what is still to come of the output, and the bytes left over, for the bytes to come
+abbrev pub future : (p : Place) (out : List ℕ) (sent w c : ℕ) (rest : List ℕ) → Decoded
+future p out sent w c rest = in_bytes sent rest (resume p out (ahead w c rest))
+
+-- fewer than eight loaded bits, or too few for what comes next
+abbrev pub Loaded : (p : Place) (w c : ℕ) → Type 0
+Loaded p w c = (c < 8) ⊎ Waits p w c
+
+-- the bytes left over are among those to come
+pub left_over : (p : Place) (out : List ℕ) (w c : ℕ) (rest : List ℕ)
+    → Valid p c
+    → Resumable p
+    → Loaded p w c
+    → (o r : List ℕ)
+    → resume p out (ahead w c rest) ≡ some (o, r)
+    → length r / 8 ≤ length rest
+left_over p out w c rest v h (inl few) o r e =
+    omega ((resume_extends p out (ahead w c rest) (ahead-IsBits w c rest) h o r e).1, length-ahead w c rest)
+left_over p out w c rest v h (inr waits) o r e = omega (waits_ends p out w c rest v waits o r e)
+
+-- Bytes that were read no longer come.
+pub future_reads : (p q : Place) (out new : List ℕ) (sent w c w' c' at : ℕ) (rest : List ℕ)
+    → Valid q c'
+    → Resumable q
+    → Loaded q w' c'
+    → at ≤ length rest
+    → resume p out (ahead w c rest) ≡ resume q new (ahead w' c' (drop at rest))
+    → future p out sent w c rest ≡ future q new sent w' c' (drop at rest)
+unfolding and_then
+future_reads p q out new sent w c w' c' at rest v h l inside same =
+    ap (in_bytes sent rest) same ∙ go (resume q new (ahead w' c' (drop at rest))) refl
+  where
+    go : (d : Decoded)
+        → resume q new (ahead w' c' (drop at rest)) ≡ d
+        → in_bytes sent rest d ≡ in_bytes sent (drop at rest) d
+    go none e = refl
+    go (some (o, r)) e =
+        let most = left_over q new w' c' (drop at rest) v h l o r e in
+        ap (λ x. some (drop sent o, x))
+          (ap (λ n. drop n rest) {x = length rest - length r / 8}
+              {y = at + (length (drop at rest) - length r / 8)} (omega (most, length-drop at rest))
+            ∙ sym (drop-drop (length (drop at rest) - length r / 8) at rest))
+
+abbrev pub prepend : (xs : List ℕ) → Decoded → Decoded
+prepend xs d = and_then d λ o r. some (xs ++ o, r)
+
+pub prepend_twice : (xs ys : List ℕ) (d : Decoded) → prepend xs (prepend ys d) ≡ prepend (xs ++ ys) d
+unfolding and_then
+prepend_twice xs ys none = refl
+prepend_twice xs ys (some (o, r)) = ap (λ x. some (x, r)) (sym (append_assoc xs ys o))
+
+pub prepend_none : (d : Decoded) → prepend [] d ≡ d
+unfolding and_then
+prepend_none none = refl
+prepend_none (some p) = refl
+
+-- Output that was handed out no longer comes.
+pub future_sends : (p : Place) (out : List ℕ) (sent n w c : ℕ) (rest : List ℕ)
+    → Resumable p
+    → sent + n ≤ length out
+    → future p out sent w c rest ≡ prepend (take n (drop sent out)) (future p out (sent + n) w c rest)
+unfolding and_then
+future_sends p out sent n w c rest h inside = go (resume p out (ahead w c rest)) refl
+  where
+    go : (d : Decoded)
+        → resume p out (ahead w c rest) ≡ d
+        → in_bytes sent rest d ≡ prepend (take n (drop sent out)) (in_bytes (sent + n) rest d)
+    go none e = refl
+    go (some (o, r)) e =
+        let more = (resume_extends p out (ahead w c rest) (ahead-IsBits w c rest) h o r e).0 in
+        ap (λ x. some (x, drop (length rest - length r / 8) rest)) (
+          sym (take-append-drop n (drop sent o))
+          ∙ ap (λ x. take n (drop sent o) ++ x) (drop-drop n sent o)
+          ∙ ap (λ x. x ++ drop (sent + n) o)
+              (ap (λ x. take n (drop sent x)) more.1
+                ∙ ap (take n) (drop-append_of_le sent out more.0 omega)
+                ∙ take-append_of_le n (drop sent out) more.0 (omega (length-drop sent out))))
+
+-- Output that was handed out matters only as far as a match reaches back.
+pub future_slides : (p : Place) (pre base : List ℕ) (w c : ℕ) (rest : List ℕ)
+    → Resumable p
+    → 32768 ≤ length base
+    → future p (pre ++ base) (length (pre ++ base)) w c rest ≡ future p base (length base) w c rest
+unfolding and_then
+future_slides p pre base w c rest h far =
+    go _ _ (resume_rel pre base (ahead w c rest) (ahead-IsBits w c rest) (inr far) p h)
+  where
+    go : (x y : Decoded)
+        → Shifts pre base (length (ahead w c rest)) x y
+        → in_bytes (length (pre ++ base)) rest x ≡ in_bytes (length base) rest y
+    go none none s = refl
+    go none (some q) s = absurd s
+    go (some p) none s = absurd s
+    go (some (o, r)) (some (o', r')) s =
+        (λ i. some (outs i, drop (length rest - length (s.2 i) / 8) rest))
+      where
+        outs : drop (length (pre ++ base)) o ≡ drop (length base) o'
+        outs = ap (drop (length (pre ++ base))) s.1
+          ∙ ap (λ n. drop n (pre ++ o')) (length-append pre base)
+          ∙ sym (drop-drop (length base) (length pre) (pre ++ o'))
+          ∙ ap (drop (length base)) (drop_at pre o' (length pre) refl)
+
+pub future_starts : (rest : List ℕ) → future Head [] 0 0 0 rest ≡ inflate rest
+unfolding Rattle.lemmas.specs.Chained.Deflate.inflate
+future_starts rest = sym (inflate_same rest)
+
+pub future_ends : (out : List ℕ) (w c : ℕ) (rest : List ℕ)
+    → c < 8
+    → future Done out (length out) w c rest ≡ some ([], rest)
+unfolding and_then
+future_ends out w c rest few =
+    (λ i. some (drop_all (length out) out omega i,
+      drop (left i) rest))
+  where
+    left : length rest - length (ahead w c rest) / 8 ≡ 0
+    left = omega (length-ahead w c rest)
+
+-- While it waits, the stream isn't over.
+pub future_waits : (p : Place) (out : List ℕ) (sent w c : ℕ)
+    → Valid p c
+    → Waits p w c
+    → future p out sent w c [] ≡ none
+unfolding and_then
+future_waits p out sent w c v waits = go (resume p out (ahead w c [])) refl
+  where
+    go : (d : Decoded) → resume p out (ahead w c []) ≡ d → in_bytes sent [] d ≡ none
+    go none e = refl
+    go (some (o, r)) e = absurd (omega (waits_ends p out w c [] v waits o r e))

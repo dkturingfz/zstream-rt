@@ -1,0 +1,477 @@
+-- The output so far matters only up to 32768 bytes back, and only grows.
+--
+-- Both facts are one relation between two runs of the decoder: one has `pre ++ base` before it, the other just `base`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.format.specs.Deflate use copy_back, fixed_distances, fixed_lengths, length_code
+from Rattle.format.specs.Parser use and_then, ◌==◌
+from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
+from Rattle.lemmas.specs.Base use
+    ap, append-nil, append_assoc, append_snoc, drop, drop_at, get_or, get_or-append_right, inl, inr, leb, leb_yes,
+    length, length-append, length-drop, ltb, mod-lt, pow_pos, refl, replicate, subst, sym, take, yes_leb,
+    is_true, of_all_below, ◌&&◌, Bool, List, Option, [], none, some, true, false, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.lemmas.specs.BitLaws use IsBits, drop-IsBits, from_lsb-take, with_bits_is, with_bits_short
+from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_bits, with_number
+from Rattle.lemmas.specs.Chained.Deflate use
+    Decoded, block, blocks, coded_block, decode_one, distance_of, header, match_of, stored_block, under_header,
+    run_value, value_of, with_distance, distances_do, lengths_from, literals_do, run_extra, run_least, split, with_run, with_triples
+from Rattle.lemmas.specs.Header use after_triples, triples_after
+from Rattle.zinflate.specs.Resume use
+    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Place, Raw, RunExtra, Runs, StoredCheck,
+    StoredLen, Symbol, Triples, proceed, resume, stored_check
+from Rattle.lemmas.specs.Chained.Huffman use bind, decode, whole, with_code, words
+from Rattle.lemmas.specs.HuffmanLaws use decode_leaves, decode_takes
+from Rattle.lemmas.specs.Paste use copy_adds
+from Rattle.lemmas.specs.Readers use Alike, both, neither, pick_both, test_both, weaker
+from Rattle.lemmas.specs.Steps use coded, copied, if_within, stream
+
+from native.Bool use all_below
+
+abbrev pub Reach : (pre base : List ℕ) → Type 0
+Reach pre base = (pre ≡ []) ⊎ (32768 ≤ length base)
+
+abbrev pub Shifts : (pre base : List ℕ) (n : ℕ) → Decoded → Decoded → Type 0
+Shifts pre base n none none = Unit {0}
+Shifts pre base n none (some q) = ⊥
+Shifts pre base n (some p) none = ⊥
+Shifts pre base n (some p) (some q) =
+    ((w : List ℕ) × (q.0 ≡ base ++ w)) × (p.0 ≡ pre ++ q.0) × (p.1 ≡ q.1) × (length q.1 ≤ n)
+    × IsBits q.1
+
+reach_more : {pre base : List ℕ} (w : List ℕ) → Reach pre base → Reach pre (base ++ w)
+reach_more w (inl e) = inl e
+reach_more {base = base} w (inr l) = inr (omega (length-append base w))
+
+-- a run from further on
+later : (pre base w : List ℕ) (n m : ℕ) (x y : Decoded)
+    → m ≤ n
+    → Shifts pre (base ++ w) m x y
+    → Shifts pre base n x y
+later pre base w n m none none l h = tt
+later pre base w n m none (some q) l h = h
+later pre base w n m (some p) none l h = h
+later pre base w n m (some p) (some q) l h =
+    ((w ++ h.0.0, h.0.1 ∙ append_assoc base w h.0.0), h.1, h.2, omega h.3, h.4)
+
+wider : (pre base : List ℕ) (n m : ℕ) (x y : Decoded)
+    → m ≤ n
+    → Shifts pre base m x y
+    → Shifts pre base n x y
+wider pre base n m none none l h = tt
+wider pre base n m none (some q) l h = h
+wider pre base n m (some p) none l h = h
+wider pre base n m (some p) (some q) l h = (h.0, h.1, h.2, omega h.3, h.4)
+
+-- ---- how a relation goes through the readers, for bits
+
+pub IsBits-after : (w r : List ℕ) → IsBits (w ++ r) → IsBits r
+IsBits-after w r h = subst IsBits (drop_at w r (length w) refl) (drop-IsBits (length w) (w ++ r) h)
+
+mod _ {X : Type 0} (R : Option X → Option X → Type 0) (n : R none none) where
+  pub bits_rel : (k : ℕ) (bs : List ℕ) (K K' : List ℕ → List ℕ → Option X)
+      → IsBits bs
+      → ((r : List ℕ) → length r + k ≡ length bs → IsBits r → R (K (take k bs) r) (K' (take k bs) r))
+      → R (with_bits k bs K) (with_bits k bs K')
+  bits_rel k bs K K' b h =
+      let cases : (k ≤ length bs) ⊎ (length bs < k) = omega in
+      elim cases [
+        | inl l ↦
+            rw (with_bits_is k bs K l, with_bits_is k bs K' l)
+              (h (drop k bs) (omega (length-drop k bs)) (drop-IsBits k bs b))
+        | inr l ↦ rw (with_bits_short k bs K l, with_bits_short k bs K' l) n
+      ]
+
+  pub number_rel : (k : ℕ) (bs : List ℕ) (K K' : ℕ → List ℕ → Option X)
+      → IsBits bs
+      → ((e : ℕ) (r : List ℕ) → e < 2 ^ k → length r + k ≡ length bs → IsBits r → R (K e r) (K' e r))
+      → R (with_number k bs K) (with_number k bs K')
+  unfolding with_number
+  number_rel k bs K K' b h =
+      bits_rel k bs _ _ b λ r.
+        h _ r (rw (from_lsb-take k bs b) (mod-lt _ (pow_pos k)))
+
+  pub code_rel : (ws : List (List ℕ)) (bs : List ℕ) (K K' : ℕ → List ℕ → Option X)
+      → IsBits bs
+      → ((v : ℕ) (r : List ℕ) → length r < length bs → IsBits r → R (K v r) (K' v r))
+      → R (with_code ws bs K) (with_code ws bs K')
+  unfolding with_code bind
+  code_rel ws bs K K' b h = go (decode ws bs) refl
+    where
+      go : (d : Option (ℕ × List ℕ)) → decode ws bs ≡ d → R (bind d K) (bind d K')
+      go none e = n
+      go (some p) e =
+          let left = decode_leaves ws bs p.0 p.1 e in
+          h p.0 p.1 (decode_takes ws bs p.0 p.1 e) (IsBits-after left.0 p.1 (rw left.1 at b))
+
+-- ---- matches
+
+copy_shift : (n d : ℕ) (pre base : List ℕ)
+    → 1 ≤ d
+    → d ≤ length base
+    → copy_back n d (pre ++ base) ≡ pre ++ copy_back n d base
+unfolding copy_back
+copy_shift zero d pre base pos l = refl
+copy_shift (suc n) d pre base pos l =
+    let byte : get_or (pre ++ base) (length (pre ++ base) - d) 0 ≡ get_or base (length base - d) 0 =
+      get_or-append_right pre base (length pre) (length (pre ++ base) - d) 0 refl
+          (omega (length-append pre base))
+        ∙ ap (λ i. get_or base i 0) {y = length base - d} (omega (length-append pre base)) in
+    ap (copy_back n d)
+        (ap (λ b. (pre ++ base) ++ [ b ]) byte ∙ append_assoc pre base _)
+      ∙ copy_shift n d pre (base ++ [ get_or base (length base - d) 0 ]) pos
+          (omega (length-append base [ get_or base (length base - d) 0 ]))
+
+distance_is : (k e : ℕ) → k ≤ 29 → e < 2 ^ distance_extra k
+    → (1 ≤ distance_base k + e) × (distance_base k + e ≤ 32768)
+distance_is k e h l =
+    let each = of_all_below 30 (λ k. leb 1 (distance_base k)
+        && leb (distance_base k + 2 ^ distance_extra k) 32769) all_fine k omega in
+    let bounds : (1 ≤ distance_base k) × (distance_base k + 2 ^ distance_extra k ≤ 32769) = grind_qf in
+    (omega, omega)
+  where
+    all_fine : all_below 30 (λ k. leb 1 (distance_base k)
+        && leb (distance_base k + 2 ^ distance_extra k) 32769) ≡ true
+    all_fine = unfold distance_base distance_extra in refl
+
+reaches : (d : ℕ) (pre base : List ℕ)
+    → Reach pre base
+    → d ≤ 32768
+    → leb d (length (pre ++ base)) ≡ leb d (length base)
+reaches d pre base (inl e) l = rw e refl
+reaches d pre base (inr far) l =
+    is_true _ (yes_leb (omega (length-append pre base))) ∙ sym (is_true _ (yes_leb omega))
+
+mod _ (pre : List ℕ) (ws ds : List (List ℕ)) where
+  mod _ (go go' : List ℕ → List ℕ → Decoded) (len : ℕ) (base bs : List ℕ) (b : IsBits bs)
+      (reach : Reach pre base)
+      (on : (out r : List ℕ)
+          → IsBits r
+          → length r ≤ length bs
+          → Reach pre out
+          → Shifts pre out (length r) (go r (pre ++ out)) (go' r out))
+      (k : ℕ) where
+    -- the extra bits of a match's distance, and then whatever goes on with the relation
+    back_rel : k ≤ 29
+        → Shifts pre base (length bs)
+            (with_number (distance_extra k) bs λ e r. pick (leb (distance_base k + e) (length (pre ++ base)))
+              (go r (copy_back len (distance_base k + e) (pre ++ base))) none)
+            (with_number (distance_extra k) bs λ e r. pick (leb (distance_base k + e) (length base))
+              (go' r (copy_back len (distance_base k + e) base)) none)
+    back_rel small =
+        let R = Shifts pre base (length bs) in
+        number_rel R tt (distance_extra k) bs
+          (λ e r. pick (leb (distance_base k + e) (length (pre ++ base)))
+            (go r (copy_back len (distance_base k + e) (pre ++ base))) none)
+          (λ e r. pick (leb (distance_base k + e) (length base))
+            (go' r (copy_back len (distance_base k + e) base)) none)
+          b λ e r under l i.
+            let d = distance_base k + e in
+            let is = distance_is k e small under in
+            rw (reaches d pre base reach is.1)
+              (test_both R (leb d (length base))
+                (λ near.
+                  let same = copy_shift len d pre base is.0 (leb_yes near) in
+                  let more = copy_adds len d base in
+                  rw (same, more.1)
+                    (later pre base more.0 (length bs) (length r) _ _ omega
+                      (on (base ++ more.0) r i omega (reach_more more.0 reach))))
+                λ _. tt)
+
+    distance_rel :
+        Shifts pre base (length bs)
+          (distance_of k bs (pre ++ base) λ d r. go r (copy_back len d (pre ++ base)))
+          (distance_of k bs base λ d r. go' r (copy_back len d base))
+    unfolding distance_of
+    distance_rel =
+        test_both (Shifts pre base (length bs)) (leb k 29) (λ small. back_rel (leb_yes small)) λ _. tt
+
+  copied_rel : (go go' : List ℕ → List ℕ → Decoded) (len : ℕ) (base bs : List ℕ)
+      → IsBits bs
+      → Reach pre base
+      → ((out r : List ℕ)
+          → IsBits r
+          → length r ≤ length bs
+          → Reach pre out
+          → Shifts pre out (length r) (go r (pre ++ out)) (go' r out))
+      → Shifts pre base (length bs)
+          (with_distance ws ds bs (pre ++ base) λ d r. go r (copy_back len d (pre ++ base)))
+          (with_distance ws ds bs base λ d r. go' r (copy_back len d base))
+  unfolding with_distance
+  copied_rel go go' len base bs b reach on =
+      code_rel (Shifts pre base (length bs)) tt ds bs _ _ b λ k r l i.
+        wider pre base (length bs) (length r) _ _ omega
+          (distance_rel go go' len base r i reach (λ out u j m. on out u j omega) k)
+
+  coded_rel : (f : ℕ) (base bs : List ℕ)
+      → IsBits bs
+      → Reach pre base
+      → Shifts pre base (length bs) (coded_block ws ds f bs (pre ++ base)) (coded_block ws ds f bs base)
+  unfolding coded_block decode_one value_of match_of
+  coded_rel zero base bs b reach = tt
+  coded_rel (suc f) base bs b reach =
+      let R = Shifts pre base (length bs) in
+      let on : (out r : List ℕ) → IsBits r → Reach pre out
+          → Shifts pre out (length r) (coded_block ws ds f r (pre ++ out)) (coded_block ws ds f r out) =
+        λ out r i reach. coded_rel f out r i reach in
+      code_rel R tt ws bs _ _ b λ v r l i.
+        pick_both R (ltb v 256)
+          (rw (append_assoc pre base [ v ])
+            (later pre base [ v ] (length bs) (length r) _ _ omega
+              (on (base ++ [ v ]) r i (reach_more [ v ] reach))))
+          (pick_both R (v == 256)
+            (([], sym (append-nil base)), refl, refl, omega, i)
+            (pick_both R (leb (v - 257) 28)
+              (number_rel R tt (length_extra (v - 257)) r _ _ i λ e u _ m j.
+                wider pre base (length bs) (length u) _ _ omega
+                  (copied_rel (coded_block ws ds f) (coded_block ws ds f) (length_base (v - 257) + e)
+                    base u j reach λ out t k n. on out t k))
+              tt))
+
+-- ---- a header, which has nothing to do with the output
+
+abbrev pub Header : Type 0
+Header = Option (List ℕ × List ℕ × List ℕ)
+
+abbrev Rest : (n : ℕ) → List ℕ → Type 0
+Rest n r = (length r ≤ n) × IsBits r
+
+abbrev pub Tail : (n : ℕ) → Header → Header → Type 0
+Tail n = Alike λ h. Rest n h.2
+
+abbrev TailPair : (n : ℕ) → Decoded → Decoded → Type 0
+TailPair n = Alike λ p. Rest n p.1
+
+pair_wider : (n m : ℕ) (x : Decoded) → m ≤ n → TailPair m x x → TailPair n x x
+pair_wider n m x l h = weaker h λ p q. (omega q.0, q.1)
+
+tail_wider : (n m : ℕ) (x : Header) → m ≤ n → Tail m x x → Tail n x x
+tail_wider n m x l h = weaker h λ p q. (omega q.0, q.1)
+
+mod _ (cs : List (List ℕ)) (total : ℕ) where
+  run_tail : (go : List ℕ → List ℕ → Decoded) (s : ℕ) (acc bs : List ℕ)
+      → IsBits bs
+      → ((more r : List ℕ) → length r ≤ length bs → IsBits r → TailPair (length bs) (go more r) (go more r))
+      → TailPair (length bs) (with_run s acc bs go) (with_run s acc bs go)
+  unfolding with_run
+  run_tail go s acc bs b on =
+      number_rel (TailPair (length bs)) neither (run_extra s) bs _ _ b λ e r _ l i.
+        pick_both (TailPair (length bs)) (s == 16 && length acc == 0) neither (on (acc ++ replicate (run_least s + e) (run_value s acc)) r omega i)
+
+  lengths_tail : (f : ℕ) (acc bs : List ℕ)
+      → IsBits bs
+      → TailPair (length bs) (lengths_from f cs total acc bs) (lengths_from f cs total acc bs)
+  unfolding lengths_from
+  lengths_tail zero acc bs b = neither
+  lengths_tail (suc f) acc bs b =
+      let R = TailPair (length bs) in
+      pick_both R (ltb (length acc) total)
+        (code_rel R neither cs bs _ _ b λ s r l i.
+          pair_wider (length bs) (length r) _ omega
+            (run_tail (λ acc' r'. pick (leb (length acc') total) (lengths_from f cs total acc' r') none)
+              s acc r i
+              λ more u m j. pick_both (TailPair (length r)) (leb (length more) total)
+                (pair_wider (length r) (length u) _ m (lengths_tail f more u j)) neither))
+        (both _ (omega, b))
+
+split_tail : (literals n : ℕ) (d : Decoded) → TailPair n d d → Tail n (split literals d) (split literals d)
+unfolding split
+split_tail literals n none h = neither
+split_tail literals n (some p) h =
+    pick_both (Tail n) (literals_do (take literals p.0) && distances_do (drop literals p.0)) (both _ h.holds) neither
+
+after_triples_tail : (literals total : ℕ) (ts bs : List ℕ)
+    → IsBits bs
+    → Tail (length bs) (after_triples literals total ts bs) (after_triples literals total ts bs)
+after_triples_tail literals total ts bs b =
+    pick_both (Tail (length bs)) (whole (length_code ts))
+      (split_tail literals (length bs) _ (lengths_tail _ total (suc total) [] bs b)) neither
+
+triples_tail : (literals total count : ℕ) (done bs : List ℕ)
+    → IsBits bs
+    → let x = triples_after (after_triples literals total) done count bs in Tail (length bs) x x
+unfolding with_triples
+triples_tail literals total zero done bs b = after_triples_tail literals total (done ++ []) bs b
+triples_tail literals total (suc count) done bs b =
+    let K : ℕ → List ℕ → Header = λ t r.
+      with_triples count r λ ts. after_triples literals total (done ++ t ∷ ts) in
+    number_rel (Tail (length bs)) neither 3 bs K K b λ t r _ l i.
+      subst (λ (k : List ℕ → List ℕ → Header). Tail (length bs) (with_triples count r k) (with_triples count r k))
+        (λ j ts. after_triples literals total (append_snoc done t ts j))
+        (tail_wider (length bs) (length r) _ omega (triples_tail literals total count (done ++ [ t ]) r i))
+
+header_tail : (bs : List ℕ) → IsBits bs → Tail (length bs) (header bs) (header bs)
+unfolding header
+header_tail bs b =
+    let R = Tail (length bs) in
+    number_rel R neither 5 bs _ _ b λ hlit r₁ _ l₁ i₁. number_rel R neither 5 r₁ _ _ i₁ λ hdist r₂ _ l₂ i₂.
+      number_rel R neither 4 r₂ _ _ i₂ λ hclen r₃ _ l₃ i₃.
+        pick_both R (leb (hlit + 257) 286 && leb (hdist + 1) 30)
+          (tail_wider (length bs) (length r₃) _ omega
+            (triples_tail (hlit + 257) (hlit + 257 + (hdist + 1)) (hclen + 4) [] r₃ i₃))
+          neither
+
+-- ---- blocks
+
+mod _ (pre : List ℕ) where
+  under_rel : (h : Header) (base : List ℕ) (n : ℕ)
+      → Tail n h h
+      → Reach pre base
+      → Shifts pre base n (under_header h (pre ++ base)) (under_header h base)
+  unfolding under_header
+  under_rel none base n t reach = tt
+  under_rel (some h) base n t reach =
+      wider pre base n (length h.2) _ _ t.holds.0
+        (coded_rel pre (words h.0) (words h.1) (suc (length h.2)) base h.2 t.holds.1 reach)
+
+  raw_rel : (n : ℕ) (base bs : List ℕ)
+      → IsBits bs
+      → Shifts pre base (length bs)
+          (with_bits (n * 8) bs λ xs r. some ((pre ++ base) ++ bytes_of n xs, r))
+          (with_bits (n * 8) bs λ xs r. some (base ++ bytes_of n xs, r))
+  raw_rel n base bs b =
+      bits_rel (Shifts pre base (length bs)) tt (n * 8) bs _ _ b λ r l i.
+        ((bytes_of n (take (n * 8) bs), refl), append_assoc pre base _, refl, omega, i)
+
+  check_rel : (len nlen : ℕ) (base bs : List ℕ)
+      → IsBits bs
+      → Shifts pre base (length bs) (stored_check len nlen (pre ++ base) bs) (stored_check len nlen base bs)
+  check_rel len nlen base bs b =
+      pick_both (Shifts pre base (length bs)) (len + nlen == 2 ^ 16 - 1) (raw_rel len base bs b) tt
+
+  stored_rel : (base bs : List ℕ)
+      → IsBits bs
+      → Shifts pre base (length bs)
+          (with_number 16 bs λ len r. with_number 16 r λ nlen. stored_check len nlen (pre ++ base))
+          (with_number 16 bs λ len r. with_number 16 r λ nlen. stored_check len nlen base)
+  stored_rel base bs b =
+      let R = Shifts pre base (length bs) in
+      number_rel R tt 16 bs _ _ b λ len r _ l i. number_rel R tt 16 r _ _ i λ nlen u _ m j.
+        wider pre base (length bs) (length u) _ _ omega (check_rel len nlen base u j)
+
+  block_rel : (kind : ℕ) (base bs : List ℕ)
+      → IsBits bs
+      → Reach pre base
+      → Shifts pre base (length bs) (block kind bs (pre ++ base)) (block kind bs base)
+  unfolding block stored_block
+  block_rel zero base bs b reach =
+      let k = length bs % 8 in
+      wider pre base (length bs) (length (drop k bs)) _ _ (omega (length-drop k bs))
+        (stored_rel base (drop k bs) (drop-IsBits k bs b))
+  block_rel (suc zero) base bs b reach =
+      coded_rel pre (words fixed_lengths) (words fixed_distances) (suc (length bs)) base bs b reach
+  block_rel (suc (suc zero)) base bs b reach =
+      under_rel (header bs) base (length bs) (header_tail bs b) reach
+  block_rel (suc (suc (suc k))) base bs b reach = tt
+
+  then_rel : (base : List ℕ) (n : ℕ) (x y : Decoded) (last : Bool) (go : List ℕ → List ℕ → Decoded)
+      → Reach pre base
+      → ((out r : List ℕ)
+          → IsBits r
+          → length r ≤ n
+          → Reach pre out
+          → Shifts pre out (length r) (go r (pre ++ out)) (go r out))
+      → Shifts pre base n x y
+      → Shifts pre base n
+          (and_then x λ out r. pick last (some (out, r)) (go r out))
+          (and_then y λ out r. pick last (some (out, r)) (go r out))
+  unfolding and_then pick
+  then_rel base n none none last go reach on h = tt
+  then_rel base n none (some q) last go reach on h = absurd h
+  then_rel base n (some p) none last go reach on h = absurd h
+  then_rel base n (some p) (some q) true go reach on h = h
+  then_rel base n (some p) (some q) false go reach on h =
+      rw (h.1, h.2, h.0.1)
+        (later pre base h.0.0 n (length q.1) _ _ h.3
+          (on (base ++ h.0.0) q.1 h.4 h.3 (reach_more h.0.0 reach)))
+
+  blocks_rel : (f : ℕ) (base bs : List ℕ)
+      → IsBits bs
+      → Reach pre base
+      → Shifts pre base (length bs) (blocks f bs (pre ++ base)) (blocks f bs base)
+  unfolding blocks
+  blocks_rel zero base bs b reach = tt
+  blocks_rel (suc f) base bs b reach =
+      let R = Shifts pre base (length bs) in
+      number_rel R tt 1 bs _ _ b λ final r₁ _ l₁ i₁. number_rel R tt 2 r₁ _ _ i₁ λ kind r₂ _ l₂ i₂.
+        wider pre base (length bs) (length r₂) _ _ omega
+          (then_rel base (length r₂) _ _ (final == 1) (λ r o. blocks f r o) reach
+            (λ out r i l reach. blocks_rel f out r i reach) (block_rel kind base r₂ i₂ reach))
+
+  proceed_rel : (last : Bool) (base : List ℕ) (n : ℕ) (x y : Decoded)
+      → Reach pre base
+      → Shifts pre base n x y
+      → Shifts pre base n (proceed last x) (proceed last y)
+  proceed_rel last base n x y reach =
+      then_rel base n x y last stream reach λ out r i l reach. blocks_rel (suc (length r)) out r i reach
+
+-- ---- what a decoder that stopped has to do
+
+-- the extra bits of an unused symbol would have no meaning
+abbrev pub Resumable : Place → Type 0
+Resumable (DistExtra last ls ds len k) = k ≤ 29
+Resumable _ = Unit {0}
+
+mod _ (pre base bs : List ℕ) (b : IsBits bs) (reach : Reach pre base) where
+  go_on : (last : Bool) (x y : Decoded) → Shifts pre base (length bs) x y
+      → Shifts pre base (length bs) (proceed last x) (proceed last y)
+  go_on last x y h = proceed_rel pre last base (length bs) x y reach h
+
+  mod _ (ls ds : List ℕ) where
+    both_coded : (out r : List ℕ) → IsBits r → Reach pre out → Shifts pre out (length r)
+        (coded (words ls) (words ds) r (pre ++ out)) (coded (words ls) (words ds) r out)
+    both_coded out r i reach = coded_rel pre (words ls) (words ds) (suc (length r)) out r i reach
+
+    both_copied : (len : ℕ) (u : List ℕ) → IsBits u → Shifts pre base (length u)
+        (copied (words ls) (words ds) len u (pre ++ base)) (copied (words ls) (words ds) len u base)
+    both_copied len u j =
+        copied_rel pre (words ls) (words ds) (λ r o. coded (words ls) (words ds) r o)
+          (λ r o. coded (words ls) (words ds) r o) len base u j reach
+          λ out r i l reach. both_coded out r i reach
+
+  pub resume_rel : (p : Place)
+      → Resumable p
+      → Shifts pre base (length bs) (resume p (pre ++ base) bs) (resume p base bs)
+  resume_rel Head h = blocks_rel pre (suc (length bs)) base bs b reach
+  resume_rel (StoredLen last) h = go_on last _ _ (stored_rel pre base bs b)
+  resume_rel (StoredCheck last len) h =
+      go_on last _ _ (number_rel (Shifts pre base (length bs)) tt 16 bs _ _ b λ nlen u _ m j.
+        wider pre base (length bs) (length u) _ _ omega (check_rel pre len nlen base u j))
+  resume_rel (Raw last n) h = go_on last _ _ (raw_rel pre n base bs b)
+  resume_rel (Counts last) h = go_on last _ _ (block_rel pre 2 base bs b reach)
+  resume_rel (Triples last literals total count given) h =
+      go_on last _ _ (under_rel pre _ base (length bs)
+        (triples_tail literals total (count - length given) given bs b) reach)
+  resume_rel (Runs last literals total cs acc) h =
+      go_on last _ _ (under_rel pre _ base (length bs)
+        (split_tail literals (length bs) _ (lengths_tail (words cs) total (suc total) acc bs b)) reach)
+  resume_rel (RunExtra last literals total cs acc s) h =
+      go_on last _ _ (under_rel pre _ base (length bs)
+        (split_tail literals (length bs) _
+          (run_tail (words cs) total (if_within (words cs) total) s acc bs b
+            λ more r l i. pick_both (TailPair (length bs)) (leb (length more) total)
+              (pair_wider (length bs) (length r) _ l (lengths_tail (words cs) total (suc total) more r i))
+              neither))
+        reach)
+  resume_rel (Symbol last ls ds) h = go_on last _ _ (both_coded ls ds base bs b reach)
+  resume_rel (LenExtra last ls ds k) h =
+      go_on last _ _ (number_rel (Shifts pre base (length bs)) tt (length_extra k) bs _ _ b λ e u _ m j.
+        wider pre base (length bs) (length u) _ _ omega (both_copied ls ds (length_base k + e) u j))
+  resume_rel (Dist last ls ds len) h = go_on last _ _ (both_copied ls ds len bs b)
+  resume_rel (DistExtra last ls ds len k) h =
+      go_on last _ _ (back_rel pre (words ls) (words ds) (λ r o. coded (words ls) (words ds) r o)
+        (λ r o. coded (words ls) (words ds) r o) len base bs b reach
+        (λ out r i l reach. both_coded ls ds out r i reach) k h)
+  resume_rel Done h = (([], sym (append-nil base)), refl, refl, omega, b)
+  resume_rel Bad h = tt
+
+-- What it has written stays, and the bits that are left over were to come.
+pub resume_extends : (p : Place) (base bs : List ℕ)
+    → IsBits bs
+    → Resumable p
+    → (o r : List ℕ)
+    → resume p base bs ≡ some (o, r)
+    → ((w : List ℕ) × (o ≡ base ++ w)) × (length r ≤ length bs) × IsBits r
+resume_extends p base bs b h o r e =
+    let s = subst (λ (d : Decoded). Shifts [] base (length bs) d d) e
+        (resume_rel [] base bs b (inl refl) p h) in
+    (s.0, s.3, s.4)

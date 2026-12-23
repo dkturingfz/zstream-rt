@@ -1,0 +1,154 @@
+//! The decoder with its window, from which the output is handed out.
+
+use bytes::put;
+use common::Code;
+use core::marker::Model;
+use crate::bits::Bits;
+use crate::decode::{Flow, MOST, Mode, State, WINDOW};
+
+ghost { from Rattle.format.specs.Deflate use inflate };
+
+/// How far back a match may reach
+const REACH: usize = 1 << 15;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// All of the input is taken, and the stream isn't over.
+    NeedInput,
+    /// All of `out` is written, and there may be more.
+    NeedOutput,
+    /// The stream is over. What was not read isn't part of it.
+    Done,
+    /// The stream is malformed.
+    Invalid,
+}
+
+#[derive(Clone, Copy)]
+pub struct Progress {
+    /// How many bytes of the input it took
+    pub read: usize,
+    /// How many bytes of the output it wrote
+    pub wrote: usize,
+    pub status: Status,
+}
+
+#[derive(Drop)]
+pub struct Inflate {
+    state: State,
+    ghost fine: { specs.Fine state },
+}
+
+impl Model for Inflate {
+    ghost Value = { List ℕ → Option (List ℕ × List ℕ) };
+    ghost Inflate = { λ state. specs.future state };
+}
+
+impl Inflate {
+    pub fn new() -> Inflate
+        ensures { (stream : List ℕ) → result stream ≡ inflate stream }
+    {
+        Inflate {
+            state: State {
+                bits: Bits { word: 0, count: 0 },
+                mode: Mode::Head,
+                last: false,
+                main: Code::new(),
+                back: Code::new(),
+                given: [0; 19],
+                lengths: [0; 316],
+                window: Vec::zeroed(WINDOW),
+                end: 0,
+                sent: 0,
+            },
+        }
+    }
+
+    /// Goes on with the next bytes of the stream, until these, the room in `out` or the stream runs out.
+    pub fn feed(&mut self, input: &[u8], out: &mut [u8]) -> Progress
+        ensures read { result.read ≤ length input.now }
+        ensures wrote { result.wrote ≤ length out.new }
+        ensures same {
+            (rest : List ℕ)
+            → self.old (input.now ++ rest)
+              ≡ specs.prepend (take result.wrote out.new) (self.new (drop result.read input.now ++ rest))
+        }
+        ensures status { specs.Stops (length input.now) (length out.new) self.new result }
+    {
+        self.state.feed(input, out)
+    }
+}
+
+impl State {
+    fn feed(&mut self, input: &[u8], out: &mut [u8]) -> Progress
+        requires { specs.Fine self.old }
+        ensures fine { specs.Fine self.new }
+        ensures read { result.read ≤ length input.now }
+        ensures wrote { result.wrote ≤ length out.new }
+        ensures same {
+            (rest : List ℕ)
+            → specs.future self.old (input.now ++ rest)
+              ≡ specs.prepend (take result.wrote out.new)
+                  (specs.future self.new (drop result.read input.now ++ rest))
+        }
+        ensures status { specs.Stops (length input.now) (length out.new) (specs.future self.new) result }
+    {
+        let (mut at, mut wrote) = (0, 0);
+        'turns: loop {
+            wrote += self.send(out, wrote);
+            if self.sent < self.end {
+                return Progress { read: at, wrote, status: Status::NeedOutput };
+            }
+            self.slide();
+            let flow = self.run(input, &mut at);
+            if self.sent < self.end {
+                continue;
+            }
+            let status = match flow {
+                Flow::Short => Status::NeedInput,
+                _ => match self.mode {
+                    Mode::Done => Status::Done,
+                    _ => Status::Invalid,
+                },
+            };
+            return Progress { read: at, wrote, status };
+        }
+    }
+
+    /// Hands out what the window has, as far as `out` has room, and gives how much that is.
+    fn send(&mut self, out: &mut [u8], wrote: usize) -> usize
+        requires fine { specs.Fine self.old }
+        requires wrote { wrote ≤ length out.old }
+        ensures { specs.Sends self.old self.new out.old wrote out.new result }
+    {
+        let n = (self.end - self.sent).min(out.len() - wrote);
+        put(out, wrote, self.window.split_at(self.sent).1.split_at(n).0);
+        self.sent += n;
+        n
+    }
+
+    /// Makes room in the window for a match, and keeps what one can reach.
+    fn slide(&mut self)
+        requires fine { specs.Fine self.old }
+        requires sent { self.old.sent ≡ self.old.end }
+        ensures { specs.Slides self.old self.new }
+    {
+        if WINDOW - self.end < MOST {
+            let from = self.end - REACH;
+            self.window.copy_within(from..self.end, 0);
+            self.end = REACH;
+            self.sent = REACH;
+        }
+    }
+
+    /// Steps until one can't go on.
+    fn run(&mut self, input: &[u8], at: &mut usize) -> Flow
+        requires fine { specs.Fine self.old }
+        requires at { at.old ≤ length input.now }
+        ensures { specs.Runs input.now self.old at.old self.new at.new result }
+    {
+        'steps: loop {
+            let flow = self.step(input, at);
+            let Flow::Go = flow else { return flow };
+        }
+    }
+}

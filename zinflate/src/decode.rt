@@ -1,0 +1,331 @@
+//! One step of the decoder: a number, a symbol or a run of stored bytes. It writes only to the window.
+
+use bytes::put;
+use common::{Code, copy_exact, distance_base, distance_extra, fixed_distances, fixed_lengths, length_base, length_extra, order};
+use crate::bits::{Bits, Found};
+
+/// What the next bits are.
+#[derive(Clone, Copy)]
+pub enum Mode {
+    /// A block's first three bits
+    Head,
+    /// LEN of a stored block
+    StoredLen,
+    /// NLEN, after this LEN
+    StoredCheck(usize),
+    /// So many stored bytes
+    Raw(usize),
+    /// HLIT, HDIST and HCLEN
+    Counts,
+    /// The lengths of the code length code. There are `.0` literals' and `.1` lengths in all to come after them,
+    /// and it has `.2` of `.3`.
+    Triples(usize, usize, usize, usize),
+    /// The lengths of both codes, of which it has `.2`
+    Runs(usize, usize, usize),
+    /// The extra bits of the code length symbol `.3`
+    RunExtra(usize, usize, usize, usize),
+    /// A literal, a length or the end of the block
+    Symbol,
+    /// The extra bits of a length symbol, less 257
+    LenExtra(usize),
+    /// The distance symbol of a match of this length
+    Dist(usize),
+    /// The extra bits of the distance symbol `.1`, for a match of length `.0`
+    DistExtra(usize, usize),
+    Done,
+    Bad,
+}
+
+pub const WINDOW: usize = 1 << 16;
+/// The longest match
+pub const MOST: usize = 258;
+
+#[derive(Clone, Copy)]
+pub enum Flow {
+    Go,
+    /// It needs more input.
+    Short,
+    /// It needs room in the window.
+    Full,
+    /// It is `Done` or `Bad`.
+    Stop,
+}
+
+#[derive(Drop)]
+pub struct State {
+    pub bits: Bits,
+    pub mode: Mode,
+    /// Whether this is the last block
+    pub last: bool,
+    /// The literal/length code
+    pub main: Code,
+    /// The distance code. While a header is read, the code length code.
+    pub back: Code,
+    /// The lengths of the code length code, in the order of the header
+    pub given: [u8; 19],
+    pub lengths: [u8; 316],
+    pub window: Vec<u8>,
+    /// How much of the window is written
+    pub end: usize,
+    /// How much of the window has been handed out
+    pub sent: usize,
+}
+
+impl State {
+    pub fn step(&mut self, input: &[u8], at: &mut usize) -> Flow
+        requires fine { specs.Fine self.old }
+        requires at { at.old ≤ length input.now }
+        ensures { specs.Steps input.now self.old at.old self.new at.new result }
+    {
+        match self.mode {
+            Mode::Head => self.head(input, at),
+            Mode::StoredLen => {
+                let Some(len) = self.bits.number(16, input, at) else { return Flow::Short };
+                self.mode = Mode::StoredCheck(len);
+                Flow::Go
+            }
+            Mode::StoredCheck(len) => {
+                let Some(check) = self.bits.number(16, input, at) else { return Flow::Short };
+                self.mode = if len + check == 0xffff { Mode::Raw(len) } else { Mode::Bad };
+                Flow::Go
+            }
+            Mode::Raw(left) => self.raw(left, input, at),
+            Mode::Counts => {
+                let Some(counts) = self.bits.number(14, input, at) else { return Flow::Short };
+                let literals = counts % 32 + 257;
+                let distances = counts / 32 % 32 + 1;
+                self.mode = if literals <= 286 && distances <= 30 {
+                    Mode::Triples(literals, literals + distances, 0, counts / 1024 + 4)
+                } else {
+                    Mode::Bad
+                };
+                Flow::Go
+            }
+            Mode::Triples(literals, total, got, count) => {
+                let Some(length) = self.bits.number(3, input, at) else { return Flow::Short };
+                self.given[got] = length as u8;
+                self.mode = if got + 1 < count {
+                    Mode::Triples(literals, total, got + 1, count)
+                } else if self.set_first(count) {
+                    Mode::Runs(literals, total, 0)
+                } else {
+                    Mode::Bad
+                };
+                Flow::Go
+            }
+            Mode::Runs(literals, total, filled) => {
+                match self.bits.symbol(&self.back, input, at) {
+                    Found::Symbol(symbol) => self.mode = Mode::RunExtra(literals, total, filled, symbol),
+                    Found::Short => return Flow::Short,
+                    Found::Nothing => self.mode = Mode::Bad,
+                }
+                Flow::Go
+            }
+            Mode::RunExtra(literals, total, filled, symbol) => {
+                self.run(literals, total, filled, symbol, input, at)
+            }
+            Mode::Symbol => self.symbol(input, at),
+            Mode::LenExtra(symbol) => {
+                let Some(extra) = self.bits.number(length_extra(symbol), input, at) else {
+                    return Flow::Short
+                };
+                self.mode = Mode::Dist(length_base(symbol) + extra);
+                Flow::Go
+            }
+            Mode::Dist(len) => {
+                match self.bits.symbol(&self.back, input, at) {
+                    Found::Symbol(symbol) if symbol < 30 => self.mode = Mode::DistExtra(len, symbol),
+                    Found::Short => return Flow::Short,
+                    _ => self.mode = Mode::Bad,
+                }
+                Flow::Go
+            }
+            Mode::DistExtra(len, symbol) => {
+                let Some(extra) = self.bits.number(distance_extra(symbol), input, at) else {
+                    return Flow::Short
+                };
+                let distance = distance_base(symbol) + extra;
+                self.mode = if distance <= self.end {
+                    self.end = copy_exact(&mut self.window, self.end, len, distance);
+                    Mode::Symbol
+                } else {
+                    Mode::Bad
+                };
+                Flow::Go
+            }
+            Mode::Done | Mode::Bad => Flow::Stop,
+        }
+    }
+
+    /// What follows the end of a block
+    fn next_block(&self) -> Mode
+        ensures { result ≡ specs.after_block self.now.last }
+    {
+        if self.last { Mode::Done } else { Mode::Head }
+    }
+
+    fn head(&mut self, input: &[u8], at: &mut usize) -> Flow
+        requires fine { specs.Fine self.old × (self.old.mode ≡ types.Mode.Head) }
+        requires at { at.old ≤ length input.now }
+        ensures { specs.Steps input.now self.old at.old self.new at.new result }
+    {
+        let Some(head) = self.bits.number(3, input, at) else { return Flow::Short };
+        self.last = head % 2 == 1;
+        self.mode = match head / 2 {
+            0 => {
+                // The rest of the byte is skipped.
+                self.bits = Bits { word: 0, count: 0 };
+                Mode::StoredLen
+            }
+            1 => {
+                self.main.set(fixed_lengths());
+                self.back.set(fixed_distances());
+                Mode::Symbol
+            }
+            2 => Mode::Counts,
+            _ => Mode::Bad,
+        };
+        Flow::Go
+    }
+
+    fn raw(&mut self, left: usize, input: &[u8], at: &mut usize) -> Flow
+        requires fine { specs.Fine self.old × (self.old.mode ≡ types.Mode.Raw left) }
+        requires at { at.old ≤ length input.now }
+        ensures { specs.Steps input.now self.old at.old self.new at.new result }
+    {
+        if left == 0 {
+            self.mode = self.next_block();
+            return Flow::Go;
+        }
+        if *at == input.len() {
+            return Flow::Short;
+        }
+        if self.end == WINDOW {
+            return Flow::Full;
+        }
+        let n = left.min(input.len() - *at).min(WINDOW - self.end);
+        put(&mut self.window, self.end, input.split_at(*at).1.split_at(n).0);
+        *at += n;
+        self.end += n;
+        self.mode = Mode::Raw(left - n);
+        Flow::Go
+    }
+
+    fn symbol(&mut self, input: &[u8], at: &mut usize) -> Flow
+        requires fine { specs.Fine self.old × (self.old.mode ≡ types.Mode.Symbol) }
+        requires at { at.old ≤ length input.now }
+        ensures { specs.Steps input.now self.old at.old self.new at.new result }
+    {
+        if WINDOW - self.end < MOST {
+            return Flow::Full;
+        }
+        match self.bits.symbol(&self.main, input, at) {
+            Found::Symbol(symbol) => {
+                if symbol < 256 {
+                    self.window[self.end] = symbol as u8;
+                    self.end += 1;
+                } else if symbol == 256 {
+                    self.mode = self.next_block();
+                } else if symbol < 286 {
+                    self.mode = Mode::LenExtra(symbol - 257);
+                } else {
+                    self.mode = Mode::Bad;
+                }
+            }
+            Found::Short => return Flow::Short,
+            Found::Nothing => self.mode = Mode::Bad,
+        }
+        Flow::Go
+    }
+
+    /// Makes the code length code, and says whether it is complete.
+    fn set_first(&mut self, count: usize) -> bool
+        requires count { count ≤ 19 }
+        requires short { specs.AllLe 7 self.old.given }
+        ensures rest { specs.SameButBack self.old self.new }
+        ensures whole { result ≡ specs.whole (specs.length_code (specs.take count self.old.given)) }
+        ensures code {
+            result ≡ true
+            → specs.Canonical self.new.back
+              × (specs.lengths_of self.new.back ≡ specs.length_code (specs.take count self.old.given))
+        }
+    {
+        let mut first = [0; 19];
+        let mut i = 0;
+        while i < count {
+            first[order(i)] = self.given[i];
+            i += 1;
+        }
+        self.back.set(&first);
+        self.back.is_whole()
+    }
+
+    /// Writes the lengths that a code length symbol stands for.
+    fn run(
+        &mut self,
+        literals: usize,
+        total: usize,
+        filled: usize,
+        symbol: usize,
+        input: &[u8],
+        at: &mut usize,
+    ) -> Flow
+        requires fine { specs.Fine self.old × (self.old.mode ≡ types.Mode.RunExtra literals total filled symbol) }
+        requires at { at.old ≤ length input.now }
+        ensures { specs.Steps input.now self.old at.old self.new at.new result }
+    {
+        let (least, bits) = match symbol {
+            0..=15 => (1, 0),
+            16 => (3, 2),
+            17 => (3, 3),
+            _ => (11, 7),
+        };
+        let Some(extra) = self.bits.number(bits, input, at) else { return Flow::Short };
+        let n = least + extra;
+        if symbol == 16 && filled == 0 || n > total - filled {
+            self.mode = Mode::Bad;
+            return Flow::Go;
+        }
+        let length = if symbol < 16 {
+            symbol as u8
+        } else if symbol == 16 {
+            self.lengths[filled - 1]
+        } else {
+            0
+        };
+        let mut i = filled;
+        while i < filled + n {
+            self.lengths[i] = length;
+            i += 1;
+        }
+        self.mode = if filled + n < total {
+            Mode::Runs(literals, total, filled + n)
+        } else if self.set_codes(literals, total) {
+            Mode::Symbol
+        } else {
+            Mode::Bad
+        };
+        Flow::Go
+    }
+
+    /// Makes both codes of a block, and says whether they will do.
+    fn set_codes(&mut self, literals: usize, total: usize) -> bool
+        requires sizes { 257 ≤ literals × literals ≤ 286 × literals < total × total ≤ literals + 30 }
+        requires short { specs.AllLe 15 self.old.lengths }
+        ensures rest { specs.SameButCodes self.old self.new }
+        ensures does { result ≡ specs.codes_do literals (specs.take total self.old.lengths) }
+        ensures codes {
+            result ≡ true
+            → specs.Canonical self.new.main × specs.Canonical self.new.back
+              × (specs.lengths_of self.new.main ≡ specs.take literals (specs.take total self.old.lengths))
+              × (specs.lengths_of self.new.back ≡ specs.drop literals (specs.take total self.old.lengths))
+        }
+    {
+        let (main, back) = self.lengths.split_at(total).0.split_at(literals);
+        self.main.set(main);
+        self.back.set(back);
+        (self.main.is_whole() || self.main.is_lone())
+            && self.lengths[256] > 0
+            && (self.back.is_whole() || self.back.is_lone() || self.back.is_codeless())
+    }
+}

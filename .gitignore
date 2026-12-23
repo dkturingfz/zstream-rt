@@ -1,0 +1,3 @@
+/bazel-*
+/third_party/rattle
+/user.bazelrc

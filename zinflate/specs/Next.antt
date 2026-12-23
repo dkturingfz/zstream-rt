@@ -1,0 +1,384 @@
+-- What one number or one symbol does to a decoder.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.format.specs.Deflate use copy_back, fixed_distances, fixed_lengths, length_code
+from Rattle.format.specs.Bits use lsb
+from Rattle.format.specs.Parser use and_then
+from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
+from Rattle.lemmas.specs.Base use
+    ap,    drop, inl, inr, leb, length, length-append, ltb, no_leb, no_ltb, refl, replicate,
+    suc, sym, take, zero, true, false, yes_eqb, no_eqb, yes_leb, yes_ltb,   ◌&&◌, Bool, List,  T, [], not, none, some, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌, ◌==◌
+from Rattle.lemmas.specs.BitLaws use
+         with_number-lsb, with_number_short
+from Rattle.lemmas.specs.Chained.Bits use  pick,  with_number
+from Rattle.lemmas.specs.Chained.Deflate use
+    Decoded, block, distances_do, literals_do, run_extra, run_least, run_value, split, under_header, with_run
+from Rattle.lemmas.specs.Chained.Huffman use decode, whole, words
+from Rattle.lemmas.specs.Header use
+    after_counts, after_triples, header_head, header_short, triples_after, triples_done, triples_next, triples_short
+from Rattle.lemmas.specs.Steps use
+    coded, copied, copied_distance, copied_none, copied_unused, coded_end, coded_length, coded_literal,
+    coded_none, coded_unused, if_within, lengths_after, lengths_done, lengths_symbol,  stream_head,
+    stream_short, with_code-none, with_code-some
+from Rattle.lemmas.specs.Words use pick_no, pick_yes
+from Rattle.zinflate.specs.Resume use
+    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Place, Raw, RunExtra, Runs, StoredCheck,
+    StoredLen, Symbol, Triples, proceed, resume, stored_check
+
+-- a place, and the output before it
+abbrev pub At : Type 0
+At = Place × List ℕ
+
+abbrev pub go_on : At → List ℕ → Decoded
+go_on a bs = resume a.0 a.1 bs
+
+abbrev pub after_block : (last : Bool) → Place
+after_block last = pick last Done Head
+
+-- what may follow the literal/length code and the distance code
+abbrev pub codes_do : (literals : ℕ) (acc : List ℕ) → Bool
+codes_do literals acc = literals_do (take literals acc) && distances_do (drop literals acc)
+
+abbrev pub with_lengths : (last : Bool) (literals total : ℕ) (cs acc : List ℕ) → Place
+with_lengths last literals total cs acc =
+    pick (ltb (length acc) total) (Runs last literals total cs acc)
+      (pick (codes_do literals acc) (Symbol last (take literals acc) (drop literals acc)) Bad)
+
+abbrev pub with_given : (last : Bool) (literals total count : ℕ) (given : List ℕ) → Place
+with_given last literals total count given =
+    pick (ltb (length given) count) (Triples last literals total count given)
+      (pick (whole (length_code given)) (Runs last literals total (length_code given) []) Bad)
+
+abbrev pub with_head : (last : Bool) (kind : ℕ) → Place
+with_head last kind =
+    pick (kind == 0) (StoredLen last)
+      (pick (kind == 1) (Symbol last fixed_lengths fixed_distances) (pick (kind == 2) (Counts last) Bad))
+
+-- ---- a number
+
+abbrev pub IsNumber : Place → Type 0
+IsNumber Head = Unit {0}
+IsNumber (StoredLen last) = Unit {0}
+IsNumber (StoredCheck last len) = Unit {0}
+IsNumber (Counts last) = Unit {0}
+IsNumber (Triples last literals total count given) = length given < count
+IsNumber (RunExtra last literals total cs acc s) = Unit {0}
+IsNumber (LenExtra last ls ds k) = Unit {0}
+IsNumber (DistExtra last ls ds len k) = Unit {0}
+IsNumber _ = ⊥
+
+abbrev pub width : Place → ℕ
+width Head = 3
+width (StoredLen last) = 16
+width (StoredCheck last len) = 16
+width (Counts last) = 14
+width (Triples last literals total count given) = 3
+width (RunExtra last literals total cs acc s) = run_extra s
+width (LenExtra last ls ds k) = length_extra k
+width (DistExtra last ls ds len k) = distance_extra k
+width _ = 0
+
+abbrev pub number : Place → List ℕ → ℕ → At
+number Head out v = (with_head (v % 2 == 1) (v / 2), out)
+number (StoredLen last) out v = (StoredCheck last v, out)
+number (StoredCheck last len) out v = (pick (len + v == 2 ^ 16 - 1) (Raw last len) Bad, out)
+number (Counts last) out v =
+    (pick (leb (v % 32 + 257) 286 && leb (v / 32 % 32 + 1) 30)
+      (Triples last (v % 32 + 257) (v % 32 + 257 + (v / 32 % 32 + 1)) (v / 1024 + 4) []) Bad, out)
+number (Triples last literals total count given) out v =
+    (with_given last literals total count (given ++ [ v ]), out)
+number (RunExtra last literals total cs acc s) out v =
+    let more = acc ++ replicate (run_least s + v) (run_value s acc) in
+    (pick (s == 16 && length acc == 0) Bad
+      (pick (leb (length more) total) (with_lengths last literals total cs more) Bad), out)
+number (LenExtra last ls ds k) out v = (Dist last ls ds (length_base k + v), out)
+number (DistExtra last ls ds len k) out v =
+    pick (leb (distance_base k + v) (length out))
+      (Symbol last ls ds, copy_back len (distance_base k + v) out) (Bad, out)
+number p out v = (Bad, out)
+
+-- A stored block starts at a whole byte.
+abbrev pub skip : Place → ℕ → List ℕ → List ℕ
+skip Head v r = pick (v / 2 == 0) (drop (length r % 8) r) r
+skip _ v r = r
+
+mod _ {ℓ} {X : Type ℓ} (F : X → Decoded) (r : List ℕ) where
+  push : (c : Bool) {x y : X} {a b : At}
+      → (T c → F x ≡ go_on a r)
+      → (T (not c) → F y ≡ go_on b r)
+      → F (pick c x y) ≡ go_on (pick c a b) r
+  unfolding pick
+  push true h k = h tt
+  push false h k = k tt
+
+  -- when only the place differs
+  put : (c : Bool) {x y : X} {p q : Place} {out : List ℕ}
+      → (T c → F x ≡ resume p out r)
+      → (T (not c) → F y ≡ resume q out r)
+      → F (pick c x y) ≡ resume (pick c p q) out r
+  unfolding pick
+  put true h k = h tt
+  put false h k = k tt
+
+pub ended : (last : Bool) (out r : List ℕ) → proceed last (some (out, r)) ≡ resume (after_block last) out r
+unfolding pick and_then
+ended true out r = refl
+ended false out r = refl
+
+mod _ (last : Bool) (literals total : ℕ) (cs out : List ℕ) where
+  lengths_go : (acc r : List ℕ)
+      → proceed last (under_header (split literals (lengths_after (words cs) total acc r)) out)
+        ≡ resume (with_lengths last literals total cs acc) out r
+  unfolding split under_header
+  lengths_go acc r =
+      let F : Decoded → Decoded = λ d. proceed last (under_header (split literals d) out) in
+      let cases : (length acc < total) ⊎ (total ≤ length acc) = omega in
+      elim cases [
+        | inl l ↦ rw (pick_yes (ltb (length acc) total) (Runs last literals total cs acc)
+              (pick (codes_do literals acc) (Symbol last (take literals acc) (drop literals acc)) Bad)
+              (yes_ltb l)) refl
+        | inr l ↦
+            rw (pick_no (ltb (length acc) total) (Runs last literals total cs acc)
+              (pick (codes_do literals acc) (Symbol last (take literals acc) (drop literals acc)) Bad)
+              (no_ltb l), lengths_done (words cs) total acc r l)
+              (put (λ h. proceed last (under_header h out)) r (codes_do literals acc) (λ _. refl) λ _. refl)
+      ]
+
+  given_go : (count : ℕ) (given r : List ℕ)
+      → proceed last
+          (under_header (triples_after (after_triples literals total) given (count - length given) r) out)
+        ≡ resume (with_given last literals total count given) out r
+  unfolding under_header
+  given_go count given r =
+      let K = after_triples literals total in
+      let cases : (length given < count) ⊎ (count ≤ length given) = omega in
+      elim cases [
+        | inl l ↦ rw (pick_yes (ltb (length given) count) (Triples last literals total count given)
+              (pick (whole (length_code given)) (Runs last literals total (length_code given) []) Bad)
+              (yes_ltb l)) refl
+        | inr l ↦
+            rw (pick_no (ltb (length given) count) (Triples last literals total count given)
+              (pick (whole (length_code given)) (Runs last literals total (length_code given) []) Bad)
+              (no_ltb l))
+              (ap (λ (n : ℕ). proceed last (under_header (triples_after K given n r) out))
+                  {x = count - length given} {y = 0} omega
+                ∙ ap (λ h. proceed last (under_header h out)) (triples_done K given r)
+                ∙ put (λ h. proceed last (under_header h out)) r (whole (length_code given))
+                    (λ _. refl) λ _. refl)
+      ]
+
+head_go : (last : Bool) (kind : ℕ) (out r : List ℕ)
+    → kind < 4
+    → proceed last (block kind r out)
+      ≡ resume (with_head last kind) out (pick (kind == 0) (drop (length r % 8) r) r)
+unfolding pick and_then block Rattle.lemmas.specs.Chained.Deflate.stored_block Rattle.lemmas.specs.Chained.Deflate.fixed_block
+head_go last zero out r h = refl
+head_go last (suc zero) out r h = refl
+head_go last (suc (suc zero)) out r h = refl
+head_go last (suc (suc (suc zero))) out r h = refl
+head_go last (suc (suc (suc (suc k)))) out r h = absurd omega
+
+run_go : (last : Bool) (literals total : ℕ) (cs acc : List ℕ) (s : ℕ) (out : List ℕ) (v : ℕ) (r : List ℕ)
+    → v < 2 ^ run_extra s
+    → resume (RunExtra last literals total cs acc s) out (lsb (run_extra s) v ++ r)
+      ≡ go_on (number (RunExtra last literals total cs acc s) out v) r
+unfolding with_run split under_header and_then
+run_go last literals total cs acc s out v r small =
+    let more = acc ++ replicate (run_least s + v) (run_value s acc) in
+    let G : Decoded → Decoded = λ d. proceed last (under_header (split literals d) out) in
+    ap G (with_number-lsb (run_extra s) v r
+        (λ e u. pick (s == 16 && length acc == 0) none
+          (if_within (words cs) total (acc ++ replicate (run_least s + e) (run_value s acc)) u))
+        small)
+    ∙ put G r (s == 16 && length acc == 0) {x = none} {y = if_within (words cs) total more r} (λ _. refl)
+        λ _. put G r (leb (length more) total) {x = lengths_after (words cs) total more r} {y = none}
+          (λ _. lengths_go last literals total cs out more r) λ _. refl
+
+pub number_go : (p : Place) (out : List ℕ) (v : ℕ) (r : List ℕ)
+    → IsNumber p
+    → v < 2 ^ width p
+    → resume p out (lsb (width p) v ++ r) ≡ go_on (number p out v) (skip p v r)
+unfolding with_run split under_header block and_then
+number_go Head out v r h small =
+    stream_head v r out small ∙ head_go (v % 2 == 1) (v / 2) out r omega
+number_go (StoredLen last) out v r h small =
+    ap (proceed last) (with_number-lsb 16 v r (λ x u. with_number 16 u λ nlen. stored_check x nlen out) small)
+number_go (StoredCheck last len) out v r h small =
+    ap (proceed last) (with_number-lsb 16 v r (λ nlen. stored_check len nlen out) small)
+    ∙ put (proceed last) r (len + v == 2 ^ 16 - 1) (λ _. refl) λ _. refl
+number_go (Counts last) out v r h small =
+    let G : _ → Decoded = λ x. proceed last (under_header x out) in
+    ap G (header_head v r)
+    ∙ ap (λ (n : ℕ). G (after_counts (v % 32) (v / 32 % 32) n r)) {x = v / 1024 % 16} {y = v / 1024} omega
+    ∙ put G r (leb (v % 32 + 257) 286 && leb (v / 32 % 32 + 1) 30)
+        (λ _. ap (λ (n : ℕ).
+            G (triples_after (after_triples (v % 32 + 257) (v % 32 + 257 + (v / 32 % 32 + 1))) [] n r))
+          {x = v / 1024 + 4} {y = v / 1024 + 4 - length {A = ℕ} []} omega)
+        λ _. refl
+number_go (Triples last literals total count given) out v r h small =
+    ap (λ x. proceed last (under_header x out))
+      (triples_next (after_triples literals total) given (count - length given) v r omega small)
+    ∙ ap (λ (n : ℕ). proceed last
+          (under_header (triples_after (after_triples literals total) (given ++ [ v ]) n r) out))
+        {x = count - length given - 1} {y = count - length (given ++ [ v ])}
+        (omega (length-append given [ v ]))
+    ∙ given_go last literals total [] out count (given ++ [ v ]) r
+number_go (RunExtra last literals total cs acc s) out v r h small =
+    run_go last literals total cs acc s out v r small
+number_go (LenExtra last ls ds k) out v r h small =
+    ap (proceed last) (with_number-lsb (length_extra k) v r (λ e u. copied (words ls) (words ds) (length_base k + e) u out) small)
+number_go (DistExtra last ls ds len k) out v r h small =
+    ap (proceed last) (with_number-lsb (distance_extra k) v r
+        (λ e u. pick (leb (distance_base k + e) (length out))
+          (coded (words ls) (words ds) u (copy_back len (distance_base k + e) out)) none) small)
+    ∙ push (proceed last) r (leb (distance_base k + v) (length out)) (λ _. refl) λ _. refl
+number_go (Raw last left) out v r h small = elim h [ ]
+number_go (Runs last literals total cs acc) out v r h small = elim h [ ]
+number_go (Symbol last ls ds) out v r h small = elim h [ ]
+number_go (Dist last ls ds len) out v r h small = elim h [ ]
+number_go Done out v r h small = elim h [ ]
+number_go Bad out v r h small = elim h [ ]
+
+pub number_short : (p : Place) (out bs : List ℕ)
+    → IsNumber p
+    → length bs < width p
+    → resume p out bs ≡ none
+unfolding with_run split under_header block and_then
+number_short Head out bs h l = stream_short bs out l
+number_short (StoredLen last) out bs h l =
+    ap (proceed last) (with_number_short 16 bs (λ x u. with_number 16 u λ nlen. stored_check x nlen out) l)
+number_short (StoredCheck last len) out bs h l =
+    ap (proceed last) (with_number_short 16 bs (λ nlen. stored_check len nlen out) l)
+number_short (Counts last) out bs h l = ap (λ x. proceed last (under_header x out)) (header_short bs l)
+number_short (Triples last literals total count given) out bs h l =
+    ap (λ x. proceed last (under_header x out))
+      (triples_short (after_triples literals total) given (count - length given) bs omega l)
+number_short (RunExtra last literals total cs acc s) out bs h l =
+    ap (λ d. proceed last (under_header (split literals d) out)) (with_number_short (run_extra s) bs
+        (λ e u. pick (s == 16 && length acc == 0) none
+          (if_within (words cs) total (acc ++ replicate (run_least s + e) (run_value s acc)) u)) l)
+number_short (LenExtra last ls ds k) out bs h l =
+    ap (proceed last) (with_number_short (length_extra k) bs (λ e u. copied (words ls) (words ds) (length_base k + e) u out) l)
+number_short (DistExtra last ls ds len k) out bs h l =
+    ap (proceed last) (with_number_short (distance_extra k) bs
+        (λ e u. pick (leb (distance_base k + e) (length out))
+          (coded (words ls) (words ds) u (copy_back len (distance_base k + e) out)) none) l)
+number_short (Raw last left) out bs h l = elim h [ ]
+number_short (Runs last literals total cs acc) out bs h l = elim h [ ]
+number_short (Symbol last ls ds) out bs h l = elim h [ ]
+number_short (Dist last ls ds len) out bs h l = elim h [ ]
+number_short Done out bs h l = elim h [ ]
+number_short Bad out bs h l = elim h [ ]
+
+-- ---- a symbol
+
+abbrev pub IsSymbol : Place → Type 0
+IsSymbol (Runs last literals total cs acc) = length acc < total
+IsSymbol (Symbol last ls ds) = Unit {0}
+IsSymbol (Dist last ls ds len) = Unit {0}
+IsSymbol _ = ⊥
+
+-- the lengths of the code that the symbol is in
+abbrev pub code : Place → List ℕ
+code (Runs last literals total cs acc) = cs
+code (Symbol last ls ds) = ls
+code (Dist last ls ds len) = ds
+code _ = []
+
+abbrev pub symbol : Place → List ℕ → ℕ → At
+symbol (Runs last literals total cs acc) out v = (RunExtra last literals total cs acc v, out)
+symbol (Symbol last ls ds) out v =
+    pick (ltb v 256) (Symbol last ls ds, out ++ [ v ])
+      (pick (v == 256) (after_block last, out)
+        (pick (leb v 285) (LenExtra last ls ds (v - 257)) Bad, out))
+symbol (Dist last ls ds len) out v = (pick (leb v 29) (DistExtra last ls ds len v) Bad, out)
+symbol p out v = (Bad, out)
+
+pub symbol_go : (p : Place) (out bs : List ℕ) (v : ℕ) (r : List ℕ)
+    → IsSymbol p
+    → decode (words (code p)) bs ≡ some (v, r)
+    → resume p out bs ≡ go_on (symbol p out v) r
+unfolding and_then
+symbol_go (Runs last literals total cs acc) out bs v r h e =
+    ap (λ d. proceed last (under_header (split literals d) out))
+      (lengths_symbol (words cs) total acc bs h ∙ with_code-some (words cs) bs _ v r e)
+symbol_go (Symbol last ls ds) out bs v r h e =
+    let ws = words ls in
+    let us = words ds in
+    let cases : (v < 256) ⊎ ((v ≡ 256) ⊎ (((257 ≤ v) × (v ≤ 285)) ⊎ (286 ≤ v))) = omega in
+    let last_part : At = (pick (leb v 285) (LenExtra last ls ds (v - 257)) Bad, out) in
+    let rest : At = pick (v == 256) (after_block last, out) last_part in
+    let one : At = (Symbol last ls ds, out ++ [ v ]) in
+    elim cases [
+      | inl l ↦
+          ap (proceed last) (coded_literal ws us bs out v r e l)
+          ∙ ap (λ (a : At). go_on a r) (sym (pick_yes (ltb v 256) one rest (yes_ltb l)))
+      | inr (inl l) ↦
+          ap (proceed last) (coded_end ws us bs out v r e l)
+          ∙ ended last out r
+          ∙ ap (λ (a : At). go_on a r)
+              (sym (pick_no (ltb v 256) one rest (no_ltb omega)
+                ∙ pick_yes (v == 256) (after_block last, out) last_part (yes_eqb l)))
+      | inr (inr (inl l)) ↦
+          ap (proceed last) (coded_length ws us bs out v r e (v - 257) omega omega)
+          ∙ ap (λ (a : At). go_on a r)
+              (sym (pick_no (ltb v 256) one rest (no_ltb omega)
+                ∙ pick_no (v == 256) (after_block last, out) last_part (no_eqb omega)
+                ∙ ap (λ (p : Place). (p, out))
+                    (pick_yes (leb v 285) (LenExtra last ls ds (v - 257)) Bad (yes_leb l.1))))
+      | inr (inr (inr l)) ↦
+          ap (proceed last) (coded_unused ws us bs out v r e l)
+          ∙ ap (λ (a : At). go_on a r)
+              (sym (pick_no (ltb v 256) one rest (no_ltb omega)
+                ∙ pick_no (v == 256) (after_block last, out) last_part (no_eqb omega)
+                ∙ ap (λ (p : Place). (p, out))
+                    (pick_no (leb v 285) (LenExtra last ls ds (v - 257)) Bad (no_leb omega))))
+    ]
+symbol_go (Dist last ls ds len) out bs v r h e =
+    let ws = words ls in
+    let us = words ds in
+    let cases : (v ≤ 29) ⊎ (30 ≤ v) = omega in
+    elim cases [
+      | inl l ↦
+          ap (proceed last) (copied_distance ws us bs out len v r e l)
+          ∙ ap (λ (p : Place). resume p out r)
+              (sym (pick_yes (leb v 29) (DistExtra last ls ds len v) Bad (yes_leb l)))
+      | inr l ↦
+          ap (proceed last) (copied_unused ws us bs out len v r e l)
+          ∙ ap (λ (p : Place). resume p out r)
+              (sym (pick_no (leb v 29) (DistExtra last ls ds len v) Bad (no_leb l)))
+    ]
+symbol_go Head out bs v r h e = elim h [ ]
+symbol_go (StoredLen last) out bs v r h e = elim h [ ]
+symbol_go (StoredCheck last len) out bs v r h e = elim h [ ]
+symbol_go (Raw last left) out bs v r h e = elim h [ ]
+symbol_go (Counts last) out bs v r h e = elim h [ ]
+symbol_go (Triples last literals total count given) out bs v r h e = elim h [ ]
+symbol_go (RunExtra last literals total cs acc s) out bs v r h e = elim h [ ]
+symbol_go (LenExtra last ls ds k) out bs v r h e = elim h [ ]
+symbol_go (DistExtra last ls ds len k) out bs v r h e = elim h [ ]
+symbol_go Done out bs v r h e = elim h [ ]
+symbol_go Bad out bs v r h e = elim h [ ]
+
+pub symbol_none : (p : Place) (out bs : List ℕ)
+    → IsSymbol p
+    → decode (words (code p)) bs ≡ none
+    → resume p out bs ≡ none
+unfolding and_then under_header split
+symbol_none (Runs last literals total cs acc) out bs h e =
+    ap (λ d. proceed last (under_header (split literals d) out))
+      (lengths_symbol (words cs) total acc bs h ∙ with_code-none (words cs) bs _ e)
+symbol_none (Symbol last ls ds) out bs h e = ap (proceed last) (coded_none (words ls) (words ds) bs out e)
+symbol_none (Dist last ls ds len) out bs h e =
+    ap (proceed last) (copied_none (words ls) (words ds) bs out len e)
+symbol_none Head out bs h e = elim h [ ]
+symbol_none (StoredLen last) out bs h e = elim h [ ]
+symbol_none (StoredCheck last len) out bs h e = elim h [ ]
+symbol_none (Raw last left) out bs h e = elim h [ ]
+symbol_none (Counts last) out bs h e = elim h [ ]
+symbol_none (Triples last literals total count given) out bs h e = elim h [ ]
+symbol_none (RunExtra last literals total cs acc s) out bs h e = elim h [ ]
+symbol_none (LenExtra last ls ds k) out bs h e = elim h [ ]
+symbol_none (DistExtra last ls ds len k) out bs h e = elim h [ ]
+symbol_none Done out bs h e = elim h [ ]
+symbol_none Bad out bs h e = elim h [ ]

@@ -1,0 +1,79 @@
+//! The bits that were loaded and not yet taken.
+
+use common::Code;
+
+/// The low `count` bits of `word`, the next one lowest. The others are 0.
+#[derive(Clone, Copy)]
+pub struct Bits {
+    pub word: u64,
+    pub count: usize,
+}
+
+pub enum Found {
+    Symbol(usize),
+    /// The input ended first.
+    Short,
+    /// No code starts like this.
+    Nothing,
+}
+
+impl Bits {
+    /// Loads one byte.
+    fn load(&mut self, input: &[u8], at: &mut usize)
+        requires few { specs.IsClean self.old × self.old.count < 16 }
+        requires more { at.old < length input.now }
+        ensures clean { specs.IsClean self.new }
+        ensures count { self.new.count ≡ self.old.count + 8 }
+        ensures at { at.new ≡ at.old + 1 }
+        ensures low { self.new.word % 2 ^ self.old.count ≡ self.old.word }
+        ensures same { specs.SameAhead input.now self.old at.old self.new at.new }
+    {
+        self.word += (input[*at] as u64) << self.count;
+        self.count += 8;
+        *at += 1;
+    }
+
+    /// The next `k` bits as a number, or `None` if the input ends first. It loads no byte that it doesn't need.
+    pub fn number(&mut self, k: usize, input: &[u8], at: &mut usize) -> Option<usize>
+        requires clean { specs.IsClean self.old }
+        requires few { k ≤ 16 }
+        requires at { at.old ≤ length input.now }
+        ensures { specs.TakesNumber k input.now self.old at.old self.new at.new result }
+    {
+        'load: while self.count < k {
+            if *at == input.len() {
+                return None;
+            }
+            self.load(input, at);
+        }
+        let number = self.word & ((1 << k) - 1);
+        self.word >>= k;
+        self.count -= k;
+        Some(number as usize)
+    }
+
+    /// The next symbol of a prefix code
+    pub fn symbol(&mut self, code: &Code, input: &[u8], at: &mut usize) -> Found
+        requires clean { specs.IsClean self.old }
+        requires code { specs.Canonical code.now }
+        requires few { self.old.count < 23 }
+        requires at { at.old ≤ length input.now }
+        ensures { specs.TakesSymbol (specs.lengths_of code.now) input.now self.old at.old self.new at.new result }
+    {
+        'load: loop {
+            let (symbol, length) = code.find(self.word);
+            if length != 0 && length <= self.count {
+                self.word >>= length;
+                self.count -= length;
+                return Found::Symbol(symbol);
+            }
+            if self.count >= 15 {
+                return Found::Nothing;
+            }
+            if *at == input.len() {
+                return Found::Short;
+            }
+            self.load(input, at);
+        }
+    }
+}

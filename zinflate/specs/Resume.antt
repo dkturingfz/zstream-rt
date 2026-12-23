@@ -1,0 +1,78 @@
+-- What a decoder that stopped anywhere still has to do.
+--
+-- `resume` gives, for each place to stop, what the reference decoder makes of the bits that are still to come.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.format.specs.Deflate use copy_back
+from Rattle.format.specs.Parser use and_then, ◌==◌
+from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
+from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_bits, with_number
+from Rattle.lemmas.specs.Chained.Deflate use Decoded, block, split, under_header, with_run
+from Rattle.lemmas.specs.Chained.Huffman use words
+from Rattle.lemmas.specs.Header use after_triples, triples_after
+from Rattle.lemmas.specs.Steps use coded, copied, if_within, lengths_after, stream
+from native.Bool use leb
+from native.List use drop, length
+from std.Bool use Bool
+from std.List use List, ◌++◌
+from std.Option use none, some
+
+-- Where it stopped. `last` says whether this is the last block; `ls` and `ds` are the lengths of the block's two codes.
+pub data Place : Type 0 where
+  Head : Place
+  StoredLen : (last : Bool) → Place
+  StoredCheck : (last : Bool) (len : ℕ) → Place
+  Raw : (last : Bool) (left : ℕ) → Place
+  Counts : (last : Bool) → Place
+  Triples : (last : Bool) (literals total count : ℕ) (given : List ℕ) → Place
+  Runs : (last : Bool) (literals total : ℕ) (cs acc : List ℕ) → Place
+  RunExtra : (last : Bool) (literals total : ℕ) (cs acc : List ℕ) (s : ℕ) → Place
+  Symbol : (last : Bool) (ls ds : List ℕ) → Place
+  LenExtra : (last : Bool) (ls ds : List ℕ) (k : ℕ) → Place
+  Dist : (last : Bool) (ls ds : List ℕ) (len : ℕ) → Place
+  DistExtra : (last : Bool) (ls ds : List ℕ) (len k : ℕ) → Place
+  Done : Place
+  Bad : Place
+
+-- what follows a block, which is the last one or not
+abbrev pub proceed : (last : Bool) → Decoded → Decoded
+proceed last d = and_then d λ out r. pick last (some (out, r)) (stream r out)
+
+abbrev pub stored_check : (len nlen : ℕ) (out bs : List ℕ) → Decoded
+stored_check len nlen out bs = pick (len + nlen == 2 ^ 16 - 1)
+    (with_bits (len * 8) bs λ xs r. some (out ++ bytes_of len xs, r)) none
+
+abbrev pub resume : Place → (out bs : List ℕ) → Decoded
+resume Head out bs = stream bs out
+resume (StoredLen last) out bs =
+    proceed last (with_number 16 bs λ len r. with_number 16 r λ nlen. stored_check len nlen out)
+resume (StoredCheck last len) out bs =
+    proceed last (with_number 16 bs λ nlen. stored_check len nlen out)
+resume (Raw last left) out bs =
+    proceed last (with_bits (left * 8) bs λ xs r. some (out ++ bytes_of left xs, r))
+resume (Counts last) out bs = proceed last (block 2 bs out)
+resume (Triples last literals total count given) out bs =
+    proceed last
+      (under_header (triples_after (after_triples literals total) given (count - length given) bs) out)
+resume (Runs last literals total cs acc) out bs =
+    proceed last (under_header (split literals (lengths_after (words cs) total acc bs)) out)
+resume (RunExtra last literals total cs acc s) out bs =
+    proceed last
+      (under_header (split literals (with_run s acc bs (if_within (words cs) total))) out)
+resume (Symbol last ls ds) out bs = proceed last (coded (words ls) (words ds) bs out)
+resume (LenExtra last ls ds k) out bs =
+    proceed last
+      (with_number (length_extra k) bs λ e r. copied (words ls) (words ds) (length_base k + e) r out)
+resume (Dist last ls ds len) out bs = proceed last (copied (words ls) (words ds) len bs out)
+resume (DistExtra last ls ds len k) out bs =
+    proceed last
+      (with_number (distance_extra k) bs λ e r.
+        pick (leb (distance_base k + e) (length out))
+          (coded (words ls) (words ds) r (copy_back len (distance_base k + e) out)) none)
+resume Done out bs = some (out, bs)
+resume Bad out bs = none
+
+-- in bytes: the output less what was handed out, and the bytes that aren't the stream's
+abbrev pub in_bytes : (sent : ℕ) (rest : List ℕ) → Decoded → Decoded
+in_bytes sent rest d =
+    and_then d λ all r. some (drop sent all, drop (length rest - length r / 8) rest)

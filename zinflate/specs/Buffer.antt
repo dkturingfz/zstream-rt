@@ -1,0 +1,147 @@
+-- The bits that were loaded and not yet taken, and how they join with the bytes to come.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.format.specs.Bits use bits, from_lsb, lsb
+from Rattle.format.specs.Huffman use word
+from Rattle.lemmas.specs.Base use
+    List, ap, append_assoc, get_or, inl, inr, length, length-append, none, none-ne-some, pred, refl, some, some-injective, suc, sym, take,
+    take_at, zero, Option, [], ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.lemmas.specs.BitLaws use
+    IsBits, append-IsBits, bits-bits, from_lsb-lsb, length-bits, length-lsb, lsb-IsBits, lsb-append, lsb-mod, lsb_joined
+from Rattle.lemmas.specs.Chained.Huffman use decode, decode_from, follows, or_else, words
+from Rattle.lemmas.specs.HuffmanLaws use Code, Has, Starts, decode_is, decode_no, follows_was, get_or-words, length-words
+from Rattle.lemmas.specs.Look use At, At-lsb, length-word
+
+-- the bits to come, of which c are in w
+abbrev pub ahead : (w c : ℕ) (rest : List ℕ) → List ℕ
+ahead w c rest = lsb c w ++ bits rest
+
+pub ahead-IsBits : (w c : ℕ) (rest : List ℕ) → IsBits (ahead w c rest)
+ahead-IsBits w c rest = append-IsBits (lsb c w) (bits rest) (lsb-IsBits c w) (bits-bits rest)
+
+pub length-ahead : (w c : ℕ) (rest : List ℕ) → length (ahead w c rest) ≡ c + length rest * 8
+length-ahead w c rest =
+    omega (length-append (lsb c w) (bits rest), length-lsb c w, length-bits rest)
+
+bits-cons : (x : ℕ) (rest : List ℕ) → bits (x ∷ rest) ≡ lsb 8 x ++ bits rest
+bits-cons x rest = refl
+
+pub ahead-load : (w c x : ℕ) (rest : List ℕ)
+    → w < 2 ^ c
+    → ahead w c (x ∷ rest) ≡ ahead (w + x * 2 ^ c) (c + 8) rest
+ahead-load w c x rest small =
+    ap (λ bs. lsb c w ++ bs) (bits-cons x rest)
+    ∙ sym (append_assoc (lsb c w) (lsb 8 x) (bits rest))
+    ∙ ap (λ bs. bs ++ bits rest) (sym (lsb_joined w x c 8 small))
+    ∙ ap (λ n. lsb (c + 8) n ++ bits rest) {y = w + x * 2 ^ c} omega
+
+pub ahead-take : (w c k : ℕ) (rest : List ℕ)
+    → k ≤ c
+    → ahead w c rest ≡ lsb k (w % 2 ^ k) ++ ahead (w / 2 ^ k) (c - k) rest
+ahead-take w c k rest h =
+    ap (λ n. lsb n w ++ bits rest) {x = c} {y = c - k + k} omega
+    ∙ ap (λ bs. bs ++ bits rest) (sym (lsb-append k (c - k) w))
+    ∙ append_assoc (lsb k w) (lsb (c - k) (w / 2 ^ k)) (bits rest)
+    ∙ ap (λ bs. bs ++ ahead (w / 2 ^ k) (c - k) rest) (sym (lsb-mod k w))
+
+-- ---- symbols
+
+-- what `decode` found was there
+searched : (ws : List (List ℕ)) (bs : List ℕ) (s v : ℕ) (r : List ℕ)
+    → decode_from s ws bs ≡ some (v, r)
+    → (i : ℕ) × (v ≡ s + i) × (i < length ws) × (0 < length (get_or ws i []))
+      × (bs ≡ get_or ws i [] ++ r)
+unfolding decode_from or_else
+searched [] bs s v r e = absurd (none-ne-some {A = ℕ × List ℕ} (v, r) e)
+searched (w ∷ ws) bs s v r e = go (follows w bs) refl e (searched ws bs (suc s) v r)
+  where
+    go : (o : Option (List ℕ))
+        → follows w bs ≡ o
+        → or_else s o (decode_from (suc s) ws bs) ≡ some (v, r)
+        → (decode_from (suc s) ws bs ≡ some (v, r)
+            → (i : ℕ) × (v ≡ suc s + i) × (i < length ws) × (0 < length (get_or ws i []))
+              × (bs ≡ get_or ws i [] ++ r))
+        → (i : ℕ) × (v ≡ s + i) × (i < length (w ∷ ws)) × (0 < length (get_or (w ∷ ws) i []))
+          × (bs ≡ get_or (w ∷ ws) i [] ++ r)
+    go none q e rec =
+        let ih = rec e in
+        (suc ih.0, omega ih.1, omega ih.2, ih.3, ih.4)
+    go (some u) q e rec =
+        let p : ◌≡◌ {A = ℕ × List ℕ} (s, u) (v, r) = some-injective {A = ℕ × List ℕ} (s, u) (v, r) e in
+        let was = follows_was w bs u q in
+        (zero, omega (ap (λ (x : ℕ × List ℕ). x.0) p), omega, was.0,
+          was.1 ∙ ap (λ (x : ℕ × List ℕ). w ++ x.1) p)
+
+decode_starts : (ls bs : List ℕ) (v : ℕ) (r : List ℕ) → decode (words ls) bs ≡ some (v, r) → Starts ls v bs r
+unfolding decode Starts
+decode_starts ls bs v r e =
+    let f = searched (words ls) bs zero v r e in
+    let is : f.0 ≡ v = omega f.1 in
+    let has : v < length ls = omega (f.2, length-words ls) in
+    let same : get_or (words ls) f.0 [] ≡ word ls v =
+      ap (λ i. get_or (words ls) i []) is ∙ get_or-words ls v has in
+    let long : 0 < get_or ls v zero = omega (f.3, ap length same, length-word ls v) in
+    (pred (get_or ls v zero), (has, omega), f.4 ∙ ap (λ w. w ++ r) same)
+
+mod _ (ls : List ℕ) (code : Code ls) (w c : ℕ) (rest : List ℕ) where
+  At-Has : (v n : ℕ) → At ls v n w → Has ls v (pred n)
+  At-Has v zero a = absurd (omega a.some)
+  At-Has v (suc n) a = (a.has, a.long)
+
+  pub found : (v n : ℕ)
+      → At ls v n w
+      → n ≤ c
+      → decode (words ls) (ahead w c rest) ≡ some (v, ahead (w / 2 ^ n) (c - n) rest)
+  unfolding Starts
+  found v n a h =
+      decode_is code (ahead w c rest) v (ahead (w / 2 ^ n) (c - n) rest)
+        (pred n, At-Has v n a,
+          ahead-take w c n rest h
+          ∙ ap (λ bs. bs ++ ahead (w / 2 ^ n) (c - n) rest) (lsb-mod n w ∙ At-lsb ls v n w a))
+
+  -- a symbol that the bits start with, if its code is among those that are loaded
+  start : (v : ℕ) (r : List ℕ)
+      → Starts ls v (ahead w c rest) r
+      → get_or ls v zero ≤ c
+      → At ls v (get_or ls v zero) w
+  unfolding Starts
+  start v r s h =
+      let l = get_or ls v zero in
+      let len : length (word ls v) ≡ l = length-word ls v in
+      record {
+        has = s.1.0;
+        long = refl;
+        some = omega s.1.1;
+        low =
+            sym (from_lsb-lsb l w)
+            ∙ ap from_lsb
+                (sym (take_at (lsb l (w % 2 ^ l)) (ahead (w / 2 ^ l) (c - l) rest) l (length-lsb l (w % 2 ^ l))
+                      ∙ lsb-mod l w)
+                  ∙ ap (take l) (sym (ahead-take w c l rest h) ∙ s.2)
+                  ∙ take_at (word ls v) r l len);
+      }
+
+  pub nothing : 15 ≤ c
+      → ((v n : ℕ) → At ls v n w → c < n)
+      → decode (words ls) (ahead w c rest) ≡ none
+  nothing h f = decode_no ls (ahead w c rest) λ v r s.
+      let short : get_or ls v zero ≤ 15 = code.short v in
+      let far : c < get_or ls v zero = f v (get_or ls v zero) (start v r s omega) in
+      omega
+
+  -- if no code is among the loaded bits, a symbol takes more than these
+  pub beyond : ((v n : ℕ) → At ls v n w → c < n)
+      → (v : ℕ) (r : List ℕ)
+      → decode (words ls) (ahead w c rest) ≡ some (v, r)
+      → length r < length rest * 8
+  unfolding Starts
+  beyond f v r e =
+      let s : Starts ls v (ahead w c rest) r = decode_starts ls (ahead w c rest) v r e in
+      let l = get_or ls v zero in
+      let cases : (l ≤ c) ⊎ (c < l) = omega in
+      let total : length (ahead w c rest) ≡ l + length r =
+        ap length s.2 ∙ length-append (word ls v) r ∙ ap (λ n. n + length r) (length-word ls v) in
+      elim cases [
+        | inl h ↦ let far : c < l = f v l (start v r s h) in absurd omega
+        | inr h ↦ omega (length-ahead w c rest)
+      ]

@@ -1,0 +1,238 @@
+-- A decoder that waits for input takes more than the bits that it has. So the stream can't be over yet, and
+-- the bits that are left over in the end are among those still to come.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.format.specs.Bits use from_lsb, lsb
+from Rattle.format.specs.Deflate use fixed_distances, fixed_lengths, length_code
+from Rattle.format.specs.Tables use distance_base
+from Rattle.format.specs.Parser use and_then
+from Rattle.lemmas.specs.Base use
+    Bool, List, Option, T, [], replicate, ap, drop, false, inl, inr, leb, leb_yes, length, length-drop, ltb, mod-lt,
+    none, none-ne-some, pow_pos, refl, some, subst, sym, take, take-append-drop, true, ◌&&◌, ◌++◌, ◌==◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.lemmas.specs.BitLaws use IsBits, drop-IsBits, lsb-from, lsb-mod, with_bits_is, with_bits_short
+from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick
+from Rattle.lemmas.specs.Chained.Deflate use Decoded, run_least, run_value
+from Rattle.lemmas.specs.Chained.Huffman use decode, whole, words
+from Rattle.lemmas.specs.HuffmanLaws use Code, decode_leaves
+from Rattle.lemmas.specs.Look use At
+from Rattle.zinflate.specs.Buffer use ahead, ahead-IsBits, beyond, length-ahead
+from Rattle.zinflate.specs.Next use
+    At as Spot, with_lengths, codes_do, IsNumber, IsSymbol, after_block, code, ended, number, number_go, number_short, skip, symbol, symbol_go,
+    symbol_none, width
+from Rattle.zinflate.specs.Resume use
+    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Place, Raw, RunExtra, Runs, StoredCheck,
+    StoredLen, Symbol, Triples, proceed, resume
+from Rattle.zinflate.specs.Shift use IsBits-after, Resumable, resume_extends
+
+-- what the loaded bits are too few for
+abbrev pub Waits : (p : Place) (w c : ℕ) → Type 0
+Waits (Raw last left) w c = 0 < left
+Waits (Runs last literals total cs acc) w c = (v n : ℕ) → At cs v n w → c < n
+Waits (Symbol last ls ds) w c = (v n : ℕ) → At ls v n w → c < n
+Waits (Dist last ls ds len) w c = (v n : ℕ) → At ds v n w → c < n
+Waits Done w c = ⊥
+Waits Bad w c = ⊥
+Waits p w c = c < width p
+
+-- what a decoder needs of where it is
+abbrev pub Valid : (p : Place) (c : ℕ) → Type 0
+Valid (Raw last left) c = c ≡ 0
+Valid (Triples last literals total count given) c = length given < count
+Valid (Runs last literals total cs acc) c = (length acc < total) × Code cs
+Valid (Symbol last ls ds) c = Code ls
+Valid (Dist last ls ds len) c = Code ds
+Valid (DistExtra last ls ds len k) c = k ≤ 29
+Valid _ c = Unit {0}
+
+either : (c : Bool) {p q : Place} → (T c → Resumable p) → Resumable q → Resumable (pick c p q)
+unfolding pick
+either true h k = h tt
+either false h k = k
+
+pick_place : (c : Bool) {a b : Spot} → Resumable a.0 → Resumable b.0 → Resumable (pick c a b).0
+unfolding pick
+pick_place true h k = h
+pick_place false h k = k
+
+number_resumable : (p : Place) (out : List ℕ) (v : ℕ) → Resumable (number p out v).0
+number_resumable Head out v =
+    let k = v / 2 in
+    let last = v % 2 == 1 in
+    either (k == 0) (λ _. tt) (either (k == 1) {p = Symbol last fixed_lengths fixed_distances} (λ _. tt)
+      (either (k == 2) {p = Counts last} {q = Bad} (λ _. tt) tt))
+number_resumable (StoredLen last) out v = tt
+number_resumable (StoredCheck last len) out v = either (len + v == 2 ^ 16 - 1) {p = Raw last len} {q = Bad} (λ _. tt) tt
+number_resumable (Raw last left) out v = tt
+number_resumable (Counts last) out v =
+    either (leb (v % 32 + 257) 286 && leb (v / 32 % 32 + 1) 30)
+      {p = Triples last (v % 32 + 257) (v % 32 + 257 + (v / 32 % 32 + 1)) (v / 1024 + 4) []} {q = Bad}
+      (λ _. tt) tt
+number_resumable (Triples last literals total count given) out v =
+    let more = given ++ [ v ] in
+    either (ltb (length more) count) {p = Triples last literals total count more} (λ _. tt)
+      (either (whole (length_code more)) {p = Runs last literals total (length_code more) []} {q = Bad}
+        (λ _. tt) tt)
+number_resumable (Runs last literals total cs acc) out v = tt
+number_resumable (RunExtra last literals total cs acc s) out v =
+    let more = acc ++ replicate (run_least s + v) (run_value s acc) in
+    either (s == 16 && length acc == 0) {p = Bad} (λ _. tt)
+      (either (leb (length more) total) {p = with_lengths last literals total cs more} {q = Bad}
+        (λ _. either (ltb (length more) total) {p = Runs last literals total cs more} (λ _. tt)
+          (either (codes_do literals more) {p = Symbol last (take literals more) (drop literals more)} {q = Bad}
+            (λ _. tt) tt)) tt)
+number_resumable (Symbol last ls ds) out v = tt
+number_resumable (LenExtra last ls ds k) out v = tt
+number_resumable (Dist last ls ds len) out v = tt
+number_resumable (DistExtra last ls ds len k) out v = pick_place (leb (distance_base k + v) (length out)) tt tt
+number_resumable Done out v = tt
+number_resumable Bad out v = tt
+
+symbol_resumable : (p : Place) (out : List ℕ) (v : ℕ) → Resumable (symbol p out v).0
+symbol_resumable Head out v = tt
+symbol_resumable (StoredLen last) out v = tt
+symbol_resumable (StoredCheck last len) out v = tt
+symbol_resumable (Raw last left) out v = tt
+symbol_resumable (Counts last) out v = tt
+symbol_resumable (Triples last literals total count given) out v = tt
+symbol_resumable (Runs last literals total cs acc) out v = tt
+symbol_resumable (RunExtra last literals total cs acc s) out v = tt
+symbol_resumable (Symbol last ls ds) out v =
+    pick_place (ltb v 256) tt (pick_place (v == 256) (either last {p = Done} {q = Head} (λ _. tt) tt)
+      (either (leb v 285) {p = LenExtra last ls ds (v - 257)} {q = Bad} (λ _. tt) tt))
+symbol_resumable (LenExtra last ls ds k) out v = tt
+symbol_resumable (Dist last ls ds len) out v = either (leb v 29) {p = DistExtra last ls ds len v} {q = Bad} leb_yes tt
+symbol_resumable (DistExtra last ls ds len k) out v = tt
+symbol_resumable Done out v = tt
+symbol_resumable Bad out v = tt
+
+skip_less : (p : Place) (v : ℕ) (r : List ℕ) → length (skip p v r) ≤ length r
+unfolding pick
+skip_less Head v r = either_less (v / 2 == 0)
+  where
+    either_less : (c : Bool) → length (pick c (drop (length r % 8) r) r) ≤ length r
+    either_less true = omega (length-drop (length r % 8) r)
+    either_less false = omega
+skip_less (StoredLen last) v r = omega
+skip_less (StoredCheck last len) v r = omega
+skip_less (Raw last left) v r = omega
+skip_less (Counts last) v r = omega
+skip_less (Triples last literals total count given) v r = omega
+skip_less (Runs last literals total cs acc) v r = omega
+skip_less (RunExtra last literals total cs acc s) v r = omega
+skip_less (Symbol last ls ds) v r = omega
+skip_less (LenExtra last ls ds k) v r = omega
+skip_less (Dist last ls ds len) v r = omega
+skip_less (DistExtra last ls ds len k) v r = omega
+skip_less Done v r = omega
+skip_less Bad v r = omega
+
+skip_bits : (p : Place) (v : ℕ) (r : List ℕ) → IsBits r → IsBits (skip p v r)
+unfolding pick
+skip_bits Head v r b = either_bits (v / 2 == 0)
+  where
+    either_bits : (c : Bool) → IsBits (pick c (drop (length r % 8) r) r)
+    either_bits true = drop-IsBits (length r % 8) r b
+    either_bits false = b
+skip_bits (StoredLen last) v r b = b
+skip_bits (StoredCheck last len) v r b = b
+skip_bits (Raw last left) v r b = b
+skip_bits (Counts last) v r b = b
+skip_bits (Triples last literals total count given) v r b = b
+skip_bits (Runs last literals total cs acc) v r b = b
+skip_bits (RunExtra last literals total cs acc s) v r b = b
+skip_bits (Symbol last ls ds) v r b = b
+skip_bits (LenExtra last ls ds k) v r b = b
+skip_bits (Dist last ls ds len) v r b = b
+skip_bits (DistExtra last ls ds len k) v r b = b
+skip_bits Done v r b = b
+skip_bits Bad v r b = b
+
+mod _ (p : Place) (out : List ℕ) (w c : ℕ) (rest : List ℕ) where
+  abbrev Ends : Type 0
+  Ends = (o r : List ℕ) → resume p out (ahead w c rest) ≡ some (o, r) → length r < length rest * 8
+
+  number_waits : IsNumber p → c < width p → Ends
+  number_waits n short o r e =
+      let bs = ahead w c rest in
+      let b = ahead-IsBits w c rest in
+      let k = width p in
+      let cases : (length bs < k) ⊎ (k ≤ length bs) = omega in
+      elim cases [
+        | inl h ↦ absurd (none-ne-some (o, r) (sym (number_short p out bs n h) ∙ e))
+        | inr h ↦
+            let v = from_lsb bs % 2 ^ k in
+            let after = drop k bs in
+            let small : v < 2 ^ k = mod-lt _ (pow_pos k) in
+            let parts : lsb k v ++ after ≡ bs =
+              ap (λ x. x ++ after)
+                (lsb-mod k (from_lsb bs) ∙ lsb-from k bs b h)
+              ∙ take-append-drop k bs in
+            let next = number p out v in
+            let left = skip p v after in
+            let go : resume next.0 next.1 left ≡ some (o, r) =
+              sym (number_go p out v after n small) ∙ ap (resume p out) parts ∙ e in
+            let most = resume_extends next.0 next.1 left (skip_bits p v after (drop-IsBits k bs b))
+                (number_resumable p out v) o r go in
+            omega (most.1, skip_less p v after, length-drop k bs, length-ahead w c rest)
+      ]
+
+  symbol_waits : IsSymbol p → Code (code p) → ((v n : ℕ) → At (code p) v n w → c < n) → Ends
+  symbol_waits s ok short o r e = go (decode (words (code p)) bs) refl
+    where
+      bs : List ℕ
+      bs = ahead w c rest
+      go : (d : Option (ℕ × List ℕ)) → decode (words (code p)) bs ≡ d → length r < length rest * 8
+      go none q = absurd (none-ne-some (o, r) (sym (symbol_none p out bs s q) ∙ e))
+      go (some (v, u)) q =
+          let next = symbol p out v in
+          let left = decode_leaves (words (code p)) bs v u q in
+          let b : IsBits u = IsBits-after left.0 u (subst IsBits left.1 (ahead-IsBits w c rest)) in
+          let most = resume_extends next.0 next.1 u b (symbol_resumable p out v) o r
+              (sym (symbol_go p out bs v u s q) ∙ e) in
+          omega (most.1, beyond (code p) ok w c rest short v u q)
+
+raw_waits : (last : Bool) (left : ℕ) (out rest : List ℕ) (w : ℕ)
+    → 0 < left
+    → Ends (Raw last left) out w 0 rest
+unfolding and_then
+raw_waits last left out rest w some_left o r e =
+    let bs = ahead w 0 rest in
+    let b = ahead-IsBits w 0 rest in
+    let k = left * 8 in
+    let K : List ℕ → List ℕ → Decoded = λ xs u. some (out ++ bytes_of left xs, u) in
+    let cases : (length bs < k) ⊎ (k ≤ length bs) = omega in
+    elim cases [
+      | inl h ↦ absurd (none-ne-some (o, r) (sym (ap (proceed last) (with_bits_short k bs K h)) ∙ e))
+      | inr h ↦
+          let more = out ++ bytes_of left (take k bs) in
+          let left_over = drop k bs in
+          let go : resume (after_block last) more left_over ≡ some (o, r) =
+            sym (ended last more left_over) ∙ sym (ap (proceed last) (with_bits_is k bs K h)) ∙ e in
+          let most = resume_extends (after_block last) more left_over (drop-IsBits k bs b)
+              (either last {p = Done} {q = Head} (λ _. tt) tt) o r go in
+          omega (most.1, length-drop k bs, length-ahead w 0 rest)
+    ]
+
+pub waits_ends : (p : Place) (out : List ℕ) (w c : ℕ) (rest : List ℕ)
+    → Valid p c
+    → Waits p w c
+    → (o r : List ℕ)
+    → resume p out (ahead w c rest) ≡ some (o, r)
+    → length r < length rest * 8
+waits_ends Head out w c rest v h = number_waits Head out w c rest tt h
+waits_ends (StoredLen last) out w c rest v h = number_waits (StoredLen last) out w c rest tt h
+waits_ends (StoredCheck last len) out w c rest v h = number_waits (StoredCheck last len) out w c rest tt h
+waits_ends (Raw last left) out w c rest v h = rw v (raw_waits last left out rest w h)
+waits_ends (Counts last) out w c rest v h = number_waits (Counts last) out w c rest tt h
+waits_ends (Triples last l t n given) out w c rest v h =
+    number_waits (Triples last l t n given) out w c rest v h
+waits_ends (Runs last l t cs acc) out w c rest v h = symbol_waits (Runs last l t cs acc) out w c rest v.0 v.1 h
+waits_ends (RunExtra last l t cs acc s) out w c rest v h =
+    number_waits (RunExtra last l t cs acc s) out w c rest tt h
+waits_ends (Symbol last ls ds) out w c rest v h = symbol_waits (Symbol last ls ds) out w c rest tt v h
+waits_ends (LenExtra last ls ds k) out w c rest v h = number_waits (LenExtra last ls ds k) out w c rest tt h
+waits_ends (Dist last ls ds len) out w c rest v h = symbol_waits (Dist last ls ds len) out w c rest tt v h
+waits_ends (DistExtra last ls ds len k) out w c rest v h =
+    number_waits (DistExtra last ls ds len k) out w c rest tt h
+waits_ends Done out w c rest v h = elim h [ ]
+waits_ends Bad out w c rest v h = elim h [ ]
