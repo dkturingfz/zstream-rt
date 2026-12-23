@@ -9,7 +9,7 @@ output in parts, with a fixed amount of memory.
 | --- | --- |
 | `//zinflate` | DEFLATE (RFC 1951). `feed` returns `NeedInput`, `NeedOutput`, `Done` or `Invalid`, and can stop between any two bytes. |
 | `//crc32` | CRC-32, updated part by part. |
-| `//gunzip` | gzip (RFC 1952): every optional header field, and any number of members, so also `bgzip`. Checks CRC32 and ISIZE. |
+| `//gunzip` | gzip (RFC 1952): every optional header field, and any number of members. Checks CRC32 and ISIZE. |
 
 ## What the contracts say
 
@@ -33,6 +33,13 @@ So the parts together are what the reference gives for the whole input, however 
 | Each byte of a gzip file, and one member after another | Proved, of the model |
 | The Rattle code meets its contracts | **Not yet** |
 
+## gzip and bgzip
+
+Both work, through the same decoder. A `bgzip` file is a gzip file of many small members, each with its size in an extra
+field, and an empty member at its end. The decoder reads it from start to end. It doesn't use those sizes, so it has no
+random access (`.gzi`) and decodes no blocks in parallel. It also doesn't say whether the empty member at the end is
+there: without it the file is still valid gzip.
+
 ## Strictness
 
 `Gunzip` refuses anything after the last member that isn't another member, zero padding included. It also refuses
@@ -42,3 +49,7 @@ reserved flags and a wrong header CRC. `gzip` itself is more lenient about paddi
 
 It needs a checkout of Rattle whose compiler has been built, at `third_party/rattle`. The versions of everything else
 are in `.bazelversion` and `MODULE.bazel`.
+
+## Licence
+
+Apache-2.0. See `LICENSE`.
