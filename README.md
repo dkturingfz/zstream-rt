@@ -3,8 +3,8 @@
 A gzip, zlib and DEFLATE decoder in [Rattle](https://github.com/anthropics/rattle) that takes its input and gives its
 output in parts, with a fixed amount of memory. It is a general library: it knows nothing of what the data is.
 
-**Work in progress.** Every library here meets its contracts, by proof. It is still slow: 4 to 7 times slower than
-zlib on ordinary files, and more on incompressible ones. See [`bench`](bench/README.md).
+**Work in progress.** Every library here meets its contracts, by proof. It is still slow: about 3 times slower than
+zlib on ordinary files. See [`bench`](bench/README.md).
 
 | Library | What it does |
 | --- | --- |

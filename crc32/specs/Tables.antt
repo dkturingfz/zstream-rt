@@ -1,0 +1,208 @@
+-- CRC-32 eight bytes at a time, from tables. What a word shifts out is the `bit_xor` of what each of its bytes does.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.crc32.specs use polynomial, run, run-append, run-next, run-none, shift, shift-even, shift-odd, shifts
+from native.Bits use
+    bit_xor-div-two-pow, bit_xor-mod-two-pow, bit_xor-zero, bit_xor_assoc, bit_xor_comm, bit_xor_left_comm, bit_xor_step,
+    mul-two-pow-bit_xor, zero-bit_xor
+from native.List use get_elem?
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none-ne-some, some, some-injective
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- a shift by way of the lowest bit
+low : ℕ → ℕ
+low zero = 0
+low (suc _) = polynomial
+
+shift-low : (c : ℕ) → shift c ≡ bit_xor (c / 2) (low (c % 2))
+unfolding low
+shift-low c =
+    let cases : (c % 2 ≡ 0) ⊎ (c % 2 ≡ 1) = omega in
+    elim cases [
+      | inl h ↦ shift-even c (λ k. absurd omega) ∙ sym (ap (λ d. bit_xor (c / 2) (low d)) h ∙ bit_xor-zero (c / 2))
+      | inr h ↦ shift-odd c h ∙ sym (ap (λ d. bit_xor (c / 2) (low d)) h)
+    ]
+
+both : {a b c d : ℕ} → a ≡ b → c ≡ d → bit_xor a c ≡ bit_xor b d
+both {a} {b} {c} {d} p q = ap (λ x. bit_xor x c) p ∙ ap (bit_xor b) q
+
+halved : (a b : ℕ) → bit_xor a b / 2 ≡ bit_xor (a / 2) (b / 2)
+halved a b = omega (bit_xor_step a b)
+
+bit_xor_low : (a b : ℕ) → bit_xor a b % 2 ≡ (a % 2 + b % 2) % 2
+bit_xor_low a b = omega (bit_xor_step a b)
+
+low-bit_xor : (x y : ℕ) → x < 2 → y < 2 → low ((x + y) % 2) ≡ bit_xor (low x) (low y)
+unfolding low
+low-bit_xor zero zero h k = refl
+low-bit_xor zero (suc zero) h k = refl
+low-bit_xor (suc zero) zero h k = refl
+low-bit_xor (suc zero) (suc zero) h k = refl
+low-bit_xor (suc (suc x)) y h k = absurd omega
+low-bit_xor zero (suc (suc y)) h k = absurd omega
+low-bit_xor (suc zero) (suc (suc y)) h k = absurd omega
+
+swapped : (a b c d : ℕ) → bit_xor (bit_xor a b) (bit_xor c d) ≡ bit_xor (bit_xor a c) (bit_xor b d)
+swapped a b c d =
+  bit_xor_assoc a b (bit_xor c d)
+    ∙ ap (bit_xor a) (bit_xor_left_comm b c d)
+    ∙ sym (bit_xor_assoc a c (bit_xor b d))
+
+pub shift-bit_xor : (a b : ℕ) → shift (bit_xor a b) ≡ bit_xor (shift a) (shift b)
+shift-bit_xor a b =
+  shift-low (bit_xor a b)
+    ∙ both (halved a b) (ap low (bit_xor_low a b) ∙ low-bit_xor (a % 2) (b % 2) omega omega)
+    ∙ swapped (a / 2) (b / 2) (low (a % 2)) (low (b % 2))
+    ∙ sym (both (shift-low a) (shift-low b))
+
+pub shifts-bit_xor : (n a b : ℕ) → shifts n (bit_xor a b) ≡ bit_xor (shifts n a) (shifts n b)
+unfolding shifts
+shifts-bit_xor zero a b = refl
+shifts-bit_xor (suc n) a b = ap (shifts n) (shift-bit_xor a b) ∙ shifts-bit_xor n (shift a) (shift b)
+
+start : (n : ℕ) → 0 + n ≡ n
+start n = omega
+
+more : (m n : ℕ) → suc m + n ≡ suc (m + n)
+more m n = omega
+
+pub shifts-add : (m n c : ℕ) → shifts (m + n) c ≡ shifts n (shifts m c)
+unfolding shifts
+shifts-add zero n c = ap (λ k. shifts k c) (start n)
+shifts-add (suc m) n c = ap (λ k. shifts k c) (more m n) ∙ shifts-add m n (shift c)
+
+shift-double : (c : ℕ) → shift (c * 2) ≡ c
+shift-double c = shift-even (c * 2) omega ∙ omega
+
+twice : (n c : ℕ) → c * 2 ^ suc n ≡ c * 2 ^ n * 2
+twice n c = omega
+
+pub shifts-high : (n c : ℕ) → shifts n (c * 2 ^ n) ≡ c
+unfolding shifts
+shifts-high zero c = omega
+shifts-high (suc n) c =
+  ap (λ x. shifts n (shift x)) (twice n c)
+    ∙ ap (shifts n) (shift-double (c * 2 ^ n))
+    ∙ shifts-high n c
+
+split : (w : ℕ) → w ≡ bit_xor (w / 256 * 2 ^ 8) (w % 256)
+split w = sym (mul-two-pow-bit_xor 8 (w / 256) (w % 256) omega ∙ omega)
+
+-- the lowest byte, and the rest
+pub shifts-byte : (n w : ℕ) → shifts (8 + n) w ≡ bit_xor (shifts (8 + n) (w % 256)) (shifts n (w / 256))
+shifts-byte n w =
+  ap (shifts (8 + n)) (split w)
+    ∙ shifts-bit_xor (8 + n) (w / 256 * 2 ^ 8) (w % 256)
+    ∙ bit_xor_comm _ _
+    ∙ ap (bit_xor (shifts (8 + n) (w % 256))) (shifts-add 8 n (w / 256 * 2 ^ 8) ∙ ap (shifts n) (shifts-high 8 (w / 256)))
+
+aside : (c w : ℕ) → bit_xor c w ≡ bit_xor (bit_xor c (w % 256)) (w / 256 * 2 ^ 8)
+aside c w = ap (bit_xor c) (split w ∙ bit_xor_comm _ _) ∙ sym (bit_xor_assoc c (w % 256) (w / 256 * 2 ^ 8))
+
+the_zero : (w : ℕ) → w < 2 ^ (8 * 0) → w ≡ 0
+the_zero w h = omega
+
+shifts-none : (c : ℕ) → shifts 0 c ≡ c
+unfolding shifts
+shifts-none c = refl
+
+pub run-word : (n c w : ℕ) → w < 2 ^ (8 * n) → run c (little_endian n w) ≡ shifts (8 * n) (bit_xor c w)
+run-word zero c w h = run-none c ∙ sym (shifts-none (bit_xor c w) ∙ ap (bit_xor c) (the_zero w h) ∙ bit_xor-zero c)
+run-word (suc n) c w h =
+  run-next c (w % 256) (little_endian n (w / 256))
+    ∙ run-word n (shifts 8 (bit_xor c (w % 256))) (w / 256) (omega (h, ap (λ k. 2 ^ k) (eight n), large (8 * n)))
+    ∙ sym (
+      ap (λ k. shifts k (bit_xor c w)) (eight n)
+        ∙ shifts-add 8 (8 * n) (bit_xor c w)
+        ∙ ap (λ x. shifts (8 * n) (shifts 8 x)) (aside c w)
+        ∙ ap (shifts (8 * n)) (
+          shifts-bit_xor 8 (bit_xor c (w % 256)) (w / 256 * 2 ^ 8)
+            ∙ ap (bit_xor (shifts 8 (bit_xor c (w % 256)))) (shifts-high 8 (w / 256))))
+  where
+  large : (k : ℕ) → 2 ^ (8 + k) ≡ 256 * 2 ^ k
+  large k = omega
+
+  eight : (n : ℕ) → 8 * suc n ≡ 8 + 8 * n
+  eight n = omega
+
+-- what the tables hold: `count` bytes from `first` on, after `bits` shifts
+unfoldable pub row : (count bits first : ℕ) → List ℕ
+row zero _ _ = []
+row (suc count) bits first = shifts bits first ∷ row count bits (first + 1)
+
+unfoldable pub rows : (count bits : ℕ) → List (List ℕ)
+rows zero _ = []
+rows (suc count) bits = row 256 bits 0 ∷ rows count (bits + 8)
+
+along : (first i : ℕ) → first + 1 + i ≡ first + suc i
+along first i = omega
+
+here : (n : ℕ) → n ≡ n + 0
+here n = omega
+
+next_row : (bits i : ℕ) → bits + 8 + 8 * i ≡ bits + 8 * suc i
+next_row bits i = omega
+
+in-row : (count bits first i v : ℕ) → get_elem? (row count bits first) i ≡ some v → v ≡ shifts bits (first + i)
+unfolding row
+in-row zero bits first i v h = absurd (none-ne-some _ h)
+in-row (suc count) bits first zero v h = sym (some-injective _ _ h) ∙ ap (shifts bits) (here first)
+in-row (suc count) bits first (suc i) v h = in-row count bits (first + 1) i v h ∙ ap (shifts bits) (along first i)
+
+in-rows : (count bits i : ℕ) (r : List ℕ) → get_elem? (rows count bits) i ≡ some r → r ≡ row 256 (bits + 8 * i) 0
+unfolding rows
+in-rows zero bits i r h = absurd (none-ne-some _ h)
+in-rows (suc count) bits zero r h = sym (some-injective _ _ h) ∙ ap (λ b. row 256 b 0) (here bits)
+in-rows (suc count) bits (suc i) r h = in-rows count (bits + 8) i r h ∙ ap (λ b. row 256 b 0) (next_row bits i)
+
+pub looked_up : (tables : List (List ℕ)) → tables ≡ rows 8 8 → (i x : ℕ) (r : List ℕ) (v : ℕ)
+    → get_elem? tables i ≡ some r → get_elem? r x ≡ some v → v ≡ shifts (8 + 8 * i) x
+looked_up tables t i x r v h k =
+  let same : r ≡ row 256 (8 + 8 * i) 0 = in-rows 8 8 i r (ap (λ t. get_elem? t i) (sym t) ∙ h) in
+  in-row 256 (8 + 8 * i) 0 x v (ap (λ r. get_elem? r x) (sym same) ∙ k) ∙ ap (shifts (8 + 8 * i)) (start x)
+
+-- `a` is what the bytes before `w` do.
+one_byte : (a n w rest : ℕ) → w / 256 ≡ rest
+    → bit_xor a (shifts (8 + n) w) ≡ bit_xor (bit_xor a (shifts (8 + n) (w % 256))) (shifts n rest)
+one_byte a n w rest e =
+  ap (bit_xor a) (shifts-byte n w ∙ ap (λ r. bit_xor (shifts (8 + n) (w % 256)) (shifts n r)) e)
+    ∙ sym (bit_xor_assoc a _ _)
+
+pub eight_bytes : (w : ℕ) → shifts 64 w
+    ≡ bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor
+        (shifts 64 (w % 256)) (shifts 56 (w / 2 ^ 8 % 256))) (shifts 48 (w / 2 ^ 16 % 256))) (shifts 40 (w / 2 ^ 24 % 256)))
+        (shifts 32 (w / 2 ^ 32 % 256))) (shifts 24 (w / 2 ^ 40 % 256))) (shifts 16 (w / 2 ^ 48 % 256))) (shifts 8 (w / 2 ^ 56))
+eight_bytes w =
+  shifts-byte 56 w
+    ∙ one_byte _ 48 (w / 2 ^ 8) (w / 2 ^ 16) omega
+    ∙ one_byte _ 40 (w / 2 ^ 16) (w / 2 ^ 24) omega
+    ∙ one_byte _ 32 (w / 2 ^ 24) (w / 2 ^ 32) omega
+    ∙ one_byte _ 24 (w / 2 ^ 32) (w / 2 ^ 40) omega
+    ∙ one_byte _ 16 (w / 2 ^ 40) (w / 2 ^ 48) omega
+    ∙ one_byte _ 8 (w / 2 ^ 48) (w / 2 ^ 56) omega
+
+-- one byte in the first table
+pub one_entry : (c x v : ℕ) → x < 256 → v ≡ shifts 8 (bit_xor (c % 256) x)
+    → bit_xor (c / 256) v ≡ shifts 8 (bit_xor c x)
+one_entry c x v h e = sym (
+  shifts-byte 0 (bit_xor c x)
+    ∙ both
+        (ap (shifts 8) (bit_xor-mod-two-pow 8 c x ∙ ap (bit_xor (c % 256)) (the_same x h)) ∙ sym e)
+        (shifts-none (bit_xor c x / 256) ∙ bit_xor-div-two-pow 8 c x ∙ ap (bit_xor (c / 256)) (nothing x h)
+          ∙ bit_xor-zero (c / 256))
+    ∙ bit_xor_comm v (c / 256))
+  where
+  the_same : (x : ℕ) → x < 256 → x % 256 ≡ x
+  the_same x h = omega
+
+  nothing : (x : ℕ) → x < 256 → x / 256 ≡ 0
+  nothing x h = omega
+
+pub run-chunk : (c w : ℕ) (rest : List ℕ) → w < 2 ^ 64
+    → run c (little_endian 8 w ++ rest) ≡ run (shifts 64 (bit_xor w c)) rest
+run-chunk c w rest h =
+  run-append c (little_endian 8 w) rest
+    ∙ ap (λ r. run r rest) (run-word 8 c w h ∙ ap (shifts 64) (bit_xor_comm c w))

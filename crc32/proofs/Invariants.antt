@@ -3,9 +3,11 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.crc32.crate.given use impl-Crc32-update-given
 from Rattle.crc32.specs use run
-from RattleGenerated.Prelude use ◌≡◌
+from RattleGenerated.Prelude use length, ◌≡◌
 
 abbrev pub impl-Crc32-update {𝓁} : impl-Crc32-update-given {𝓁, _}
 impl-Crc32-update = record {
+  loop-rest = λ now. run now.register now.rest.now ≡ run now.args.self.old now.bytes.now;
+  loop-rest-measure = λ now. length now.rest;
   loop-byte = λ now. run now.register now.byte-iterator ≡ run now.args.self.old now.bytes.now;
 }

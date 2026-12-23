@@ -1,0 +1,23 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Update {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Rattle.crc32.crate.needs {𝓁} use impl-Crc32-update-loop-byte-preserved-goal, impl-Crc32-update-loop-rest-preserved-goal
+from Rattle.crc32.specs.Tables use one_entry, run-chunk
+from Rattle.crc32.specs use run-next
+from Rattle.crc32.crate.proofs.Words {𝓁} use entry
+from native.List use take-append-drop
+
+pub impl-Crc32-update-loop-rest-preserved : impl-Crc32-update-loop-rest-preserved-goal
+impl-Crc32-update-loop-rest-preserved known =
+  let piece = known.split_first_chunk.ensures.value in
+  grind (
+    run-chunk known.loop-rest.register known.from_le_bytes.result known.in-Some.field-0.1.now known.from_le_bytes.range,
+    known.loop-rest.invariant, take-append-drop 8 known.loop-rest.rest.now)
+
+pub impl-Crc32-update-loop-byte-preserved : impl-Crc32-update-loop-byte-preserved-goal
+impl-Crc32-update-loop-byte-preserved known =
+  grind (
+    entry 0 _ _ _ known.element-value.is known.element-value-2.is,
+    one_entry known.loop-byte.register known.in-Some-next.field-0.now known.element-value-2.value known.ranges-byte.byte,
+    run-next known.loop-byte.register known.in-Some-next.field-0.now known.borrow-next.new,
+    known.loop-byte.invariant)

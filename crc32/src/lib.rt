@@ -28,8 +28,13 @@ impl Crc32 {
         ensures { self.new ≡ specs.run self.old bytes.now }
     {
         let mut register = self.register;
-        for &byte in bytes {
-            register = shift_byte(register ^ byte as u32);
+        let mut rest = bytes;
+        while let Some((word, more)) = rest.split_first_chunk::<8>() {
+            register = shift_word(u64::from_le_bytes(*word) ^ register as u64);
+            rest = more;
+        }
+        for &byte in rest {
+            register = register >> 8 ^ TABLES[0][(register % 256) as usize ^ byte as usize];
         }
         self.register = register;
     }
@@ -42,14 +47,37 @@ impl Crc32 {
     }
 }
 
-fn shift_byte(register: u32) -> u32
-    ensures { result ≡ specs.shifts 8 register }
-{
-    shift(shift(shift(shift(shift(shift(shift(shift(register))))))))
-}
+/// `TABLES[n][byte]` is `byte` after `8 * (n + 1)` shifts.
+const TABLES: [[u32; 256]; 8] = {
+    let mut tables = [[0; 256]; 8];
+    let mut byte = 0;
+    while byte < 256 {
+        let mut register = byte as u32;
+        let mut n = 0;
+        while n < 8 {
+            let mut bit = 0;
+            while bit < 8 {
+                register = if register % 2 == 1 { register >> 1 ^ 0xedb8_8320 } else { register >> 1 };
+                bit += 1;
+            }
+            tables[n][byte] = register;
+            n += 1;
+        }
+        byte += 1;
+    }
+    tables
+};
 
-fn shift(register: u32) -> u32
-    ensures { result ≡ specs.shift register }
+/// All 64 bits of `word` shifted out, a byte in each table
+fn shift_word(word: u64) -> u32
+    ensures { result ≡ specs.shifts 64 word }
 {
-    if register % 2 == 1 { register >> 1 ^ 0xedb8_8320 } else { register >> 1 }
+    TABLES[7][(word % 256) as usize]
+        ^ TABLES[6][((word >> 8) % 256) as usize]
+        ^ TABLES[5][((word >> 16) % 256) as usize]
+        ^ TABLES[4][((word >> 24) % 256) as usize]
+        ^ TABLES[3][((word >> 32) % 256) as usize]
+        ^ TABLES[2][((word >> 40) % 256) as usize]
+        ^ TABLES[1][((word >> 48) % 256) as usize]
+        ^ TABLES[0][(word >> 56) as usize]
 }

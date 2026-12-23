@@ -1,3 +1,5 @@
+pub mod Tables
+
 -- CRC-32, as RFC 1952 defines it in 8: a bit at a time, on a register that starts and ends inverted.
 
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌-◌, ◌/◌, ◌^◌
@@ -49,7 +51,3 @@ shift-odd c h = ap (λ b. if b then bit_xor (c / 2) polynomial else c / 2) ((eqb
 pub shift-even : (c : ℕ) → ¬ (c % 2 ≡ 1) → shift c ≡ c / 2
 unfolding shift if◌then◌else◌
 shift-even c h = ap (λ b. if b then bit_xor (c / 2) polynomial else c / 2) ((eqb-eq-false_iff (c % 2) 1).1 h)
-
-pub shifts-eight : (c : ℕ) → shifts 8 c ≡ shift (shift (shift (shift (shift (shift (shift (shift c)))))))
-unfolding shifts
-shifts-eight c = refl

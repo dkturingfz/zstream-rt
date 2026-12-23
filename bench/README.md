@@ -10,26 +10,26 @@ output's length for each run. `run.py` runs the drivers in turns and prints the 
 
 ## Results
 
-MB/s of output, median of 7 runs, on one Intel Xeon at 2.30 GHz (a shared virtual machine). Each file decodes to 16 MiB.
+MB/s of output, median of 5 runs, on one Intel Xeon at 2.30 GHz (a shared virtual machine). Each file decodes to 16 MiB.
 The number in a name is the level. `members` is `source` as members of 65280 bytes each. The files aren't kept here.
 
 | File | zstream | zlib | zlib-rs |
 | --- | ---: | ---: | ---: |
-| binary.1.gz | 46 | 201 | 316 |
-| binary.6.gz | 49 | 206 | 363 |
-| binary.9.gz | 50 | 220 | 367 |
-| json.1.gz | 61 | 300 | 564 |
-| json.6.gz | 60 | 306 | 471 |
-| json.9.gz | 61 | 288 | 484 |
-| members.6.gz | 67 | 357 | 854 |
-| random.1.gz | 112 | 2555 | 4123 |
-| random.6.gz | 111 | 2784 | 4740 |
-| random.9.gz | 111 | 2274 | 4974 |
-| repeat.1.gz | 111 | 2304 | 7972 |
-| repeat.6.gz | 111 | 1266 | 1330 |
-| repeat.9.gz | 110 | 1309 | 1426 |
-| source.1.gz | 66 | 306 | 787 |
-| source.6.gz | 72 | 348 | 914 |
-| source.9.gz | 74 | 352 | 893 |
+| binary.1.gz | 85 | 209 | 385 |
+| binary.6.gz | 76 | 228 | 453 |
+| binary.9.gz | 74 | 206 | 461 |
+| json.1.gz | 103 | 335 | 692 |
+| json.6.gz | 107 | 317 | 606 |
+| json.9.gz | 112 | 326 | 624 |
+| members.6.gz | 149 | 450 | 1013 |
+| random.1.gz | 1488 | 2661 | 4081 |
+| random.6.gz | 1606 | 2798 | 4796 |
+| random.9.gz | 1488 | 2970 | 5069 |
+| repeat.1.gz | 1483 | 3999 | 8794 |
+| repeat.6.gz | 1393 | 2287 | 1647 |
+| repeat.9.gz | 1351 | 2263 | 1675 |
+| source.1.gz | 133 | 391 | 875 |
+| source.6.gz | 165 | 467 | 1027 |
+| source.9.gz | 170 | 474 | 1038 |
 
-Nothing here has been made fast yet: the CRC goes bit by bit, and codes are read without tables.
+The CRC takes eight bytes at a time, from tables. Huffman codes are still read without tables.

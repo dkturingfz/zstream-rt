@@ -1,0 +1,34 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Words {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Rattle.crc32.crate.needs {𝓁} use shift_word-returns-goal
+from Rattle.crc32.crate.contracts {𝓁} use TABLES-value
+from Rattle.crc32.specs.Tables use eight_bytes, looked_up, row, rows
+from Rattle.crc32.specs use shift, shifts
+from Rattle.format.specs.Parser use if◌then◌else◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from native.List use get_elem?
+from std.List use List
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+right : TABLES-value ≡ rows 8 8
+unfolding if◌then◌else◌ row rows shift shifts
+right = refl
+
+pub entry : (i x : ℕ) (r : List ℕ) (v : ℕ) → get_elem? TABLES-value i ≡ some r → get_elem? r x ≡ some v
+    → v ≡ shifts (8 + 8 * i) x
+entry = looked_up TABLES-value right
+
+pub shift_word-returns : shift_word-returns-goal
+shift_word-returns known =
+  grind_qf (
+    eight_bytes known.args.word,
+    entry 7 _ _ _ known.element-value.is known.element-value-2.is,
+    entry 6 _ _ _ known.element-value-3.is known.element-value-4.is,
+    entry 5 _ _ _ known.element-value-5.is known.element-value-6.is,
+    entry 4 _ _ _ known.element-value-7.is known.element-value-8.is,
+    entry 3 _ _ _ known.element-value-9.is known.element-value-10.is,
+    entry 2 _ _ _ known.element-value-11.is known.element-value-12.is,
+    entry 1 _ _ _ known.element-value-13.is known.element-value-14.is,
+    entry 0 _ _ _ known.element-value-15.is known.element-value-16.is)
