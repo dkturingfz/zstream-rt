@@ -3,8 +3,8 @@
 A gzip, zlib and DEFLATE decoder in [Rattle](https://github.com/anthropics/rattle) that takes its input and gives its
 output in parts, with a fixed amount of memory. It is a general library: it knows nothing of what the data is.
 
-**Work in progress.** Every library here meets its contracts, by proof. What is left is a program that uses them, tests of
-what Rattle compiles, and speed.
+**Work in progress.** Every library here meets its contracts, by proof. It is still slow: 4 to 7 times slower than
+zlib on ordinary files, and more on incompressible ones. See [`bench`](bench/README.md).
 
 | Library | What it does |
 | --- | --- |
@@ -13,6 +13,8 @@ what Rattle compiles, and speed.
 | `//gunzip` | gzip (RFC 1952): every optional header field, and any number of members. Checks CRC32 and ISIZE. |
 | `//adler32` | Adler-32, updated part by part. |
 | `//unzlib` | The zlib format (RFC 1950). Checks the header and Adler-32. What comes after the stream is left to the caller. |
+
+`//unpack` is an example that decodes standard input to standard output. Its own loop has no contract.
 
 ## What the contracts say
 
@@ -37,8 +39,7 @@ stands. `Unzlib`'s reference is `Zlib.stream`, of Rattle's `examples/zlib`.
 | Each byte of a gzip file, and one member after another | Proved, of the model |
 | Each byte of a zlib stream's header and checksum | Proved, of the model |
 | The Rattle code of all five libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
-| What Rattle compiles, against other decoders | **Not yet** |
-| Speed, against zlib and zlib-rs | **Not yet** |
+| The program `//unpack`, against Python's zlib | Tried on random streams with `unpack/differential.py` |
 
 ## Many members
 

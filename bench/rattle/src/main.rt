@@ -1,0 +1,47 @@
+//! Times `Gunzip`. `../README.md` says what a driver does.
+
+use gunzip::{Gunzip, Status};
+use std::env;
+use std::fs::File;
+use std::io::Read;
+use std::time::Instant;
+
+const ROOM: usize = 1 << 16;
+
+/// The length of what `file` decodes to
+fn decode(file: &[u8], out: &mut [u8]) -> usize {
+    let mut decoder = Gunzip::new();
+    let mut total: usize = 0;
+    for part in file.chunks(ROOM) {
+        let mut rest = part;
+        loop {
+            let progress = decoder.feed(rest, out);
+            rest = rest.get(progress.read..).unwrap();
+            total = total.wrapping_add(progress.wrote);
+            match progress.status {
+                Status::NeedInput => break,
+                Status::NeedOutput => {}
+                Status::Invalid => panic!("invalid"),
+            }
+        }
+    }
+    assert!(decoder.is_complete());
+    total
+}
+
+#[unconfined]
+fn main() {
+    let mut arguments = env::args().skip(1);
+    let runs: usize = arguments.next().unwrap().parse().unwrap();
+    let mut out = Vec::zeroed(ROOM);
+    for path in arguments {
+        let mut file = Vec::new();
+        File::open(&path).unwrap().read_to_end(&mut file).unwrap();
+        for _ in 0..runs {
+            let start = Instant::now();
+            let total = decode(&file, &mut out);
+            let time = start.elapsed();
+            println!("{path} {} {total}", time.as_nanos());
+        }
+    }
+}

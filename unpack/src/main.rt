@@ -1,0 +1,89 @@
+//! `unpack gzip|zlib|raw [INPUT [OUTPUT]]`, from standard input to standard output.
+//!
+//! INPUT and OUTPUT are the sizes of the buffers in bytes. It exits with 0, with 1 if the stream is invalid, with 2 if
+//! it ends too early, or with 3 if bytes come after a zlib or raw stream. All that was decoded is written in any case.
+//! It panics if a read or a write fails.
+
+use gunzip::Gunzip;
+use std::env;
+use std::io::{self, Read, Write};
+use unzlib::Unzlib;
+use zinflate::{Inflate, Status};
+
+const ROOM: usize = 1 << 16;
+
+#[derive(Drop)]
+enum Decoder {
+    Gzip(Gunzip),
+    Zlib(Unzlib),
+    Raw(Inflate),
+}
+
+impl Decoder {
+    fn feed(&mut self, input: &[u8], out: &mut [u8]) -> (usize, usize, Status) {
+        match self {
+            Decoder::Gzip(decoder) => {
+                let part = decoder.feed(input, out);
+                let status = match part.status {
+                    gunzip::Status::NeedInput => Status::NeedInput,
+                    gunzip::Status::NeedOutput => Status::NeedOutput,
+                    gunzip::Status::Invalid => Status::Invalid,
+                };
+                (part.read, part.wrote, status)
+            }
+            Decoder::Zlib(decoder) => {
+                let part = decoder.feed(input, out);
+                (part.read, part.wrote, part.status)
+            }
+            Decoder::Raw(decoder) => {
+                let part = decoder.feed(input, out);
+                (part.read, part.wrote, part.status)
+            }
+        }
+    }
+
+    /// Whether the input may end here, before the decoder says that it is done
+    fn is_complete(&self) -> bool {
+        match self {
+            Decoder::Gzip(decoder) => decoder.is_complete(),
+            _ => false,
+        }
+    }
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut arguments = env::args().skip(1);
+    let format = arguments.next().unwrap();
+    let mut decoder = match &*format {
+        "gzip" => Decoder::Gzip(Gunzip::new()),
+        "zlib" => Decoder::Zlib(Unzlib::new()),
+        "raw" => Decoder::Raw(Inflate::new()),
+        _ => panic!("unknown format"),
+    };
+    let mut size = || arguments.next().map_or(ROOM, |size| size.parse().unwrap());
+    let mut input = Vec::zeroed(size());
+    let mut out = Vec::zeroed(size());
+
+    loop {
+        let len = io::stdin().read(&mut input).unwrap();
+        if len == 0 {
+            return if decoder.is_complete() { 0 } else { 2 };
+        }
+        let mut rest = input.get(..len).unwrap();
+        loop {
+            let (read, wrote, status) = decoder.feed(rest, &mut out);
+            rest = rest.get(read..).unwrap();
+            io::stdout().write_all(out.get(..wrote).unwrap()).unwrap();
+            match status {
+                Status::NeedInput => break,
+                Status::NeedOutput => {}
+                Status::Done => {
+                    let over = rest.is_empty() && io::stdin().read(&mut input).unwrap() == 0;
+                    return if over { 0 } else { 3 };
+                }
+                Status::Invalid => return 1,
+            }
+        }
+    }
+}
