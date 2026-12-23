@@ -1,7 +1,7 @@
 # zstream
 
 A gzip and DEFLATE decoder in [Rattle](https://github.com/anthropics/rattle) that takes its input and gives its
-output in parts, with a fixed amount of memory.
+output in parts, with a fixed amount of memory. It is a general library: it knows nothing of what the data is.
 
 **Work in progress. No contract in a `.rt` file has been proved yet.** See the table below.
 
@@ -33,12 +33,11 @@ So the parts together are what the reference gives for the whole input, however 
 | Each byte of a gzip file, and one member after another | Proved, of the model |
 | The Rattle code meets its contracts | **Not yet** |
 
-## gzip and bgzip
+## Many members
 
-Both work, through the same decoder. A `bgzip` file is a gzip file of many small members, each with its size in an extra
-field, and an empty member at its end. The decoder reads it from start to end. It doesn't use those sizes, so it has no
-random access (`.gzi`) and decodes no blocks in parallel. It also doesn't say whether the empty member at the end is
-there: without it the file is still valid gzip.
+A gzip file may be many members, one after another, and the output is theirs together. The decoder reads them from start
+to end. It has no random access and decodes no members in parallel. Files from tools that write many small members, such
+as `bgzip`, need nothing special.
 
 ## Strictness
 
