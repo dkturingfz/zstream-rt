@@ -1,7 +1,7 @@
 -- How the decoder's fields stand for a place in the stream, and what its functions do in these terms.
 
 from Prim.Native.Nat use ℕ, ◌/◌, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.zinflate.specs.Table use Canonical, lengths_of
+from Rattle.zinflate.specs.Table use Canonical, Filled, lengths_of
 from Rattle.lemmas.specs.Chained.Deflate use Decoded
 from Rattle.lemmas.specs.Chained.Huffman use decode, words
 from Rattle.lemmas.specs.HeaderLaws use AllLe
@@ -16,12 +16,11 @@ from native.List use length-drop
 from std.Option use none-ne-some, some-injective
 from std.Path use ap
 from Rattle.zinflate.specs.Resume use
-    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Raw, RunExtra, Runs, StoredCheck,
-    StoredLen, Symbol, Triples
+    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Raw, RunExtra, Runs, StoredCheck, StoredLen, Symbol, Triples
 from Rattle.zinflate.specs.Waits use Waits
 from Rattle.zinflate.types use
     bits-Bits as Bits, bits-Found as Found, decode-Flow as Flow, decode-Mode as Mode, decode-State as State,
-    stream-Progress as Progress, stream-Status as Status
+    table-Kind as Kind, stream-Progress as Progress, stream-Status as Status
 from native.List use drop, length, take
 from std.List use List, [], ◌++◌
 from std.Logic use ◌⊎◌
@@ -129,7 +128,7 @@ abbrev pub Sizes : (literals total : ℕ) → Type 0
 Sizes literals total = 257 ≤ literals × literals ≤ 286 × literals < total × total ≤ literals + 30
 
 abbrev pub Codes : State → Type 0
-Codes s = Canonical s.main × Canonical s.back
+Codes s = Filled Kind.Main s.main × Filled Kind.Back s.back
 
 -- There is room for a match.
 abbrev pub Room : State → Type 0
@@ -142,9 +141,9 @@ Suits (Mode.Raw left) s = s.bits.count ≡ 0 × left < 2 ^ 16
 Suits (Mode.Triples literals total got count) s =
     Sizes literals total × got < count × count ≤ 19 × AllLe 7 (take got s.given)
 Suits (Mode.Runs literals total filled) s =
-    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Canonical s.back
+    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Canonical s.back.code
 Suits (Mode.RunExtra literals total filled symbol) s =
-    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Canonical s.back
+    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Canonical s.back.code
 Suits Mode.Symbol s = Codes s
 Suits (Mode.LenExtra k) s = Codes s × Room s × k ≤ 28
 Suits (Mode.Dist len) s = Codes s × Room s × len ≤ 258

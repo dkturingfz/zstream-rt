@@ -2,14 +2,14 @@
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
 from native.List use elements, length-set, lengths, take-set_of_le
-from Rattle.zinflate.specs.Table use Canonical, lengths_of
-from Rattle.zinflate.types use table-Table as Table
+from Rattle.zinflate.specs.Table use Canonical, Filled, lengths_of
+from Rattle.zinflate.types use table-Kind as Kind, table-Table as Table
 from Rattle.format.specs.Deflate use copy_back, fixed_distances, fixed_lengths, length_code
 from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
 from Rattle.lemmas.specs.Base use
-    Bool, List, T, [], append_assoc, replicate_more, ap, drop, get_elem?, length-drop, false, get_or, inl, inr, length, length-append, length-replicate, length-take, replicate, no_eqb, no_leb, no_ltb,
-    none, not, refl, set, some, subst, sym, take, take_more, true, yes_eqb, yes_leb, yes_ltb, ◌&&◌, ◌==◌, ◌++◌, ◌∙◌,
-    ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, ltb, leb
+    Bool, List, T, [], append_assoc, replicate_more, ap, drop, get_elem?, length-drop, false, get_or, inl, inr, length,
+    length-append, length-replicate, length-take, replicate, no_eqb, no_leb, no_ltb, none, not, refl, set, some, subst,
+    sym, take, take_more, true, yes_eqb, yes_leb, yes_ltb, ◌&&◌, ◌==◌, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, ltb, leb
 from Rattle.lemmas.specs.Chained.Bits use pick
 from Rattle.lemmas.specs.Chained.Deflate use run_extra, run_least, run_value
 from Rattle.lemmas.specs.Chained.Huffman use whole
@@ -19,8 +19,11 @@ from Rattle.lemmas.specs.Words use pick_no, pick_yes
 from Rattle.zinflate.specs.Moves use Loaded
 from Rattle.zinflate.specs.Next use after_block, codes_do, symbol, with_head, with_lengths
 from Rattle.zinflate.specs.Resume use Bad, DistExtra, LenExtra, Place, Raw, Runs, Symbol, Triples
-from Rattle.zinflate.specs.State use Fine, Reads, SameButBack, SameButCodes, Steps, Suits, Takes, TakesNumber, TakesSymbol, place, place_of, rank, written
-from Rattle.zinflate.specs.Stepping use Kept, step_nothing, step_number, step_raw, step_short, step_raw_end, step_stored, step_symbol
+from Rattle.zinflate.specs.State use
+    Fine, Reads, SameButBack, SameButCodes, Steps, Suits, Takes, TakesNumber, TakesSymbol, place, place_of, rank,
+    written
+from Rattle.zinflate.specs.Stepping use
+    Kept, step_nothing, step_number, step_raw, step_short, step_raw_end, step_stored, step_symbol
 from Rattle.zinflate.types use
     bits-Bits as Bits, bits-Found as Found, decode-Flow as Flow, decode-Mode as Mode, decode-State as State
 
@@ -265,7 +268,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
     pub triples_last : (back' : Table) (ok : Bool)
         → ¬ (got + 1 < count)
         → ok ≡ whole (length_code (take count given'))
-        → (ok ≡ true → Canonical back' × (lengths_of back' ≡ length_code (take count given')))
+        → (ok ≡ true → Canonical back'.code × (lengths_of back' ≡ length_code (take count given')))
         → (m : Mode) → m ≡ pick ok (Mode.Runs literals total 0) Mode.Bad
         → Steps input s at
             (record { bits = b; mode = m; last = s.last; main = s.main; back = back'; given = given';
@@ -280,7 +283,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
           lengths = s.lengths; window = s.window; end = s.end; sent = s.sent }
         go : (ok : Bool)
             → ok ≡ whole (length_code (take count given'))
-            → (ok ≡ true → Canonical back' × (lengths_of back' ≡ length_code (take count given')))
+            → (ok ≡ true → Canonical back'.code × (lengths_of back' ≡ length_code (take count given')))
             → (f : Fine (to s s.bits (Mode.Triples literals total got count)))
             → Steps input (to s s.bits (Mode.Triples literals total got count)) at
                 (t (pick ok (Mode.Runs literals total 0) Mode.Bad)) at' Flow.Go
@@ -307,13 +310,13 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
               (rank_is ok)
           where
             suit : (ok : Bool)
-                → (ok ≡ true → Canonical back' × (lengths_of back' ≡ length_code (take count given')))
+                → (ok ≡ true → Canonical back'.code × (lengths_of back' ≡ length_code (take count given')))
                 → Fine (to s s.bits (Mode.Triples literals total got count))
                 → Suits (pick ok (Mode.Runs literals total 0) Mode.Bad) (t (pick ok (Mode.Runs literals total 0) Mode.Bad))
             suit true codes f = (f.suits.0, omega f.suits.0, tt, (codes refl).0)
             suit false codes f = tt
             place_is : (ok : Bool)
-                → (ok ≡ true → Canonical back' × (lengths_of back' ≡ length_code (take count given')))
+                → (ok ≡ true → Canonical back'.code × (lengths_of back' ≡ length_code (take count given')))
                 → pick ok (Runs s.last literals total (length_code (take count given')) []) Bad
                   ≡ place (t (pick ok (Mode.Runs literals total 0) Mode.Bad))
             place_is true codes = λ j. Runs s.last literals total (sym (codes refl).1 j) []
@@ -452,8 +455,8 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       → s.mode ≡ Mode.Head
       → Takes input s.bits at b at' 3 v
       → v / 2 ≡ 1
-      → Canonical main' × (lengths_of main' ≡ fixed_lengths)
-      → Canonical back' × (lengths_of back' ≡ fixed_distances)
+      → Filled Kind.Main main' × (lengths_of main' ≡ fixed_lengths)
+      → Filled Kind.Back back' × (lengths_of back' ≡ fixed_distances)
       → Steps input s at
           (record { bits = b; mode = Mode.Symbol; last = v % 2 == 1; main = main'; back = back'; given = s.given;
             lengths = s.lengths; window = s.window; end = s.end; sent = s.sent })
@@ -683,7 +686,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
           → ¬ (filled + n < total)
           → ok ≡ codes_do literals (take total lengths')
           → (ok ≡ true
-              → Canonical main' × Canonical back'
+              → Filled Kind.Main main' × Filled Kind.Back back'
                 × (lengths_of main' ≡ take literals (take total lengths'))
                 × (lengths_of back' ≡ drop literals (take total lengths')))
           → m ≡ pick ok Mode.Symbol Mode.Bad
@@ -717,7 +720,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
           after l = pick (codes_do literals l) (Symbol s.last (take literals l) (drop literals l)) Bad
           Good : Bool → Type 0
           Good ok = ok ≡ true
-              → Canonical main' × Canonical back'
+              → Filled Kind.Main main' × Filled Kind.Back back'
                 × (lengths_of main' ≡ take literals (take total lengths'))
                 × (lengths_of back' ≡ drop literals (take total lengths'))
           suit : (ok : Bool) → Good ok → Suits (pick ok Mode.Symbol Mode.Bad) (t (pick ok Mode.Symbol Mode.Bad))

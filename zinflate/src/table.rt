@@ -1,14 +1,23 @@
-//! A prefix code, with a table that finds its short codes at once.
+//! A block's prefix codes, each with a table of what its short codes stand for.
 
-use common::Code;
+use common::{Code, distance_base, distance_extra, length_base, length_extra};
 
 const SIZE: usize = 1024;
+
+/// Which of a block's codes it is
+#[derive(Clone, Copy)]
+pub enum Kind {
+    /// Literals, the end of the block, and lengths
+    Main,
+    /// Distances
+    Back,
+}
 
 #[derive(Drop)]
 pub struct Table {
     pub code: Code,
-    /// For the next ten bits a symbol times 16, plus the length of its code. It is 0 if only `code` can tell.
-    pub quick: [u16; SIZE],
+    /// The `entry` for the next ten bits. It is 0 if only `code` can tell.
+    pub quick: [u32; SIZE],
 }
 
 impl Table {
@@ -17,67 +26,85 @@ impl Table {
     }
 
     /// It can find symbols only if the code space has room for them.
-    pub fn set(&mut self, lengths: &[u8])
+    pub fn set(&mut self, lengths: &[u8], kind: Kind)
         requires few { length lengths.now ≤ 288 }
         requires short { specs.AllLe 15 lengths.now }
         ensures lengths { specs.lengths_of self.new ≡ lengths.now }
-        ensures measured { specs.Measured self.new }
-        ensures canonical { specs.used lengths.now 15 ≤ 2 ^ 15 → specs.Canonical self.new }
+        ensures measured { specs.Measured self.new.code }
+        ensures filled { specs.used lengths.now 15 ≤ 2 ^ 15 → specs.Filled kind self.new }
     {
         self.code.set(lengths);
         self.quick = [0; SIZE];
         if self.code.used[15] <= 1 << 15 {
-            fill(&self.code, &mut self.quick);
+            fill(&self.code, kind, &mut self.quick);
         }
     }
 
-    pub fn is_whole(&self) -> bool
-        requires { specs.Measured self.now }
-        ensures { result ≡ specs.whole (specs.lengths_of self.now) }
-    {
-        self.code.is_whole()
-    }
-
-    pub fn is_lone(&self) -> bool
-        requires { specs.Measured self.now }
-        ensures { result ≡ specs.lone (specs.lengths_of self.now) }
-    {
-        self.code.is_lone()
-    }
-
-    pub fn is_codeless(&self) -> bool
-        requires { specs.Measured self.now }
-        ensures { result ≡ specs.codeless (specs.lengths_of self.now) }
-    {
-        self.code.is_codeless()
-    }
-
-    /// The symbol that `word` starts with and the length of its code, which is 0 if there is none.
+    /// The entry of the symbol that `word` starts with, or 0
     #[inline(always)]
-    pub fn find(&self, word: u64) -> (usize, usize)
-        requires { specs.Canonical self.now }
-        ensures none { result.1 ≡ 0 → (v n : ℕ) → ¬ (specs.At (specs.lengths_of self.now) v n word) }
-        ensures some { result.1 ≢ 0 → specs.At (specs.lengths_of self.now) result.0 result.1 word }
+    pub fn look(&self, word: u64, kind: Kind) -> u32
+        requires { specs.Filled kind self.now }
+        ensures { result ≢ 0 → specs.Gives kind (specs.lengths_of self.now) result word }
     {
-        let entry = self.quick[(word % SIZE as u64) as usize] as usize;
-        if entry != 0 {
-            return (entry / 16, entry % 16);
+        let found = self.quick[(word % SIZE as u64) as usize];
+        if found != 0 {
+            return found;
         }
-        self.code.find(word)
+        let (symbol, bits) = self.code.find(word);
+        if bits == 0 {
+            return 0;
+        }
+        entry(kind, symbol, bits)
     }
 }
 
-/// Writes each code of up to ten bits wherever these bits come first.
-fn fill(code: &Code, quick: &mut [u16; SIZE])
-    requires canonical { specs.IsSorted code.now }
-    requires right { specs.Quick (specs.code_lengths code.now) quick.old }
-    ensures { specs.Quick (specs.code_lengths code.now) quick.new }
+/// What a symbol whose code has `bits` bits stands for: the bits it takes in all, the bits of its code times 2^8,
+/// 2^12 if it is a literal, and the literal or the least number times 2^16. It is 0 for the end of the block, and for
+/// symbols that stand for nothing.
+fn entry(kind: Kind, symbol: usize, bits: usize) -> u32
+    requires few { symbol < 288 }
+    requires short { 1 ≤ bits × bits ≤ 15 }
+    ensures { specs.Stands kind symbol bits result }
+{
+    let (base, extra) = match kind {
+        Kind::Main => {
+            if symbol < 256 {
+                return (symbol * 65536 + 4096 + bits * 257) as u32;
+            }
+            if symbol == 256 || symbol >= 286 {
+                return 0;
+            }
+            (length_base(symbol - 257), length_extra(symbol - 257))
+        }
+        Kind::Back => {
+            if symbol >= 30 {
+                return 0;
+            }
+            (distance_base(symbol), distance_extra(symbol))
+        }
+    };
+    (base * 65536 + bits * 257 + extra) as u32
+}
+
+/// The number that `word` starts with, by its entry
+#[inline(always)]
+pub fn number(entry: u32, word: u64) -> usize
+    ensures { result ≡ specs.number entry word }
+{
+    (entry / 65536) as usize + ((word & ((1 << (entry % 64)) - 1)) >> (entry / 256 % 16)) as usize
+}
+
+/// Writes the entry of each code of up to ten bits wherever these bits come first.
+fn fill(code: &Code, kind: Kind, quick: &mut [u32; SIZE])
+    requires canonical { specs.Canonical code.now }
+    requires right { specs.Quick kind (specs.code_lengths code.now) quick.old }
+    ensures { specs.Quick kind (specs.code_lengths code.now) quick.new }
 {
     let mut bits = 1;
     'lengths: while bits <= 10 {
         let mut k = code.first[bits] as usize;
         'symbols: while k < code.first[bits + 1] as usize {
-            let entry = code.sorted[k] * 16 + bits as u16;
+            let entry = entry(kind, code.sorted[k] as usize, bits);
             let mut at = code.words[k] as usize;
             'places: while at < SIZE {
                 quick[at] = entry;

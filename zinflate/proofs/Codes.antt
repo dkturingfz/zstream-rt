@@ -8,19 +8,20 @@ from Rattle.zinflate.crate.needs use
     decode-impl-State-set_first-returns-clause-whole-goal, decode-impl-State-set_first-returns-clause-code-goal,
     decode-impl-State-set_first-set-requires-clause-short-goal,
     decode-impl-State-set_codes-set-requires-clause-short-goal,
-    decode-impl-State-set_codes-set-2-requires-clause-short-goal,
-    decode-impl-State-set_codes-returns-clause-does-goal, decode-impl-State-set_codes-returns-clause-codes-goal
+    decode-impl-State-set_codes-set-2-requires-clause-short-goal, decode-impl-State-set_codes-returns-clause-does-goal,
+    decode-impl-State-set_codes-returns-clause-codes-goal
 from native.List use get_or-take
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.zinflate.specs.Table use lengths_of
 from Rattle.format.specs.Deflate use length_code
 from Rattle.format.specs.Tables use length_code_order
 from Rattle.lemmas.specs.Base use
-    Bool, List, [], ap, drop, get_or, length, length-take, refl, set, subst, sym, take, take_more, true, ◌++◌, ◌&&◌, ◌∙◌, ◌∷◌, ◌≡◌
+    Bool, List, [], ap, drop, get_or, length, length-take, refl, set, subst, sym, take, take_more, true, ◌++◌, ◌&&◌,
+    ◌∙◌, ◌∷◌, ◌≡◌
 from Rattle.lemmas.specs.Chained.Deflate use distances_do, literals_do
 from Rattle.lemmas.specs.Chained.Huffman use whole
 from Rattle.lemmas.specs.Header use length_code-nil, length_code-snoc
-from Rattle.lemmas.specs.HeaderLaws use All-drop, All-get_or, All-replicate, All-set, All-take, AllLe
+from Rattle.lemmas.specs.HeaderLaws use All-drop, All-get_or, All-replicate, All-set, All-take
 from Rattle.lemmas.specs.Ops use read, reads
 from Rattle.zinflate.specs.Making use distances_are, distances_room, literals_are, literals_room, whole_room
 
@@ -115,6 +116,6 @@ decode-impl-State-set_codes-returns-clause-codes known = λ yes.
     let both = both_of (literals_do ls) (distances_do ds)
       (sym (decode-impl-State-set_codes-returns-clause-does known) ∙ yes) in
     rw known.end-self
-      (known.set.ensures.canonical (rw l_is (literals_room ls both.0)),
-        known.set-2.ensures.canonical (rw d_is (distances_room ds both.1)),
+      (known.set.ensures.filled (rw l_is (literals_room ls both.0)),
+        known.set-2.ensures.filled (rw d_is (distances_room ds both.1)),
         known.set.ensures.lengths ∙ l_is, known.set-2.ensures.lengths ∙ d_is)

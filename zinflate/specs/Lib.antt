@@ -19,7 +19,7 @@ pub from Burst use Bursts
 pub from Loading use Near
 pub from Moves use prepend
 pub from Next use after_block, codes_do
-pub from Table use Canonical, IsSorted, Measured, Quick, code_lengths, lengths_of
+pub from Table use Canonical, Filled, Gives, Measured, Quick, Stands, code_lengths, lengths_of, number
 pub from Rattle.format.specs.Deflate use length_code
 pub from Rattle.lemmas.specs.Chained.Huffman use codeless, lone, used, whole
 pub from Rattle.lemmas.specs.Look use At

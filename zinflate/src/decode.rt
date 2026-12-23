@@ -1,9 +1,11 @@
 //! One step of the decoder: a number, a symbol or a run of stored bytes. It writes only to the window.
 
 use bytes::put;
-use common::{copy_exact, distance_base, distance_extra, fixed_distances, fixed_lengths, length_base, length_extra, order};
+use common::{
+    copy_exact, distance_base, distance_extra, fixed_distances, fixed_lengths, length_base, length_extra, order,
+};
 use crate::bits::{Bits, Found, split};
-use crate::table::Table;
+use crate::table::{Kind, Table, number};
 
 /// What the next bits are.
 #[derive(Clone, Copy)]
@@ -115,7 +117,7 @@ impl State {
                 return Flow::Go;
             }
             Mode::Runs(literals, total, filled) => {
-                match self.bits.symbol(&self.back, input, at) {
+                match self.bits.symbol(&self.back.code, input, at) {
                     Found::Symbol(symbol) => self.mode = Mode::RunExtra(literals, total, filled, symbol),
                     Found::Short => return Flow::Short,
                     Found::Nothing => {
@@ -137,7 +139,7 @@ impl State {
                 return Flow::Go;
             }
             Mode::Dist(len) => {
-                match self.bits.symbol(&self.back, input, at) {
+                match self.bits.symbol(&self.back.code, input, at) {
                     Found::Symbol(symbol) => {
                         self.mode = if symbol < 30 { Mode::DistExtra(len, symbol) } else { Mode::Bad };
                     }
@@ -166,69 +168,71 @@ impl State {
         }
     }
 
-    /// Takes literals and whole matches for as long as eight bytes of the input are left. `step` can do all of this too.
+    /// Takes literals and whole matches for as long as eight bytes of the input are left. `step` can do all this too.
     pub fn burst(&mut self, input: &[u8], at: &mut usize)
         requires fine { specs.Fine self.old }
         requires at { at.old ≤ length input.now }
         ensures { specs.Bursts input.now self.old at.old self.new at.new }
     {
         let Mode::Symbol = self.mode else { return };
-        'loads: while self.bits.count < 8 {
-            let Some((next, _)) = input.split_at(*at).1.split_first_chunk::<8>() else { return };
-            let all = self.bits.count + 56;
-            let mut word = self.bits.word + (u64::from_le_bytes(*next) % (1 << 56) << self.bits.count);
-            let mut left = all;
-            // A match takes at most 48 bits.
-            'turns: while left >= 48 && WINDOW - self.end >= MOST {
+        let (mut word, mut left) = (self.bits.word, self.bits.count);
+        if left >= 8 {
+            return;
+        }
+        'loads: while WINDOW - self.end >= MOST {
+            let Some((next, _)) = input.split_at(*at).1.split_first_chunk::<8>() else { break };
+            // `word` may have more than `left` bits, which are the input's too.
+            word = split(word, left).0 + (u64::from_le_bytes(*next) << left);
+            *at += (63 - left) / 8;
+            left = 56 + left % 8;
+            let Some((rest, few)) = self.turn(word, left) else { break };
+            word = rest;
+            left = few;
+            'turns: while left >= 15 && WINDOW - self.end >= MOST {
                 let Some((rest, few)) = self.turn(word, left) else { break };
                 word = rest;
                 left = few;
             }
-            if left == all {
-                return;
-            }
-            // The whole bytes that are left go back.
-            self.bits = Bits { word: split(word, left % 8).0, count: left % 8 };
-            *at += 7 - left / 8;
         }
+        // The whole bytes that are left go back.
+        self.bits = Bits { word: split(word, left % 8).0, count: left % 8 };
+        *at -= left / 8;
     }
 
-    /// Takes a literal or a whole match from `word`, which has `left` bits, and writes it. It gives what is left of these.
-    /// If something else comes next, it does nothing.
+    /// Takes a literal or a whole match from `word`, which has `left` bits, and writes it. It gives what is left of
+    /// these. If something else comes next, or it is a match and may take more bits, it does nothing.
     #[inline(always)]
     fn turn(&mut self, word: u64, left: usize) -> Option<(u64, usize)>
         requires ready { specs.Ready self.old }
-        requires enough { 48 ≤ left × left < 64 }
+        requires enough { 15 ≤ left × left < 64 }
         ensures { specs.Turns self.old word left self.new result }
     {
-        let (symbol, length) = self.main.find(word);
-        if length == 0 {
+        let first = self.main.look(word, Kind::Main);
+        if first == 0 {
             return None;
         }
-        let after = word >> length;
-        if symbol < 256 {
-            self.window[self.end] = symbol as u8;
+        let total = first as usize % 64;
+        let after = word >> total;
+        if first / 4096 % 2 == 1 {
+            self.window[self.end] = (first / 65536) as u8;
             self.end += 1;
-            return Some((after, left - length));
+            return Some((after, left - total));
         }
-        if symbol == 256 || symbol >= 286 {
+        // A match takes at most 48 bits.
+        if left < 48 {
             return None;
         }
-        let bits = length_extra(symbol - 257);
-        let (more, back) = split(after, bits);
-        let len = length_base(symbol - 257) + more as usize;
-        let (far, far_length) = self.back.find(back);
-        if far_length == 0 || far >= 30 {
+        let second = self.back.look(after, Kind::Back);
+        if second == 0 {
             return None;
         }
-        let far_bits = distance_extra(far);
-        let (more, rest) = split(back >> far_length, far_bits);
-        let distance = distance_base(far) + more as usize;
+        let far_total = second as usize % 64;
+        let distance = number(second, after);
         if distance > self.end {
             return None;
         }
-        self.end = copy_exact(&mut self.window, self.end, len, distance);
-        Some((rest, left - length - bits - far_length - far_bits))
+        self.end = copy_exact(&mut self.window, self.end, number(first, word), distance);
+        Some((after >> far_total, left - total - far_total))
     }
 
     /// What follows the end of a block
@@ -254,8 +258,8 @@ impl State {
                 Mode::StoredLen
             }
             1 => {
-                self.main.set(fixed_lengths());
-                self.back.set(fixed_distances());
+                self.main.set(fixed_lengths(), Kind::Main);
+                self.back.set(fixed_distances(), Kind::Back);
                 Mode::Symbol
             }
             2 => Mode::Counts,
@@ -295,7 +299,7 @@ impl State {
         if WINDOW - self.end < MOST {
             return Flow::Full;
         }
-        match self.bits.symbol(&self.main, input, at) {
+        match self.bits.symbol(&self.main.code, input, at) {
             Found::Symbol(symbol) => {
                 if symbol < 256 {
                     self.window[self.end] = symbol as u8;
@@ -325,7 +329,7 @@ impl State {
         ensures whole { result ≡ specs.whole (specs.length_code (take count self.old.given)) }
         ensures code {
             result ≡ true
-            → specs.Canonical self.new.back
+            → specs.Canonical self.new.back.code
               × (specs.lengths_of self.new.back ≡ specs.length_code (take count self.old.given))
         }
     {
@@ -335,8 +339,8 @@ impl State {
             first[order(i)] = self.given[i];
             i += 1;
         }
-        self.back.set(&first);
-        self.back.is_whole()
+        self.back.code.set(&first);
+        self.back.code.is_whole()
     }
 
     /// Writes the lengths that a code length symbol stands for.
@@ -395,16 +399,16 @@ impl State {
         ensures does { result ≡ specs.codes_do literals (take total self.old.lengths) }
         ensures codes {
             result ≡ true
-            → specs.Canonical self.new.main × specs.Canonical self.new.back
+            → specs.Filled types.table-Kind.Main self.new.main × specs.Filled types.table-Kind.Back self.new.back
               × (specs.lengths_of self.new.main ≡ take literals (take total self.old.lengths))
               × (specs.lengths_of self.new.back ≡ drop literals (take total self.old.lengths))
         }
     {
         let (main, back) = self.lengths.split_at(total).0.split_at(literals);
-        self.main.set(main);
-        self.back.set(back);
-        (self.main.is_whole() || self.main.is_lone())
+        self.main.set(main, Kind::Main);
+        self.back.set(back, Kind::Back);
+        (self.main.code.is_whole() || self.main.code.is_lone())
             && self.lengths[256] > 0
-            && (self.back.is_whole() || self.back.is_lone() || self.back.is_codeless())
+            && (self.back.code.is_whole() || self.back.code.is_lone() || self.back.code.is_codeless())
     }
 }

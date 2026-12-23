@@ -1,32 +1,79 @@
 -- What a `Table` holds.
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌∣◌, ◌<◌, ◌^◌, ◌≤◌
-pub from Rattle.common.specs.Codes use Canonical as IsSorted, Measured as IsMeasured, lengths_of as code_lengths
+pub from Rattle.common.specs.Codes use Canonical, Measured, lengths_of as code_lengths
 from Rattle.lemmas.specs.Base use
     List, ap, get_or, inl, inr, length, pow_pos, refl, replicate, set, subst, suc, sym, zero, ◌∙◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from native.List use get_or-set-ne, get_or-set_same
 from native.Nat use add-mod_right, dvd-mul_right, mod-mod_of_dvd, pow-add, pow-le-pow_right
-from Rattle.lemmas.specs.HuffmanLaws use Code as IsCode
+from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
 from Rattle.lemmas.specs.Look use At, At-mod
-from Rattle.zinflate.types use table-Table as Table
+from Rattle.zinflate.types use table-Kind as Kind, table-Table as Table
+
+-- ---- entries
+
+-- the first symbol that stands for a number, the last one from there, and their numbers
+abbrev pub start : Kind → ℕ
+start Kind.Main = 257
+start Kind.Back = 0
+
+abbrev pub last : Kind → ℕ
+last Kind.Main = 28
+last Kind.Back = 29
+
+abbrev pub least : Kind → ℕ → ℕ
+least Kind.Main = length_base
+least Kind.Back = distance_base
+
+abbrev pub extra : Kind → ℕ → ℕ
+extra Kind.Main = length_extra
+extra Kind.Back = distance_extra
+
+abbrev pub number : (entry word : ℕ) → ℕ
+number entry word = entry / 65536 + word % 2 ^ (entry % 64) / 2 ^ (entry / 256 % 16)
+
+-- symbol v, whose code has n bits
+pub record IsLiteral (kind : Kind) (v n entry : ℕ) : Type 0 where
+  pub flag : entry / 4096 % 2 ≡ 1
+  pub main : kind ≡ Kind.Main
+  pub small : v < 256
+  pub base : entry / 65536 ≡ v
+  pub total : entry % 64 ≡ n
+
+pub record IsNumber (kind : Kind) (v n entry : ℕ) : Type 0 where
+  pub flag : entry / 4096 % 2 ≡ 0
+  pub k : ℕ
+  pub known : k ≤ last kind
+  pub symbol : v ≡ start kind + k
+  pub base : entry / 65536 ≡ least kind k
+  pub total : entry % 64 ≡ n + extra kind k
+  pub before : entry / 256 % 16 ≡ n
+
+abbrev pub Stands : Kind → (v n entry : ℕ) → Type 0
+Stands kind v n entry = entry ≢ 0 → IsLiteral kind v n entry ⊎ IsNumber kind v n entry
+
+-- what the word starts with
+pub record Gives (kind : Kind) (ls : List ℕ) (entry word : ℕ) : Type 0 where
+  pub symbol : ℕ
+  pub bits : ℕ
+  pub at : At ls symbol bits word
+  pub stands : IsLiteral kind symbol bits entry ⊎ IsNumber kind symbol bits entry
+
+-- ---- the table
 
 -- Each entry that isn't 0 is right for all bits that lead to it.
-abbrev pub Entry : (ls : List ℕ) (entry i : ℕ) → Type 0
-Entry ls entry i = entry ≢ 0 → At ls (entry / 16) (entry % 16) i × entry % 16 ≤ 10
+abbrev pub Entry : Kind → (ls : List ℕ) (entry i : ℕ) → Type 0
+Entry kind ls entry i = entry ≢ 0 → (gives : Gives kind ls entry i) × gives.bits ≤ 10
 
-abbrev pub Quick : (ls quick : List ℕ) → Type 0
-Quick ls quick = (i : ℕ) → Entry ls (get_or quick i 0) i
+abbrev pub Quick : Kind → (ls quick : List ℕ) → Type 0
+Quick kind ls quick = (i : ℕ) → Entry kind ls (get_or quick i 0) i
 
 abbrev pub lengths_of : Table → List ℕ
 lengths_of t = code_lengths t.code
 
-abbrev pub Measured : Table → Type 0
-Measured t = IsMeasured t.code
-
-pub record Canonical (t : Table) : Type 0 where
-  pub code : IsCode (lengths_of t)
-  pub sorted : IsSorted t.code
-  pub quick : Quick (lengths_of t) t.quick
+pub record Filled (kind : Kind) (t : Table) : Type 0 where
+  pub sorted : Canonical t.code
+  pub quick : Quick kind (lengths_of t) t.quick
 
 zeros : (n i : ℕ) → get_or {A = ℕ} (replicate n 0) i 0 ≡ 0
 unfolding replicate
@@ -34,32 +81,29 @@ zeros zero i = refl
 zeros (suc n) zero = refl
 zeros (suc n) (suc i) = zeros n i
 
-pub quick_none : (ls : List ℕ) (n : ℕ) → Quick ls (replicate n 0)
-quick_none ls n i some = absurd (some (zeros n i))
+pub quick_none : (kind : Kind) (ls : List ℕ) (n : ℕ) → Quick kind ls (replicate n 0)
+quick_none kind ls n i some = absurd (some (zeros n i))
 
 -- One more entry, wherever the bits of a code come first
-pub quick_set : (ls quick : List ℕ) (v n word at entry : ℕ)
-    → Quick ls quick
+pub quick_set : (kind : Kind) (ls quick : List ℕ) (v n word at entry : ℕ)
+    → Quick kind ls quick
     → At ls v n word
     → n ≤ 10
     → at % 2 ^ n ≡ word % 2 ^ n
-    → entry ≡ v * 16 + n
+    → Stands kind v n entry
     → at < length quick
-    → Quick ls (set quick at entry)
-quick_set ls quick v n word at entry right a few same is inside i =
+    → Quick kind ls (set quick at entry)
+quick_set kind ls quick v n word at entry right a few same stands inside i =
     let cases : (at ≡ i) ⊎ (at ≢ i) = omega in
     elim cases [
-      | inl e ↦ subst (Entry ls (get_or (set quick at entry) i 0)) e
-          (subst (λ j. Entry ls (get_or (set quick at entry) j 0) at) e
-            (subst (λ x. Entry ls x at) (sym (get_or-set_same quick at entry 0 inside)) here))
-      | inr other ↦ subst (λ x. Entry ls x i) (sym (get_or-set-ne quick at i entry 0 other)) (right i)
+      | inl e ↦ subst (Entry kind ls (get_or (set quick at entry) i 0)) e
+          (subst (λ j. Entry kind ls (get_or (set quick at entry) j 0) at) e
+            (subst (λ x. Entry kind ls x at) (sym (get_or-set_same quick at entry 0 inside)) here))
+      | inr other ↦ subst (λ x. Entry kind ls x i) (sym (get_or-set-ne quick at i entry 0 other)) (right i)
     ]
   where
-    here : Entry ls entry at
-    here _ =
-        let symbol : entry / 16 ≡ v = omega in
-        let long : entry % 16 ≡ n = omega in
-        rw (symbol, long) (At-mod ls v n word at a same, few)
+    here : Entry kind ls entry at
+    here some = (record { symbol = v; bits = n; at = At-mod ls v n word at a same; stands = stands some; }, few)
 
 pub next_place : (at n word : ℕ) → at % 2 ^ n ≡ word % 2 ^ n → (at + 2 ^ n) % 2 ^ n ≡ word % 2 ^ n
 next_place at n word e = add-mod_right at (2 ^ n) ∙ e
@@ -67,15 +111,26 @@ next_place at n word e = add-mod_right at (2 ^ n) ∙ e
 pub power_small : (n : ℕ) → n ≤ 10 → 2 ^ n ≤ 1024 × 1 ≤ 2 ^ n
 power_small n h = (pow-le-pow_right {n = 2} omega {i = n} {j = 10} h, pow_pos n)
 
+pub one_shifted : (k : ℕ) → k < 64 → 1 * 2 ^ k % 2 ^ 64 ≡ 2 ^ k
+one_shifted k h =
+    let most : 2 ^ k ≤ 2 ^ 63 = pow-le-pow_right {n = 2} omega {i = k} {j = 63} omega in
+    omega
+
 -- What the ten bits find, all of them find.
-pub quick_finds : (ls quick : List ℕ) (word entry : ℕ)
-    → Quick ls quick
+pub quick_finds : (kind : Kind) (ls quick : List ℕ) (word entry : ℕ)
+    → Quick kind ls quick
     → get_or quick (word % 1024) 0 ≡ entry
     → entry ≢ 0
-    → At ls (entry / 16) (entry % 16) word
-quick_finds ls quick word entry right is some =
-    let got = subst (λ e. Entry ls e (word % 1024)) is (right (word % 1024)) some in
-    At-mod ls (entry / 16) (entry % 16) (word % 1024) word got.0 (sym (low_bits word (entry % 16) got.1))
+    → Gives kind ls entry word
+quick_finds kind ls quick word entry right is some =
+    let got = subst (λ e. Entry kind ls e (word % 1024)) is (right (word % 1024)) some in
+    let g = got.0 in
+    record {
+      symbol = g.symbol;
+      bits = g.bits;
+      at = At-mod ls g.symbol g.bits (word % 1024) word g.at (sym (low_bits word g.bits got.1));
+      stands = g.stands;
+    }
   where
     low_bits : (w n : ℕ) → n ≤ 10 → w % 1024 % 2 ^ n ≡ w % 2 ^ n
     low_bits w n h = mod-mod_of_dvd (2 ^ n) {b = 1024} w

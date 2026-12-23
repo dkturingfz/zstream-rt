@@ -3,24 +3,19 @@ from RattleGenerated.Prelude use ThisTarget
 mod Blocks ⦃this_target : ThisTarget⦄ where
 
 from Rattle.zinflate.crate.needs use
-    decode-impl-State-next_block-returns-goal,
-    decode-impl-State-head-set-requires-clause-few-goal,
-    decode-impl-State-head-set-requires-clause-short-goal,
-    decode-impl-State-head-set-in_1-requires-clause-few-goal,
-    decode-impl-State-head-set-in_1-requires-clause-short-goal,
-    decode-impl-State-head-returns-goal,
-    decode-impl-State-raw-returns-then-left-eq0-goal,
-    decode-impl-State-raw-returns-goal,
-    decode-impl-State-symbol-returns-in-Nothing-goal,
-    decode-impl-State-symbol-returns-goal
+    decode-impl-State-next_block-returns-goal, decode-impl-State-head-set-requires-clause-few-goal,
+    decode-impl-State-head-set-requires-clause-short-goal, decode-impl-State-head-set-in_1-requires-clause-few-goal,
+    decode-impl-State-head-set-in_1-requires-clause-short-goal, decode-impl-State-head-returns-goal,
+    decode-impl-State-raw-returns-then-left-eq0-goal, decode-impl-State-raw-returns-goal,
+    decode-impl-State-symbol-returns-in-Nothing-goal, decode-impl-State-symbol-returns-goal
 from native.List use drop, take
 from Prim.Native.Nat use ◌+◌, ◌≤◌
 from Rattle.zinflate.specs.Table use lengths_of
 from Rattle.lemmas.specs.Paste use paste
 from Rattle.lemmas.specs.Words use pick_no, pick_yes
 from Rattle.zinflate.specs.Arms use
-    block_end, head_bad, head_counts, head_fixed, head_stored, literal, match_starts, no_symbol, place_in, raw_copies, raw_ends, suits_in,
-    symbol_nothing, to
+    block_end, head_bad, head_counts, head_fixed, head_stored, literal, match_starts, no_symbol, place_in, raw_copies,
+    raw_ends, suits_in, symbol_nothing, to
 from Rattle.zinflate.specs.Making use fixed_room, fixed_short, fixed_size
 from Rattle.zinflate.specs.State use Reads, Takes, TakesNumber, TakesSymbol
 from Rattle.zinflate.types use decode-Mode as Mode
@@ -112,9 +107,9 @@ decode-impl-State-head-returns known =
           (head_stored known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v e took way.in_0.is)
       | inr (inl way) ↦ rw (way.value-is, way.self-bits-is, way.self-main-is, way.self-back-is)
           (head_fixed known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v way.borrow-set.new way.borrow-set-in_1.new e took way.in_1.is
-            (way.set.ensures.canonical (rw way.fixed_lengths.ensures.value fixed_room.0),
+            (way.set.ensures.filled (rw way.fixed_lengths.ensures.value fixed_room.0),
               way.set.ensures.lengths ∙ way.fixed_lengths.ensures.value)
-            (way.set-in_1.ensures.canonical (rw way.fixed_distances.ensures.value fixed_room.1),
+            (way.set-in_1.ensures.filled (rw way.fixed_distances.ensures.value fixed_room.1),
               way.set-in_1.ensures.lengths ∙ way.fixed_distances.ensures.value))
       | inr (inr (inl way)) ↦ rw (way.value-is, way.self-bits-is, way.self-main-is, way.self-back-is)
           (head_counts known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v e took way.in_2.is)

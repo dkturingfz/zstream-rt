@@ -3,38 +3,118 @@ from RattleGenerated.Prelude use ThisTarget
 mod Table ⦃this_target : ThisTarget⦄ where
 
 from Rattle.zinflate.crate.needs use
-    table-fill-in_bounds-code-sorted-goal, table-fill-overflow_add-at-goal, table-fill-overflow_add-entry-goal,
-    table-fill-overflow_mul-entry-goal, table-fill-places-init-goal, table-fill-places-preserved-goal,
-    table-fill-places-smaller-goal, table-fill-symbols-init-goal, table-fill-symbols-smaller-goal,
-    table-impl-Table-find-returns-then-entry-ne0-clause-none-goal,
-    table-impl-Table-find-returns-then-entry-ne0-clause-some-goal,
-    table-impl-Table-set-fill-requires-clause-canonical-goal, table-impl-Table-set-fill-requires-clause-right-goal,
-    table-impl-Table-set-returns-clause-canonical-goal
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+    table-entry-cast-result-2-goal, table-entry-overflow_add-result-2-goal, table-entry-overflow_add-result-3-goal,
+    table-entry-known-15, table-entry-overflow_mul-result-2-goal, table-entry-returns-goal,
+    table-fill-entry-entry-requires-clause-few-goal, table-impl-Table-look-returns-then-found-ne0-goal,
+    table-number-overflow_add-result-goal, table-number-overflow_sub-result-goal, table-number-returns-goal,
+    table-fill-in_bounds-code-sorted-goal, table-fill-overflow_add-at-goal, table-fill-places-init-goal,
+    table-fill-places-preserved-goal, table-fill-places-smaller-goal, table-fill-symbols-init-goal,
+    table-fill-symbols-smaller-goal, table-impl-Table-set-fill-requires-clause-canonical-goal,
+    table-impl-Table-set-fill-requires-clause-right-goal, table-impl-Table-set-returns-clause-filled-goal
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.common.specs.Codes use Canonical as IsSorted, Listed, lengths_of as code_lengths
 from Rattle.common.types use code-Code as Code
-from Rattle.lemmas.specs.Base use List, ap, get_elem?, get_or, inl, inr, some, sym, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.Base use List, ap, get_elem?, get_or, inl, inr, mod-lt, pow_pos, some, subst, sym, ◌∙◌, ◌≡◌
 from Rattle.lemmas.specs.Chained.Huffman use used
 from Rattle.lemmas.specs.Limits use limit, limit-last
 from Rattle.lemmas.specs.Ops use read
-from Rattle.zinflate.specs.Table use next_place, power_small, quick_finds, quick_none, quick_set
+from Rattle.lemmas.specs.TableLaws use length_bounds
+from RattleGenerated.Prelude use bit_and
+from Rattle.zinflate.types use table-Kind as Kind
+from native.Bits use bit_and-two-pow-sub-one
+from native.Nat use div-le_self, pow-le-pow_right
+from Rattle.zinflate.specs.Table use
+    extra, last, least, start, IsNumber, Stands, next_place, number, one_shifted, power_small, quick_finds, quick_none,
+    quick_set
 
-pub table-impl-Table-find-returns-then-entry-ne0-clause-some {𝓁} : table-impl-Table-find-returns-then-entry-ne0-clause-some-goal {𝓁}
-table-impl-Table-find-returns-then-entry-ne0-clause-some known = λ _.
-    let t = known.args.self.now in
-    quick_finds (code_lengths t.code) t.quick known.args.word known.entry.result known.requires.quick
-      ((read t.quick (known.args.word % 1024) known.element-self-quick.value known.element-self-quick.is).1
-        ∙ sym known.entry.is)
-      known.if-entry-ne0.is
+-- ---- entries
 
-pub table-impl-Table-find-returns-then-entry-ne0-clause-none {𝓁} : table-impl-Table-find-returns-then-entry-ne0-clause-none-goal {𝓁}
-table-impl-Table-find-returns-then-entry-ne0-clause-none known = λ zero v n _.
-    let t = known.args.self.now in
-    let got = quick_finds (code_lengths t.code) t.quick known.args.word known.entry.result known.requires.quick
-      ((read t.quick (known.args.word % 1024) known.element-self-quick.value known.element-self-quick.is).1
-        ∙ sym known.entry.is)
-      known.if-entry-ne0.is in
-    omega (got.some, zero)
+-- An entry's fields don't overlap.
+fields : (kind : Kind) (base more n v k : ℕ)
+    → k ≤ last kind
+    → v ≡ start kind + k
+    → base ≡ least kind k
+    → more ≡ extra kind k
+    → more ≤ 13
+    → n ≤ 15
+    → IsNumber kind v n (base * 65536 + n * 257 + more)
+fields kind base more n v k known symbol a b small short = record {
+  flag = omega;
+  k = k;
+  known = known;
+  symbol = symbol;
+  base = omega a;
+  total = omega b;
+  before = omega;
+}
+
+wide {𝓁} : (known : table-entry-known-15 {𝓁}) → known.match-kind.value-field-0 ≤ 32768 × known.match-kind.value-field-1 ≤ 13
+wide known = elim known.match-kind.branch [
+    | inl way ↦
+        omega (way.value-field-0-is, way.value-field-1-is, way.length_base.ensures.value, way.length_extra.ensures.bound,
+          length_bounds (known.args.symbol - 257) (omega way.if-symbol-ge286.is), way.if-symbol-ge286.is)
+    | inr way ↦
+        omega (way.value-field-0-is, way.value-field-1-is, way.distance_base.ensures.bound, way.distance_extra.ensures.bound)
+  ]
+
+pub table-entry-overflow_mul-result-2 {𝓁} : table-entry-overflow_mul-result-2-goal {𝓁}
+table-entry-overflow_mul-result-2 known = omega (wide known, known.requires.short, known.wide_words.address_space)
+
+pub table-entry-overflow_add-result-2 {𝓁} : table-entry-overflow_add-result-2-goal {𝓁}
+table-entry-overflow_add-result-2 known = omega (wide known, known.requires.short, known.wide_words.address_space)
+
+pub table-entry-overflow_add-result-3 {𝓁} : table-entry-overflow_add-result-3-goal {𝓁}
+table-entry-overflow_add-result-3 known = omega (wide known, known.requires.short, known.wide_words.address_space)
+
+pub table-entry-cast-result-2 {𝓁} : table-entry-cast-result-2-goal {𝓁}
+table-entry-cast-result-2 known = omega (wide known, known.requires.short, known.wide_words.address_space)
+
+pub table-entry-returns {𝓁} : table-entry-returns-goal {𝓁}
+table-entry-returns known = λ _. elim known.match-kind.branch [
+    | inl way ↦ rw (way.in-Main.is, way.value-field-0-is, way.value-field-1-is)
+        (inr (fields Kind.Main way.length_base.result way.length_extra.result known.args.bits known.args.symbol
+          (known.args.symbol - 257) (omega way.if-symbol-ge286.is)
+          (omega (way.if-symbol-lt256.is, way.if-symbol-eq256.is))
+          way.length_base.ensures.value way.length_extra.ensures.value (omega way.length_extra.ensures.bound)
+          known.requires.short.1))
+    | inr way ↦ rw (way.in-Back.is, way.value-field-0-is, way.value-field-1-is)
+        (inr (fields Kind.Back way.distance_base.result way.distance_extra.result known.args.bits known.args.symbol
+          known.args.symbol (omega way.if-symbol-ge30.is) omega
+          way.distance_base.ensures.value way.distance_extra.ensures.value way.distance_extra.ensures.bound
+          known.requires.short.1))
+  ]
+
+pub table-number-overflow_sub-result {𝓁} : table-number-overflow_sub-result-goal {𝓁}
+table-number-overflow_sub-result known =
+    let k = known.args.entry % 64 in
+    omega (one_shifted k omega, pow_pos k)
+
+low : (entry word : ℕ)
+    → entry / 65536 + bit_and word (1 * 2 ^ (entry % 64) % 2 ^ 64 - 1) / 2 ^ (entry / 256 % 16) ≡ number entry word
+low entry word =
+    let k = entry % 64 in
+    ap (λ x. entry / 65536 + x / 2 ^ (entry / 256 % 16))
+      (ap (λ y. bit_and word (y - 1)) (one_shifted k omega) ∙ bit_and-two-pow-sub-one k word)
+
+pub table-number-overflow_add-result {𝓁} : table-number-overflow_add-result-goal {𝓁}
+table-number-overflow_add-result known =
+    let entry = known.args.entry in
+    let k = entry % 64 in
+    let most : 2 ^ k ≤ 2 ^ 63 = pow-le-pow_right {n = 2} omega {i = k} {j = 63} omega in
+    omega (low entry known.args.word, mod-lt known.args.word (pow_pos k), most, known.ranges.entry,
+      div-le_self (known.args.word % 2 ^ k) (2 ^ (entry / 256 % 16)), known.wide_words.address_space)
+
+pub table-number-returns {𝓁} : table-number-returns-goal {𝓁}
+table-number-returns known = low known.args.entry known.args.word
+
+pub table-impl-Table-look-returns-then-found-ne0 {𝓁} : table-impl-Table-look-returns-then-found-ne0-goal {𝓁}
+table-impl-Table-look-returns-then-found-ne0 known =
+    let r = read known.args.self.now.quick (known.args.word % 1024) known.element-self-quick.value
+      known.element-self-quick.is in
+    quick_finds known.args.kind (code_lengths known.args.self.now.code) known.args.self.now.quick known.args.word
+      known.element-self-quick.value known.requires.quick r.1
+
+-- ---- the table
 
 -- The code at place k is one of `bits` bits.
 listed : (c : Code) (bits k from to : ℕ)
@@ -66,21 +146,13 @@ table-fill-in_bounds-code-sorted known =
       known.requires.canonical known.lengths.invariant.0 known.lengths-test.is known.symbols.invariant.0
       known.element-code-first-2.is known.symbols-test.is).inside
 
-pub table-fill-overflow_mul-entry {𝓁} : table-fill-overflow_mul-entry-goal {𝓁}
-table-fill-overflow_mul-entry known =
-    let l = listed known.args.code.now known.lengths.bits known.symbols.k 0 known.element-code-first-2.value
-      known.requires.canonical known.lengths.invariant.0 known.lengths-test.is known.symbols.invariant.0
-      known.element-code-first-2.is known.symbols-test.is in
-    omega (small known.args.code.now known.lengths.bits known.symbols.k known.element-code-sorted.value
-      known.requires.canonical l known.element-code-sorted.is)
-
-pub table-fill-overflow_add-entry {𝓁} : table-fill-overflow_add-entry-goal {𝓁}
-table-fill-overflow_add-entry known =
-    let l = listed known.args.code.now known.lengths.bits known.symbols.k 0 known.element-code-first-2.value
-      known.requires.canonical known.lengths.invariant.0 known.lengths-test.is known.symbols.invariant.0
-      known.element-code-first-2.is known.symbols-test.is in
-    omega (known.lengths-test.is, small known.args.code.now known.lengths.bits known.symbols.k
-      known.element-code-sorted.value known.requires.canonical l known.element-code-sorted.is)
+pub table-fill-entry-entry-requires-clause-few {𝓁} : table-fill-entry-entry-requires-clause-few-goal {𝓁}
+table-fill-entry-entry-requires-clause-few known =
+    small known.args.code.now known.lengths.bits known.symbols.k known.element-code-sorted.value known.requires.canonical
+      (listed known.args.code.now known.lengths.bits known.symbols.k 0 known.element-code-first-2.value
+        known.requires.canonical known.lengths.invariant.0 known.lengths-test.is known.symbols.invariant.0
+        known.element-code-first-2.is known.symbols-test.is)
+      known.element-code-sorted.is
 
 pub table-fill-places-init {𝓁} : table-fill-places-init-goal {𝓁}
 table-fill-places-init known =
@@ -110,9 +182,9 @@ table-fill-places-preserved known =
     (ap (λ a. a % 2 ^ bits)
         (known.at-2.is ∙ ap (λ s. known.places.at + s) (step bits _ known.lengths-test.is known.wide_words.address_space))
       ∙ next,
-      quick_set (code_lengths c) known.places.quick (get_or c.sorted k 0) bits (get_or c.words k 0) known.places.at
-        known.entry.result known.places.invariant.1 l.at known.lengths-test.is known.places.invariant.0
-        (known.entry.is ∙ ap (λ s. s * 16 + bits) (sym v.1)) r.0)
+      quick_set known.args.kind (code_lengths c) known.places.quick (get_or c.sorted k 0) bits (get_or c.words k 0) known.places.at
+        known.entry-entry.result known.places.invariant.1 l.at known.lengths-test.is known.places.invariant.0
+        (subst (λ s. Stands known.args.kind s bits known.entry-entry.result) (sym v.1) known.entry-entry.ensures.value) r.0)
 
 pub table-fill-places-smaller {𝓁} : table-fill-places-smaller-goal {𝓁}
 table-fill-places-smaller known =
@@ -141,14 +213,14 @@ table-impl-Table-set-fill-requires-clause-canonical known =
         (known.set.ensures.measured 15 omega) known.element-self-code-used.is))
 
 pub table-impl-Table-set-fill-requires-clause-right {𝓁} : table-impl-Table-set-fill-requires-clause-right-goal {𝓁}
-table-impl-Table-set-fill-requires-clause-right known = quick_none (code_lengths known.borrow-set.new) 1024
+table-impl-Table-set-fill-requires-clause-right known = quick_none known.args.kind (code_lengths known.borrow-set.new) 1024
 
-pub table-impl-Table-set-returns-clause-canonical {𝓁} : table-impl-Table-set-returns-clause-canonical-goal {𝓁}
-table-impl-Table-set-returns-clause-canonical known = λ few.
+pub table-impl-Table-set-returns-clause-filled {𝓁} : table-impl-Table-set-returns-clause-filled-goal {𝓁}
+table-impl-Table-set-returns-clause-filled known = λ few.
     let sorted = known.set.ensures.canonical few in
     let u = room known.borrow-set.new known.args.lengths.now known.element-self-code-used.value
       known.set.ensures.lengths (known.set.ensures.measured 15 omega) known.element-self-code-used.is in
     rw known.end-self (elim known.if-used.branch [
-      | inl way ↦ rw way.self-quick-is (record { code = sorted.code; sorted = sorted; quick = way.fill.ensures.value })
+      | inl way ↦ rw way.self-quick-is (record { sorted = sorted; quick = way.fill.ensures.value })
       | inr way ↦ absurd (omega (way.if-used.is, u, few))
     ])
