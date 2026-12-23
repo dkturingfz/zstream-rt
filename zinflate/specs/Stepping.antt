@@ -1,0 +1,250 @@
+-- One step of the decoder, from what it took and how the state changed.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌/◌, ◌%◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.lemmas.specs.Base use
+    Bool, List, [], ap, append_assoc, drop, drop-drop, drop_at, get_elem?, inl, inr, length, length-drop, length-take,
+    none-ne-some, pow_pos, refl, some, subst, suc, sym, take, take-append-drop, zero, ◌==◌, ◌∷◌, ◌++◌, ◌∙◌, ◌≡◌
+from Rattle.format.specs.Bits use bits, lsb
+from Rattle.lemmas.specs.BitLaws use length-lsb
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.zinflate.specs.Buffer use ahead, length-ahead
+from Rattle.zinflate.specs.Moves use raw_end, raw_go
+from Rattle.zinflate.specs.Next use
+    IsNumber, IsSymbol, after_block, code, go_on, number, number_go, skip, symbol, symbol_go, symbol_none, width, with_head
+from Rattle.zinflate.specs.Resume use Head, Raw, StoredLen, resume
+from Rattle.zinflate.specs.State use
+    Exhausts, Fine, Follows, IsClean, Reads, Steps, Suits, Takes, TakesSymbol, coming, place, place_of, rank, rest_of,
+    work, written
+from Rattle.zinflate.specs.Waits use Waits
+from Rattle.zinflate.types use
+    bits-Bits as Bits, bits-Found as Found, decode-Flow as Flow, decode-Mode as Mode, decode-State as State
+
+-- what stays the same, or is known anew, in every step
+pub record Kept (s s' : State) : Type 0 where
+  pub sizes : length s'.window ≡ 65536 × length s'.given ≡ 19 × length s'.lengths ≡ 316
+  pub inside : s'.sent ≡ s.sent × s.end ≤ s'.end × s'.end ≤ 65536
+  pub suits : Suits s'.mode s'
+
+rank_of : {m n : Mode} → m ≡ n → rank m ≡ rank n
+rank_of = ap rank
+
+stored_go : (last : Bool) (out r : List ℕ)
+    → resume (with_head last 0) out (pick (0 == 0) (drop (length r % 8) r) r)
+      ≡ resume (StoredLen last) out (drop (length r % 8) r)
+unfolding pick
+stored_go last out r = refl
+
+zero_word : (w c : ℕ) → c ≡ 0 → w < 2 ^ c → w ≡ 0
+zero_word w c e h = omega (subst (λ n. w < 2 ^ n) e h)
+
+elem_drop : (n : ℕ) (xs : List ℕ) (i : ℕ) → get_elem? (drop n xs) i ≡ get_elem? xs (n + i)
+elem_drop zero xs i = ap (get_elem? xs) {x = i} {y = 0 + i} omega
+elem_drop (suc n) [] i = refl
+elem_drop (suc n) (x ∷ xs) i = elem_drop n xs i ∙ ap (get_elem? (x ∷ xs)) {x = suc (n + i)} {y = suc n + i} omega
+
+elem_take : (n : ℕ) (xs : List ℕ) (i x : ℕ) → get_elem? (take n xs) i ≡ some x → get_elem? (take n xs) i ≡ get_elem? xs i
+elem_take zero xs i x e = absurd (none-ne-some x e)
+elem_take (suc n) [] i x e = refl
+elem_take (suc n) (y ∷ xs) zero x e = refl
+elem_take (suc n) (y ∷ xs) (suc i) x e = elem_take n xs i x e
+
+mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (s' : State) (at' : ℕ) (kept : Kept s s') where
+  steps : IsClean s'.bits
+      → s'.bits.count < 8
+      → at ≤ at' × at' ≤ length input
+      → ((more : List ℕ)
+          → rest_of s (coming s.bits (drop at input ++ more)) ≡ rest_of s' (coming s'.bits (drop at' input ++ more)))
+      → work (length input) s' at' < work (length input) s at
+      → Steps input s at s' at' Flow.Go
+  steps clean few range same less = record {
+    follows = record {
+      fine = record {
+        clean = clean;
+        loaded = inl few;
+        sizes = kept.sizes;
+        inside = omega (fine.inside, kept.inside);
+        suits = kept.suits;
+      };
+      range = range;
+      sent = (kept.inside.0, kept.inside.1);
+      same = same;
+    };
+    ends = tt;
+    less = less;
+  }
+
+  -- A number was read, and the state is as `number` says.
+  pub step_number : (v : ℕ)
+      → IsNumber (place s)
+      → Takes input s.bits at s'.bits at' (width (place s)) v
+      → ((r : List ℕ) → skip (place s) v r ≡ r)
+      → number (place s) (written s) v ≡ (place s', written s')
+      → rank s'.mode < 3 * width (place s) + rank s.mode
+      → Steps input s at s' at' Flow.Go
+  step_number v is took stays now less =
+      steps took.spends.clean took.spends.few took.spends.range
+        (λ more.
+          let r = coming s'.bits (drop at' input ++ more) in
+          ap (rest_of s) (took.same more)
+          ∙ number_go (place s) (written s) v r is took.small
+          ∙ ap (go_on (number (place s) (written s) v)) (stays r)
+          ∙ ap (λ a. go_on a r) now)
+        (omega (took.spends.count, took.spends.range))
+
+  -- A symbol was read, and the state is as `symbol` says.
+  pub step_symbol : (v : ℕ)
+      → IsSymbol (place s)
+      → Reads input s.bits at s'.bits at' (code (place s)) v
+      → symbol (place s) (written s) v ≡ (place s', written s')
+      → rank s'.mode ≤ 2
+      → Steps input s at s' at' Flow.Go
+  step_symbol v is took now less =
+      steps took.spends.clean took.spends.few took.spends.range
+        (λ more.
+          let r = coming s'.bits (drop at' input ++ more) in
+          symbol_go (place s) (written s) (coming s.bits (drop at input ++ more)) v r is (took.same more)
+          ∙ ap (λ a. go_on a r) now)
+        (omega (took.least, took.spends.count, took.spends.range))
+
+  -- The bits start no code.
+  pub step_nothing :
+      IsSymbol (place s)
+      → TakesSymbol input s.bits at s'.bits at' (code (place s)) Found.Nothing
+      → s'.mode ≡ Mode.Bad
+      → Steps input s at s' at' Flow.Stop
+  step_nothing is took bad = record {
+    follows = record {
+      fine = record {
+        clean = took.0.clean;
+        loaded = inr (subst (λ m. Waits (place_of m s') s'.bits.word s'.bits.count) (sym bad) tt);
+        sizes = kept.sizes;
+        inside = omega (fine.inside, kept.inside);
+        suits = kept.suits;
+      };
+      range = took.0.range;
+      sent = (kept.inside.0, kept.inside.1);
+      same = λ more.
+        symbol_none (place s) (written s) (coming s.bits (drop at input ++ more)) is (took.1 more)
+        ∙ ap (λ m. resume (place_of m s') (written s') (coming s'.bits (drop at' input ++ more))) (sym bad);
+    };
+    ends = inr bad;
+    less = tt;
+  }
+
+  -- It wants more input, and only loaded some.
+  pub step_short :
+      Exhausts input s.bits at s'.bits at'
+      → (place s ≡ place s') × (written s ≡ written s')
+      → Waits (place s') s'.bits.word s'.bits.count
+      → Steps input s at s' at' Flow.Short
+  step_short had same waits = record {
+    follows = record {
+      fine = record {
+        clean = had.0.clean;
+        loaded = inr waits;
+        sizes = kept.sizes;
+        inside = omega (fine.inside, kept.inside);
+        suits = kept.suits;
+      };
+      range = had.0.range;
+      sent = (kept.inside.0, kept.inside.1);
+      same = λ more. ap (rest_of s) (had.0.same more)
+        ∙ λ i. resume (same.0 i) (same.1 i) (coming s'.bits (drop at' input ++ more));
+    };
+    ends = (had.1, waits);
+    less = tt;
+  }
+
+  -- A block's head was read. A stored block then drops the rest of the byte.
+  pub step_stored : (v : ℕ) (b : Bits)
+      → s.mode ≡ Mode.Head
+      → Takes input s.bits at b at' 3 v
+      → v / 2 ≡ 0
+      → s'.bits.word ≡ 0 × s'.bits.count ≡ 0
+      → s'.mode ≡ Mode.StoredLen
+      → s'.last ≡ (v % 2 == 1)
+      → written s ≡ written s'
+      → Steps input s at s' at' Flow.Go
+  step_stored v b head took kind none stored last same =
+      steps (omega (none.0, pow_pos s'.bits.count)) (omega none.1) took.spends.range
+        (λ more.
+          let rest = drop at' input ++ more in
+          let r = coming b rest in
+          (λ i. resume (place_of (head i) s) (written s) (took.same more i))
+          ∙ number_go Head (written s) v r tt took.small
+          ∙ ap (λ k. resume (with_head (v % 2 == 1) k) (written s) (pick (k == 0) (drop (length r % 8) r) r)) kind
+          ∙ stored_go (v % 2 == 1) (written s) r
+          ∙ ap (resume (StoredLen (v % 2 == 1)) (written s))
+              (ap (λ n. drop n r) {x = length r % 8} {y = b.count}
+                  (omega (length-ahead b.word b.count rest, took.spends.few))
+                ∙ drop_at (lsb b.count b.word) (bits rest) b.count (length-lsb b.count b.word)
+                ∙ λ i. ahead (sym none.0 i) (sym none.1 i) rest)
+          ∙ (λ i. resume (StoredLen (sym last i)) (same i) (coming s'.bits rest))
+          ∙ λ i. resume (place_of (sym stored i) s') (written s') (coming s'.bits rest))
+        (omega (took.spends.count, took.spends.range, none.1, rank_of stored))
+
+  pub step_raw : (left n : ℕ)
+      → s.mode ≡ Mode.Raw left
+      → s.bits.count ≡ 0
+      → 0 < n × n ≤ left
+      → at' ≡ at + n × at' ≤ length input
+      → ((i x : ℕ) → get_elem? input i ≡ some x → x < 256)
+      → s'.mode ≡ Mode.Raw (left - n)
+      → s'.bits ≡ s.bits
+      → s'.last ≡ s.last
+      → written s' ≡ written s ++ take n (drop at input)
+      → Steps input s at s' at' Flow.Go
+  step_raw left n raw none much moved bytes mode' bits' last' out' =
+      steps (rw bits' fine.clean) (rw bits' (omega none)) (omega moved, moved.1)
+        (λ more.
+          let xs = take n (drop at input) in
+          let rest = drop at' input ++ more in
+          let parts : drop at input ++ more ≡ xs ++ rest =
+            ap (λ l. l ++ more) (sym (take-append-drop n (drop at input))
+              ∙ ap (λ l. xs ++ l) (drop-drop n at input ∙ ap (λ i. drop i input) (sym moved.0)))
+            ∙ append_assoc xs (drop at' input) more in
+          let long : length xs ≡ n = omega (length-take n (drop at input), length-drop at input, moved) in
+          let small : (i x : ℕ) → get_elem? xs i ≡ some x → x < 256 = λ i x e.
+            bytes (at + i) x (sym (elem_drop at input i) ∙ sym (elem_take n (drop at input) i x e) ∙ e) in
+          let w : s.bits.word ≡ 0 = zero_word s.bits.word s.bits.count none fine.clean in
+          (λ i. resume (place_of (raw i) s) (written s) (ahead (w i) (none i) (parts i)))
+          ∙ raw_go s.last left xs (written s) rest small (omega (long, much))
+          ∙ (λ i. resume (Raw (sym last' i) (left - long i)) (sym out' i)
+              (ahead (sym w i) (sym none i) rest))
+          ∙ (λ i. resume (place_of (sym mode' i) s') (written s') (coming (sym bits' i) rest)))
+        (omega (ap (λ (b : Bits). b.count) bits', moved, much, rank_of mode', rank_of raw))
+
+  pub step_raw_end :
+      s.mode ≡ Mode.Raw 0
+      → s.bits.count ≡ 0
+      → at' ≡ at × at ≤ length input
+      → place s' ≡ after_block s.last
+      → rank s'.mode ≡ 0
+      → s'.bits ≡ s.bits
+      → written s ≡ written s'
+      → Steps input s at s' at' Flow.Go
+  step_raw_end raw none still mode' free bits' out' =
+      steps (rw bits' fine.clean) (rw bits' (omega none)) (omega still, omega still)
+        (λ more.
+          (λ i. resume (place_of (raw i) s) (written s) (coming s.bits (drop (sym still.0 i) input ++ more)))
+          ∙ raw_end s.last (written s) (coming s.bits (drop at' input ++ more))
+          ∙ λ i. resume (sym mode' i) (out' i) (coming (sym bits' i) (drop at' input ++ more)))
+        (omega (ap (λ (b : Bits). b.count) bits', still, free, rank_of raw))
+
+-- ---- many steps
+
+pub follows_refl : (input : List ℕ) (s : State) (at : ℕ) → Fine s → at ≤ length input → Follows input s at s at
+follows_refl input s at fine l = record {
+  fine = fine; range = (omega, l); sent = (refl, omega); same = λ more. refl;
+}
+
+pub follows_trans : (input : List ℕ) (a b c : State) (i j k : ℕ)
+    → Follows input a i b j
+    → Follows input b j c k
+    → Follows input a i c k
+follows_trans input a b c i j k f g = record {
+  fine = g.fine;
+  range = omega (f.range, g.range);
+  sent = omega (f.sent, g.sent);
+  same = λ more. f.same more ∙ g.same more;
+}

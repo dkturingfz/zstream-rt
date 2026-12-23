@@ -8,7 +8,7 @@ from Rattle.format.specs.Deflate use inflate
 from Rattle.format.specs.Parser use
     Turn, again, and_then, done, expect, fail, loop, next, peek, pure, require, times, if◌then◌else◌, ◌<?◌, ◌==◌, ◌>>=◌,
     ◌>>◌
-from Rattle.zinflate.specs.Crc32 use crc32
+from Rattle.crc32.specs use crc32
 from native.List use get_or, length
 from std.Bool use Bool, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌

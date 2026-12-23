@@ -2,6 +2,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "zinflate",
+    visibility = ["//visibility:public"],
     deps = [
         "@rattle//examples/zlib/bytes",
         "@rattle//examples/zlib/common",

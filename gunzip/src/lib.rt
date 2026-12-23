@@ -1,0 +1,230 @@
+//! A gzip decoder (RFC 1952) that can stop anywhere and go on later. A file may have many members.
+//!
+//! In contracts a `Gunzip` is a function: it maps the bytes that are still to come, up to the end of the file, to
+//! the output that is still to come. A new one is `specs.gunzip`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use core::marker::Model;
+use crc32::Crc32;
+use zinflate::{Inflate, Status as Stop};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// All of the input is taken. If the file ends here, `is_complete` says whether it is whole.
+    NeedInput,
+    /// All of `out` is written, and there may be more.
+    NeedOutput,
+    /// The file is malformed, or a checksum or a length is wrong.
+    Invalid,
+}
+
+#[derive(Clone, Copy)]
+pub struct Progress {
+    /// How many bytes of the input it took
+    pub read: usize,
+    /// How many bytes of the output it wrote
+    pub wrote: usize,
+    pub status: Status,
+}
+
+/// What the next byte is.
+#[derive(Clone, Copy)]
+pub enum Mode {
+    /// Byte `.0` of the ten that every header has. If that is 0 and `.1`, the file may end here.
+    Fixed(usize, bool),
+    ExtraLow,
+    /// The high byte of the extra field's length, after the low one
+    ExtraHigh(usize),
+    /// One of so many bytes of the extra field
+    Extra(usize),
+    Name,
+    Comment,
+    /// Byte `.0` of the header's checksum
+    HeaderCrc(usize),
+    Body,
+    /// Byte `.0` of the output's checksum and length
+    Trailer(usize),
+    Bad,
+}
+
+const EXTRA: u8 = 4;
+const NAME: u8 = 8;
+const COMMENT: u8 = 16;
+const HEADER_CRC: u8 = 2;
+
+#[derive(Drop)]
+pub struct Gunzip {
+    mode: Mode,
+    flags: u8,
+    /// Of the header so far, or of the member's output so far
+    crc: Crc32,
+    /// The length of the member's output so far, modulo 2^32
+    size: u32,
+    body: Inflate,
+    ghost fine: { specs.Fine mode flags },
+}
+
+impl Model for Gunzip {
+    ghost Value = { List ℕ → Option (List ℕ) };
+    ghost Gunzip = { λ mode flags crc size body. specs.rest_of mode flags crc size body };
+}
+
+impl Gunzip {
+    pub fn new() -> Gunzip
+        ensures { (file : List ℕ) → result file ≡ specs.gunzip file }
+    {
+        Gunzip {
+            mode: Mode::Fixed(0, false),
+            flags: 0,
+            crc: Crc32::new(),
+            size: 0,
+            body: Inflate::new(),
+        }
+    }
+
+    /// Whether the file may end here.
+    pub fn is_complete(&self) -> bool
+        ensures yes { result ≡ true → self.now [] ≡ some [] }
+        ensures no { result ≡ false → self.now [] ≡ none }
+    {
+        match self.mode {
+            Mode::Fixed(0, any) => any,
+            _ => false,
+        }
+    }
+
+    /// Goes on with the next bytes of the file, until these, the room in `out` or a valid file runs out.
+    pub fn feed(&mut self, input: &[u8], out: &mut [u8]) -> Progress
+        ensures read { result.read ≤ length input.now }
+        ensures wrote { result.wrote ≤ length out.new }
+        ensures same {
+            (rest : List ℕ)
+            → self.old (input.now ++ rest)
+              ≡ specs.prepend (take result.wrote out.new) (self.new (drop result.read input.now ++ rest))
+        }
+        ensures status { specs.Stops (length input.now) (length out.new) self.new result }
+    {
+        let (mut read, mut wrote) = (0, 0);
+        'parts: loop {
+            let status = match self.mode {
+                Mode::Bad => Status::Invalid,
+                Mode::Body => {
+                    let part = self.body.feed(input.split_at(read).1, out.split_at_mut(wrote).1);
+                    let written = out.split_at(wrote).1.split_at(part.wrote).0;
+                    self.crc.update(written);
+                    self.size = self.size.wrapping_add(part.wrote as u32);
+                    read += part.read;
+                    wrote += part.wrote;
+                    match part.status {
+                        Stop::NeedInput => Status::NeedInput,
+                        Stop::NeedOutput => Status::NeedOutput,
+                        Stop::Done => {
+                            self.mode = Mode::Trailer(0);
+                            continue;
+                        }
+                        Stop::Invalid => {
+                            self.mode = Mode::Bad;
+                            Status::Invalid
+                        }
+                    }
+                }
+                _ => {
+                    if read < input.len() {
+                        self.byte(input[read]);
+                        read += 1;
+                        continue;
+                    }
+                    Status::NeedInput
+                }
+            };
+            return Progress { read, wrote, status };
+        }
+    }
+
+    /// Takes one byte that isn't a member's body.
+    fn byte(&mut self, byte: u8)
+        requires { specs.IsByte self.fields_of-old.mode }
+        ensures { (rest : List ℕ) → self.old (byte ∷ rest) ≡ self.new rest }
+    {
+        let in_header = match self.mode {
+            Mode::HeaderCrc(_) | Mode::Trailer(_) => false,
+            _ => true,
+        };
+        if in_header {
+            self.crc.update(&[byte]);
+        }
+        self.mode = match self.mode {
+            Mode::Fixed(at, _) => {
+                let fits = match at {
+                    0 => byte == 0x1f,
+                    1 => byte == 0x8b,
+                    2 => byte == 8,
+                    3 => {
+                        self.flags = byte;
+                        byte < 32
+                    }
+                    _ => true,
+                };
+                if !fits {
+                    Mode::Bad
+                } else if at < 9 {
+                    Mode::Fixed(at + 1, false)
+                } else if self.flags & EXTRA != 0 {
+                    Mode::ExtraLow
+                } else {
+                    self.after_extra()
+                }
+            }
+            Mode::ExtraLow => Mode::ExtraHigh(byte as usize),
+            Mode::ExtraHigh(low) => {
+                let left = low + 256 * byte as usize;
+                if left == 0 { self.after_extra() } else { Mode::Extra(left) }
+            }
+            Mode::Extra(left) => if left == 1 { self.after_extra() } else { Mode::Extra(left - 1) },
+            Mode::Name => if byte == 0 { self.after_name() } else { Mode::Name },
+            Mode::Comment => if byte == 0 { self.after_comment() } else { Mode::Comment },
+            Mode::HeaderCrc(at) => {
+                if byte != (self.crc.value() >> (8 * at)) as u8 {
+                    Mode::Bad
+                } else if at == 0 {
+                    Mode::HeaderCrc(1)
+                } else {
+                    self.start_body()
+                }
+            }
+            Mode::Trailer(at) => {
+                let number = if at < 4 { self.crc.value() } else { self.size };
+                if byte != (number >> (8 * (at % 4))) as u8 {
+                    Mode::Bad
+                } else if at < 7 {
+                    Mode::Trailer(at + 1)
+                } else {
+                    self.crc = Crc32::new();
+                    Mode::Fixed(0, true)
+                }
+            }
+            mode => mode,
+        };
+    }
+
+    fn after_extra(&mut self) -> Mode {
+        if self.flags & NAME != 0 { Mode::Name } else { self.after_name() }
+    }
+
+    fn after_name(&mut self) -> Mode {
+        if self.flags & COMMENT != 0 { Mode::Comment } else { self.after_comment() }
+    }
+
+    fn after_comment(&mut self) -> Mode {
+        if self.flags & HEADER_CRC != 0 { Mode::HeaderCrc(0) } else { self.start_body() }
+    }
+
+    fn start_body(&mut self) -> Mode {
+        self.crc = Crc32::new();
+        self.size = 0;
+        self.body.reset();
+        Mode::Body
+    }
+}

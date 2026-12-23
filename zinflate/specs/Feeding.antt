@@ -1,0 +1,270 @@
+-- How runs of the decoder, and what it hands out between them, make up a call of `feed`.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.format.specs.Deflate use inflate
+from Rattle.lemmas.specs.Base use
+    List, [], ap, drop, drop-drop, inl, inr, length, length-append, length-drop, length-take, none, refl, some, suc, subst, sym, take, zero,
+    take-append-drop, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌
+from Rattle.zinflate.specs.Moves use
+    Loaded, future_ends, future_reads, future_sends, future_slides, future_starts, future_waits, prepend, prepend_none,
+    prepend_twice
+from Rattle.zinflate.specs.Moves use future as future_of
+from Rattle.zinflate.specs.Resume use resume
+from Rattle.zinflate.specs.Shift use Resumable
+from Rattle.zinflate.specs.State use
+    Fine, Follows, Sends, Slides, Suits, coming, future, place, place_of, written
+from Rattle.zinflate.specs.Waits use Valid, Waits
+from Rattle.zinflate.types use bits-Bits as Bits, decode-Mode as Mode, decode-State as State
+from native.List use drop-append_of_le, drop-take, take-take
+from native.Nat use min-eq_left
+
+suits_valid : (m : Mode) (s : State) → Suits m s → Valid (place_of m s) s.bits.count
+suits_valid Mode.Head s h = tt
+suits_valid Mode.StoredLen s h = tt
+suits_valid (Mode.StoredCheck len) s h = tt
+suits_valid (Mode.Raw left) s h = h.0
+suits_valid Mode.Counts s h = tt
+suits_valid (Mode.Triples literals total got count) s h = omega (h.1, length-take got s.given)
+suits_valid (Mode.Runs literals total filled) s h = (omega (h.1, length-take filled s.lengths), h.3.code)
+suits_valid (Mode.RunExtra literals total filled symbol) s h = tt
+suits_valid Mode.Symbol s h = h.0.code
+suits_valid (Mode.LenExtra k) s h = tt
+suits_valid (Mode.Dist len) s h = h.0.1.code
+suits_valid (Mode.DistExtra len k) s h = h.3
+suits_valid Mode.Done s h = tt
+suits_valid Mode.Bad s h = tt
+
+suits_resumable : (m : Mode) (s : State) → Suits m s → Resumable (place_of m s)
+suits_resumable Mode.Head s h = tt
+suits_resumable Mode.StoredLen s h = tt
+suits_resumable (Mode.StoredCheck len) s h = tt
+suits_resumable (Mode.Raw left) s h = tt
+suits_resumable Mode.Counts s h = tt
+suits_resumable (Mode.Triples literals total got count) s h = tt
+suits_resumable (Mode.Runs literals total filled) s h = tt
+suits_resumable (Mode.RunExtra literals total filled symbol) s h = tt
+suits_resumable Mode.Symbol s h = tt
+suits_resumable (Mode.LenExtra k) s h = tt
+suits_resumable (Mode.Dist len) s h = tt
+suits_resumable (Mode.DistExtra len k) s h = h.3
+suits_resumable Mode.Done s h = tt
+suits_resumable Mode.Bad s h = tt
+
+pub future_follows : (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ)
+    → Follows input s at s' at'
+    → (more : List ℕ) → future s (drop at input ++ more) ≡ future s' (drop at' input ++ more)
+future_follows input s at s' at' f more =
+    let rest = drop at input ++ more in
+    let on : drop (at' - at) rest ≡ drop at' input ++ more =
+      drop-append_of_le (at' - at) (drop at input) more (omega (f.range, length-drop at input))
+      ∙ ap (λ l. l ++ more) (drop-drop (at' - at) at input ∙ ap (λ n. drop n input) {y = at'} (omega f.range)) in
+    let fine = f.fine in
+    future_reads (place s) (place s') (written s) (written s') s.sent s.bits.word s.bits.count s'.bits.word
+      s'.bits.count (at' - at) rest (suits_valid s'.mode s' fine.suits) (suits_resumable s'.mode s' fine.suits)
+      fine.loaded (omega (f.range, length-append (drop at input) more, length-drop at input))
+      (f.same more ∙ ap (λ r. resume (place s') (written s') (coming s'.bits r)) (sym on))
+    ∙ (λ i. future_of (place s') (written s') (sym f.sent.0 i) s'.bits.word s'.bits.count (on i))
+
+-- `feed` so far: it began as `a`, took the input up to `at`, and wrote so much of `out`.
+pub record Fed (input : List ℕ) (a s : State) (at : ℕ) (out : List ℕ) (wrote : ℕ) : Type 0 where
+  pub fine : Fine s
+  pub inside : at ≤ length input × wrote ≤ length out
+  pub same : (more : List ℕ) → future a (input ++ more) ≡ prepend (take wrote out) (future s (drop at input ++ more))
+
+take_two : (m n : ℕ) (l : List ℕ) → take m l ++ take n (drop m l) ≡ take (m + n) l
+take_two zero n l = ap (λ k. take k l) {x = n} {y = 0 + n} omega
+take_two (suc m) n [] = take_none n ∙ sym (take_none (suc m + n))
+  where
+    take_none : (k : ℕ) → take {A = ℕ} k [] ≡ []
+    take_none zero = refl
+    take_none (suc k) = refl
+take_two (suc m) n (x ∷ l) =
+    ap (λ r. x ∷ r) (take_two m n l) ∙ ap (λ k. take k (x ∷ l)) {x = suc (m + n)} {y = suc m + n} omega
+
+mod _ (input : List ℕ) (a : State) where
+  pub fed_none : (out : List ℕ) → Fine a → Fed input a a 0 out 0
+  fed_none out fine = record {
+    fine = fine; inside = (omega, omega); same = λ more. sym (prepend_none (future a (input ++ more)));
+  }
+
+  pub fed_runs : (s : State) (at : ℕ) (s' : State) (at' : ℕ) (out : List ℕ) (wrote : ℕ)
+      → Fed input a s at out wrote
+      → Follows input s at s' at'
+      → Fed input a s' at' out wrote
+  fed_runs s at s' at' out wrote f g = record {
+    fine = g.fine;
+    inside = (g.range.1, f.inside.1);
+    same = λ more. f.same more ∙ ap (prepend (take wrote out)) (future_follows input s at s' at' g more);
+  }
+
+  pub fed_slides : (s s' : State) (at : ℕ) (out : List ℕ) (wrote : ℕ)
+      → Fed input a s at out wrote
+      → Slides s s'
+      → Fed input a s' at out wrote
+  fed_slides s s' at out wrote f g = record {
+    fine = g.fine; inside = f.inside;
+    same = λ more. f.same more ∙ ap (prepend (take wrote out)) (g.same (drop at input ++ more));
+  }
+
+  pub fed_sends : (s s' : State) (at : ℕ) (out out' : List ℕ) (wrote n : ℕ)
+      → Fed input a s at out wrote
+      → Sends s s' out wrote out' n
+      → length out' ≡ length out
+      → Fed input a s' at out' (wrote + n)
+  fed_sends s s' at out out' wrote n f g long = record {
+    fine = g.fine;
+    inside = (f.inside.0, omega (g.inside, long));
+    same = λ more.
+      let r = drop at input ++ more in
+      f.same more
+      ∙ ap (prepend (take wrote out)) (g.same r)
+      ∙ prepend_twice (take wrote out) (take n (drop wrote out')) (future s' r)
+      ∙ ap (λ l. prepend l (future s' r))
+          (ap (λ l. l ++ take n (drop wrote out')) (sym g.before) ∙ take_two wrote n out');
+  }
+-- the same but for what was handed out
+abbrev pub sent_up_to : (sent : ℕ) → State → State
+sent_up_to sent s = record {
+  bits = s.bits; mode = s.mode; last = s.last; main = s.main; back = s.back; given = s.given;
+  lengths = s.lengths; window = s.window; end = s.end; sent = sent;
+}
+
+sends_fine : (m : Mode) (sent : ℕ) (s : State) → Suits m s → Suits m (sent_up_to sent s)
+sends_fine Mode.Head sent s h = tt
+sends_fine Mode.StoredLen sent s h = h
+sends_fine (Mode.StoredCheck len) sent s h = h
+sends_fine (Mode.Raw left) sent s h = h
+sends_fine Mode.Counts sent s h = tt
+sends_fine (Mode.Triples literals total got count) sent s h = h
+sends_fine (Mode.Runs literals total filled) sent s h = h
+sends_fine (Mode.RunExtra literals total filled symbol) sent s h = h
+sends_fine Mode.Symbol sent s h = h
+sends_fine (Mode.LenExtra k) sent s h = h
+sends_fine (Mode.Dist len) sent s h = h
+sends_fine (Mode.DistExtra len k) sent s h = h
+sends_fine Mode.Done sent s h = tt
+sends_fine Mode.Bad sent s h = tt
+
+same_place : (m : Mode) (sent : ℕ) (s : State) → place_of m s ≡ place_of m (sent_up_to sent s)
+same_place Mode.Head sent s = refl
+same_place Mode.StoredLen sent s = refl
+same_place (Mode.StoredCheck len) sent s = refl
+same_place (Mode.Raw left) sent s = refl
+same_place Mode.Counts sent s = refl
+same_place (Mode.Triples literals total got count) sent s = refl
+same_place (Mode.Runs literals total filled) sent s = refl
+same_place (Mode.RunExtra literals total filled symbol) sent s = refl
+same_place Mode.Symbol sent s = refl
+same_place (Mode.LenExtra k) sent s = refl
+same_place (Mode.Dist len) sent s = refl
+same_place (Mode.DistExtra len k) sent s = refl
+same_place Mode.Done sent s = refl
+same_place Mode.Bad sent s = refl
+
+pub sends : (s : State) (out : List ℕ) (wrote : ℕ) (out' : List ℕ) (n : ℕ)
+    → Fine s
+    → wrote + n ≤ length out
+    → s.sent + n ≤ s.end
+    → (s.sent + n < s.end → wrote + n ≡ length out)
+    → take wrote out' ≡ take wrote out
+    → take n (drop wrote out') ≡ take n (drop s.sent s.window)
+    → Sends s (sent_up_to (s.sent + n) s) out wrote out' n
+sends s out wrote out' n fine inside less all before now = record {
+  fine = record {
+    clean = fine.clean;
+    loaded = subst (λ p. Loaded p s.bits.word s.bits.count) (same_place s.mode (s.sent + n) s) fine.loaded;
+    sizes = fine.sizes;
+    inside = (less, fine.inside.1);
+    suits = sends_fine s.mode (s.sent + n) s fine.suits;
+  };
+  inside = inside;
+  sent = (refl, refl);
+  all = all;
+  before = before;
+  same = λ rest.
+    future_sends (place s) (written s) s.sent n s.bits.word s.bits.count rest
+      (suits_resumable s.mode s fine.suits)
+      (omega (less, length-take s.end s.window, fine.inside, fine.sizes))
+    ∙ (λ i. prepend (piece i)
+        (future_of (same_place s.mode (s.sent + n) s i) (written s) (s.sent + n) s.bits.word s.bits.count rest));
+}
+  where
+    piece : take n (drop s.sent (take s.end s.window)) ≡ take n (drop wrote out')
+    piece =
+        ap (take n) (drop-take s.sent s.end s.window)
+        ∙ take-take n (s.end - s.sent) (drop s.sent s.window)
+        ∙ ap (λ k. take k (drop s.sent s.window)) (min-eq_left omega)
+        ∙ sym now
+
+-- Only the last 32768 bytes are kept.
+pub slides : (s s' : State)
+    → Fine s
+    → s.sent ≡ s.end
+    → 65536 < s.end + 258
+    → place s' ≡ place s
+    → s'.bits ≡ s.bits
+    → s'.end ≡ 32768 × s'.sent ≡ 32768
+    → take 32768 s'.window ≡ take 32768 (drop (s.end - 32768) s.window)
+    → Fine s'
+    → Slides s s'
+slides s s' fine sent full same_at bits' cut kept fine' = record {
+  fine = fine';
+  room = omega cut;
+  sent = cut.1 ∙ sym cut.0;
+  same = λ rest.
+    (λ i. future_of (place s) (parts i) (long i) s.bits.word s.bits.count rest)
+    ∙ future_slides (place s) pre base s.bits.word s.bits.count rest (suits_resumable s.mode s fine.suits)
+        (omega base_long)
+    ∙ λ i. future_of (sym same_at i) (base_is i) (ends_at i) (sym (ap (λ (b : Bits). b.word) bits') i)
+        (sym (ap (λ (b : Bits). b.count) bits') i) rest;
+}
+  where
+    pre : List ℕ
+    pre = take (s.end - 32768) (written s)
+    base : List ℕ
+    base = drop (s.end - 32768) (written s)
+    all_long : length (written s) ≡ s.end
+    all_long = omega (length-take s.end s.window, fine.inside, fine.sizes)
+    parts : written s ≡ pre ++ base
+    parts = sym (take-append-drop (s.end - 32768) (written s))
+    long : s.sent ≡ length (pre ++ base)
+    long = sent ∙ sym all_long ∙ ap length parts
+    base_long : length base ≡ 32768
+    base_long = omega (length-drop (s.end - 32768) (written s), all_long)
+    base_is : base ≡ written s'
+    base_is =
+        drop-take (s.end - 32768) s.end s.window
+        ∙ ap (λ k. take k (drop (s.end - 32768) s.window)) {x = s.end - (s.end - 32768)} {y = 32768} omega
+        ∙ sym kept
+        ∙ ap (λ k. take k s'.window) (sym cut.0)
+    ends_at : length base ≡ s'.sent
+    ends_at = base_long ∙ sym cut.1
+
+pub starts : (s : State)
+    → s.mode ≡ Mode.Head
+    → s.bits.word ≡ 0 × s.bits.count ≡ 0
+    → s.end ≡ 0 × s.sent ≡ 0
+    → (rest : List ℕ) → future s rest ≡ inflate rest
+starts s head clear empty rest =
+    (λ i. future_of (place_of (head i) s) (take (empty.0 i) s.window) (empty.1 i) (clear.0 i) (clear.1 i) rest)
+    ∙ future_starts rest
+
+pub waits : (s : State) → Fine s → Waits (place s) s.bits.word s.bits.count → future s [] ≡ none
+waits s fine h = future_waits (place s) (written s) s.sent s.bits.word s.bits.count
+    (suits_valid s.mode s fine.suits) h
+
+pub ends_done : (s : State) → Fine s → s.mode ≡ Mode.Done → s.sent ≡ s.end
+    → (rest : List ℕ) → future s rest ≡ some ([], rest)
+ends_done s fine done sent rest =
+    (λ i. future_of (place_of (done i) s) (written s) (long i) s.bits.word s.bits.count rest)
+    ∙ future_ends (written s) s.bits.word s.bits.count rest (few fine.loaded)
+  where
+    long : s.sent ≡ length (written s)
+    long = omega (sent, length-take s.end s.window, fine.inside, fine.sizes)
+    few : Loaded (place s) s.bits.word s.bits.count → s.bits.count < 8
+    few (inl h) = h
+    few (inr h) = absurd (subst (λ m. Waits (place_of m s) s.bits.word s.bits.count) done h)
+
+pub ends_bad : (s : State) → s.mode ≡ Mode.Bad → (rest : List ℕ) → future s rest ≡ none
+unfolding Rattle.format.specs.Parser.and_then
+ends_bad s bad rest = λ i. future_of (place_of (bad i) s) (written s) s.sent s.bits.word s.bits.count rest

@@ -1,0 +1,146 @@
+-- The loops that load bytes until there are enough bits.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.lemmas.specs.Base use
+    List, [], ap, drop, get_elem?, get_or, none-ne-some, some-injective, subst, inl, inr, length, mod-lt, pow_pos, refl, some, suc, sym, zero, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from native.Nat use add-mul, mul_comm, add-mul-mod_self_right, div-lt_iff_lt-mul, mul-le-mul_right, mul_assoc, pow-add
+from Rattle.lemmas.specs.Chained.Huffman use decode, words
+from Rattle.lemmas.specs.HuffmanLaws use Code
+from Rattle.lemmas.specs.Look use At, At-mod, At-unique
+from Rattle.zinflate.specs.Buffer use ahead, ahead-load, ahead-take, found, nothing
+from Rattle.zinflate.specs.State use IsClean, Loads, Reads, Takes, TakesSymbol, coming
+from Rattle.zinflate.types use bits-Bits as Bits, bits-Found as Found
+
+pub loads_none : (input : List ℕ) (b : Bits) (at : ℕ) → IsClean b → at ≤ length input → Loads input b at b at
+loads_none input b at clean l = record { clean = clean; range = (omega, l); count = refl; same = λ more. refl; }
+
+drop_cons : (input more : List ℕ) (at x : ℕ)
+    → get_elem? input at ≡ some x
+    → drop at input ++ more ≡ x ∷ (drop (at + 1) input ++ more)
+drop_cons [] more at x e = absurd (none-ne-some x e)
+drop_cons (y ∷ input) more zero x e =
+    ap (λ z. z ∷ (input ++ more)) (some-injective y x e)
+drop_cons (y ∷ input) more (suc at) x e =
+    drop_cons input more at x e
+    ∙ ap (λ i. x ∷ (drop i (y ∷ input) ++ more)) {x = suc (at + 1)} {y = suc at + 1} omega
+
+-- The word stays in 64 bits, and the sum has no carry.
+pub load_clean : (w c x : ℕ) → w < 2 ^ c → x < 256 → w + x * 2 ^ c < 2 ^ (c + 8)
+load_clean w c x small byte =
+    let e : 2 ^ (c + 8) ≡ 2 ^ c * 256 = pow-add 2 c 8 in
+    let more : (x + 1) * 2 ^ c ≤ 256 * 2 ^ c = mul-le-mul_right (2 ^ c) omega in
+    omega (e, more, add-mul x 1 (2 ^ c), mul_comm (2 ^ c) 256)
+
+pub loads_more : (input : List ℕ) (b : Bits) (at : ℕ) (b' : Bits) (at' x : ℕ) (b'' : Bits)
+    → Loads input b at b' at'
+    → get_elem? input at' ≡ some x
+    → x < 256
+    → at' < length input
+    → b''.word ≡ b'.word + x * 2 ^ b'.count
+    → b''.count ≡ b'.count + 8
+    → Loads input b at b'' (at' + 1)
+loads_more input b at b' at' x b'' l e byte inside word count = record {
+  clean = rw (word, count) (load_clean b'.word b'.count x l.clean byte);
+  range = omega l.range;
+  count = omega (l.count, count);
+  same = λ more.
+    l.same more
+    ∙ ap (coming b') (drop_cons input more at' x e)
+    ∙ ahead-load b'.word b'.count x (drop (at' + 1) input ++ more) l.clean
+    ∙ λ i. ahead (sym word i) (sym count i) (drop (at' + 1) input ++ more);
+}
+
+taken_clean : (w c n : ℕ) → n ≤ c → w < 2 ^ c → w / 2 ^ n < 2 ^ (c - n)
+taken_clean w c n h small =
+    let e : 2 ^ c ≡ 2 ^ (c - n) * 2 ^ n =
+      ap (λ m. 2 ^ m) {x = c} {y = c - n + n} omega ∙ pow-add 2 (c - n) n in
+    (div-lt_iff_lt-mul (pow_pos n)).1 (subst (λ m. w < m) e small)
+
+pub takes : (input : List ℕ) (b : Bits) (at : ℕ) (b' : Bits) (at' k : ℕ) (b'' : Bits) (v : ℕ)
+    → Loads input b at b' at'
+    → k ≤ b'.count
+    → b'.count < k + 8
+    → v ≡ b'.word % 2 ^ k
+    → b''.word ≡ b'.word / 2 ^ k
+    → b''.count ≡ b'.count - k
+    → Takes input b at b'' at' k v
+takes input b at b' at' k b'' v l enough few is word count = record {
+  spends = record {
+    clean = rw (word, count) (taken_clean b'.word b'.count k enough l.clean);
+    range = l.range;
+    count = omega (l.count, count);
+    few = omega;
+  };
+  small = rw is (mod-lt _ (pow_pos k));
+  same = λ more.
+    l.same more
+    ∙ ahead-take b'.word b'.count k (drop at' input ++ more) enough
+    ∙ λ i. Rattle.format.specs.Bits.lsb k (sym is i) ++ ahead (sym word i) (sym count i) (drop at' input ++ more);
+}
+
+-- Before the bits are enough for a code, and one byte before, no code is among them.
+abbrev pub Near : (ls : List ℕ) → Bits → Type 0
+Near ls b = (v n : ℕ) → At ls v n b.word → b.count < n + 8
+
+mod _ (ls : List ℕ) (code : Code ls) where
+  pub reads : (input : List ℕ) (b : Bits) (at : ℕ) (b' : Bits) (at' v n : ℕ) (b'' : Bits)
+      → Loads input b at b' at'
+      → Near ls b'
+      → At ls v n b'.word
+      → n ≤ b'.count
+      → b''.word ≡ b'.word / 2 ^ n
+      → b''.count ≡ b'.count - n
+      → Reads input b at b'' at' ls v
+  reads input b at b' at' v n b'' l near a enough word count = record {
+    long = n;
+    least = a.some;
+    spends = record {
+      clean = rw (word, count) (taken_clean b'.word b'.count n enough l.clean);
+      range = l.range;
+      count = omega (l.count, count);
+      few = omega (near v n a);
+    };
+    same = λ more.
+      ap (decode (words ls)) (l.same more)
+      ∙ found ls code b'.word b'.count (drop at' input ++ more) v n a enough
+      ∙ λ i. some (v, ahead (sym word i) (sym count i) (drop at' input ++ more));
+  }
+
+  -- what a failed search says
+  pub none_among : (w c v n : ℕ)
+      → (n ≡ 0 → (u m : ℕ) → ¬ (At ls u m w))
+      → (n ≢ 0 → At ls v n w)
+      → (n ≡ 0) ⊎ (c < n)
+      → (u m : ℕ) → At ls u m w → c < m
+  none_among w c v n missing there (inl z) u m a = absurd (missing z u m a)
+  none_among w c v n missing there (inr far) u m a =
+      let b : At ls v n w = there (λ z. absurd (omega (z, far))) in
+      let same : n ≡ m = sym b.long ∙ ap (λ i. get_or ls i 0) (At-unique ls v n u m w code b a) ∙ a.long in
+      omega
+
+  pub nothing_read : (input : List ℕ) (b : Bits) (at : ℕ) (b' : Bits) (at' : ℕ)
+      → Loads input b at b' at'
+      → 15 ≤ b'.count
+      → ((u m : ℕ) → At ls u m b'.word → b'.count < m)
+      → TakesSymbol input b at b' at' ls Found.Nothing
+  nothing_read input b at b' at' l long far = (l, λ more.
+      ap (decode (words ls)) (l.same more)
+      ∙ nothing ls code b'.word b'.count (drop at' input ++ more) long far)
+
+  pub near_more : (w c x : ℕ)
+      → ((u m : ℕ) → At ls u m w → c < m)
+      → (u m : ℕ) → At ls u m (w + x * 2 ^ c) → c + 8 < m + 8
+  near_more w c x far u m a =
+      let cases : (m ≤ c) ⊎ (c < m) = omega in
+      elim cases [
+        | inl h ↦ absurd (omega (far u m (At-mod ls u m (w + x * 2 ^ c) w a (low m h)), h))
+        | inr h ↦ omega
+      ]
+    where
+      low : (m : ℕ) → m ≤ c → w % 2 ^ m ≡ (w + x * 2 ^ c) % 2 ^ m
+      low m h =
+          sym (ap (λ y. (w + y) % 2 ^ m)
+              (ap (λ y. x * 2 ^ y) {x = c} {y = c - m + m} omega
+                ∙ ap (λ y. x * y) (pow-add 2 (c - m) m)
+                ∙ sym (mul_assoc x (2 ^ (c - m)) (2 ^ m)))
+            ∙ add-mul-mod_self_right w (x * 2 ^ (c - m)) (2 ^ m))

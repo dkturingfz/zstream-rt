@@ -24,14 +24,14 @@ from Rattle.zinflate.specs.Resume use
     StoredLen, Symbol, Triples, proceed, resume
 from Rattle.zinflate.specs.Shift use IsBits-after, Resumable, resume_extends
 
--- what the loaded bits are too few for
+-- What the loaded bits are too few for. A malformed stream may leave any number of them.
 abbrev pub Waits : (p : Place) (w c : ℕ) → Type 0
 Waits (Raw last left) w c = 0 < left
 Waits (Runs last literals total cs acc) w c = (v n : ℕ) → At cs v n w → c < n
 Waits (Symbol last ls ds) w c = (v n : ℕ) → At ls v n w → c < n
 Waits (Dist last ls ds len) w c = (v n : ℕ) → At ds v n w → c < n
 Waits Done w c = ⊥
-Waits Bad w c = ⊥
+Waits Bad w c = Unit {0}
 Waits p w c = c < width p
 
 -- what a decoder needs of where it is
@@ -235,4 +235,4 @@ waits_ends (Dist last ls ds len) out w c rest v h = symbol_waits (Dist last ls d
 waits_ends (DistExtra last ls ds len k) out w c rest v h =
     number_waits (DistExtra last ls ds len k) out w c rest tt h
 waits_ends Done out w c rest v h = elim h [ ]
-waits_ends Bad out w c rest v h = elim h [ ]
+waits_ends Bad out w c rest v h = λ o r e. absurd (none-ne-some (o, r) e)

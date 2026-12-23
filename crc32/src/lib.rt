@@ -1,0 +1,55 @@
+//! CRC-32 as RFC 1952 has it, over bytes that come in parts.
+//!
+//! In contracts a `Crc32` is its register, a number. `specs.run` gives the register after some bytes.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use core::marker::Model;
+
+#[derive(Clone, Copy)]
+pub struct Crc32 {
+    register: u32,
+}
+
+impl Model for Crc32 {
+    ghost Value = { ℕ };
+    ghost Crc32 = { λ register. register };
+}
+
+impl Crc32 {
+    pub fn new() -> Crc32
+        ensures { result ≡ specs.ones }
+    {
+        Crc32 { register: 0xffff_ffff }
+    }
+
+    pub fn update(&mut self, bytes: &[u8])
+        ensures { self.new ≡ specs.run self.old bytes.now }
+    {
+        let mut register = self.register;
+        for &byte in bytes {
+            register = shift_byte(register ^ byte as u32);
+        }
+        self.register = register;
+    }
+
+    /// The CRC of all the bytes so far
+    pub fn value(self) -> u32
+        ensures { result ≡ bit_xor self specs.ones }
+    {
+        self.register ^ 0xffff_ffff
+    }
+}
+
+fn shift_byte(register: u32) -> u32
+    ensures { result ≡ specs.shifts 8 register }
+{
+    shift(shift(shift(shift(shift(shift(shift(shift(register))))))))
+}
+
+fn shift(register: u32) -> u32
+    ensures { result ≡ specs.shift register }
+{
+    if register % 2 == 1 { register >> 1 ^ 0xedb8_8320 } else { register >> 1 }
+}

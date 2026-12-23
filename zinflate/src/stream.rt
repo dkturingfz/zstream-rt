@@ -63,6 +63,16 @@ impl Inflate {
         }
     }
 
+    /// Starts a new stream, in the same memory.
+    pub fn reset(&mut self)
+        ensures { (stream : List ℕ) → self.new stream ≡ inflate stream }
+    {
+        self.state.bits = Bits { word: 0, count: 0 };
+        self.state.mode = Mode::Head;
+        self.state.end = 0;
+        self.state.sent = 0;
+    }
+
     /// Goes on with the next bytes of the stream, until these, the room in `out` or the stream runs out.
     pub fn feed(&mut self, input: &[u8], out: &mut [u8]) -> Progress
         ensures read { result.read ≤ length input.now }

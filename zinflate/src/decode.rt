@@ -117,12 +117,15 @@ impl State {
                 match self.bits.symbol(&self.back, input, at) {
                     Found::Symbol(symbol) => self.mode = Mode::RunExtra(literals, total, filled, symbol),
                     Found::Short => return Flow::Short,
-                    Found::Nothing => self.mode = Mode::Bad,
+                    Found::Nothing => {
+                        self.mode = Mode::Bad;
+                        return Flow::Stop;
+                    }
                 }
                 Flow::Go
             }
             Mode::RunExtra(literals, total, filled, symbol) => {
-                self.run(literals, total, filled, symbol, input, at)
+                self.repeat(literals, total, filled, symbol, input, at)
             }
             Mode::Symbol => self.symbol(input, at),
             Mode::LenExtra(symbol) => {
@@ -134,9 +137,14 @@ impl State {
             }
             Mode::Dist(len) => {
                 match self.bits.symbol(&self.back, input, at) {
-                    Found::Symbol(symbol) if symbol < 30 => self.mode = Mode::DistExtra(len, symbol),
+                    Found::Symbol(symbol) => {
+                        self.mode = if symbol < 30 { Mode::DistExtra(len, symbol) } else { Mode::Bad };
+                    }
                     Found::Short => return Flow::Short,
-                    _ => self.mode = Mode::Bad,
+                    Found::Nothing => {
+                        self.mode = Mode::Bad;
+                        return Flow::Stop;
+                    }
                 }
                 Flow::Go
             }
@@ -233,7 +241,10 @@ impl State {
                 }
             }
             Found::Short => return Flow::Short,
-            Found::Nothing => self.mode = Mode::Bad,
+            Found::Nothing => {
+                        self.mode = Mode::Bad;
+                        return Flow::Stop;
+                    }
         }
         Flow::Go
     }
@@ -261,7 +272,7 @@ impl State {
     }
 
     /// Writes the lengths that a code length symbol stands for.
-    fn run(
+    fn repeat(
         &mut self,
         literals: usize,
         total: usize,
