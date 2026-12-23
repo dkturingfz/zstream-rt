@@ -15,22 +15,22 @@ The number in a name is the level. `members` is `source` as members of 65280 byt
 
 | File | zstream | zlib | zlib-rs |
 | --- | ---: | ---: | ---: |
-| binary.1.gz | 215 | 212 | 373 |
-| binary.6.gz | 253 | 240 | 452 |
-| binary.9.gz | 257 | 237 | 451 |
-| json.1.gz | 405 | 354 | 663 |
-| json.6.gz | 362 | 322 | 565 |
-| json.9.gz | 360 | 320 | 522 |
-| members.6.gz | 483 | 374 | 868 |
-| random.1.gz | 1659 | 2111 | 3932 |
-| random.6.gz | 1685 | 2226 | 4473 |
-| random.9.gz | 1589 | 2834 | 4782 |
-| repeat.1.gz | 2095 | 3735 | 7746 |
-| repeat.6.gz | 1904 | 1801 | 1604 |
-| repeat.9.gz | 1930 | 1767 | 1576 |
-| source.1.gz | 468 | 342 | 705 |
-| source.6.gz | 548 | 399 | 786 |
-| source.9.gz | 546 | 385 | 858 |
+| binary.1.gz | 231 | 208 | 337 |
+| binary.6.gz | 279 | 230 | 437 |
+| binary.9.gz | 303 | 231 | 430 |
+| json.1.gz | 372 | 350 | 664 |
+| json.6.gz | 376 | 338 | 581 |
+| json.9.gz | 393 | 306 | 589 |
+| members.6.gz | 515 | 402 | 970 |
+| random.1.gz | 1711 | 2613 | 4637 |
+| random.6.gz | 1896 | 2751 | 4718 |
+| random.9.gz | 1962 | 2726 | 4719 |
+| repeat.1.gz | 2727 | 3834 | 8231 |
+| repeat.6.gz | 2431 | 2236 | 1463 |
+| repeat.9.gz | 2325 | 2236 | 1633 |
+| source.1.gz | 472 | 393 | 848 |
+| source.6.gz | 568 | 448 | 1012 |
+| source.9.gz | 657 | 417 | 1025 |
 
-The CRC takes eight bytes at a time, from tables. A Huffman code of up to ten bits is found in one look at a table, and
+The CRC takes sixteen bytes at a time, from tables. A Huffman code of up to ten bits is found in one look at a table, and
 longer ones by a search. Literals and matches are decoded from eight bytes of input at a time while there are as many.

@@ -1,18 +1,21 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Update {𝓁} ⦃this_target : ThisTarget⦄ where
 
-from Rattle.crc32.crate.needs {𝓁} use impl-Crc32-update-loop-byte-preserved-goal, impl-Crc32-update-loop-rest-preserved-goal
-from Rattle.crc32.specs.Tables use one_entry, run-chunk
+from Rattle.crc32.crate.needs {𝓁} use impl-Crc32-update-loop-byte-preserved-goal, impl-Crc32-update-words-preserved-goal
+from Rattle.crc32.specs.Tables use one_entry, run-chunks
 from Rattle.crc32.specs use run-next
 from Rattle.crc32.crate.proofs.Words {𝓁} use entry
 from native.List use take-append-drop
 
-pub impl-Crc32-update-loop-rest-preserved : impl-Crc32-update-loop-rest-preserved-goal
-impl-Crc32-update-loop-rest-preserved known =
-  let piece = known.split_first_chunk.ensures.value in
+pub impl-Crc32-update-words-preserved : impl-Crc32-update-words-preserved-goal
+impl-Crc32-update-words-preserved known =
+  let first = known.split_first_chunk-first.ensures.value in
+  let second = known.split_first_chunk-second.ensures.value in
   grind (
-    run-chunk known.loop-rest.register known.from_le_bytes.result known.in-Some.field-0.1.now known.from_le_bytes.range,
-    known.loop-rest.invariant, take-append-drop 8 known.loop-rest.rest.now)
+    run-chunks known.words.register known.from_le_bytes.result known.from_le_bytes-2.result
+      known.in-Some-split_first_chunk.field-0.1.now known.from_le_bytes.range known.from_le_bytes-2.range,
+    known.words.invariant, take-append-drop 8 known.words.rest.now,
+    take-append-drop 8 known.in-Some.field-0.1.now)
 
 pub impl-Crc32-update-loop-byte-preserved : impl-Crc32-update-loop-byte-preserved-goal
 impl-Crc32-update-loop-byte-preserved known =

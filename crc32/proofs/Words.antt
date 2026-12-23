@@ -12,7 +12,7 @@ from std.List use List
 from std.Option use some
 from std.Path use refl, ◌≡◌
 
-right : TABLES-value ≡ rows 8 8
+right : TABLES-value ≡ rows 16 8
 unfolding if◌then◌else◌ row rows shift shifts
 right = refl
 
@@ -23,12 +23,12 @@ entry = looked_up TABLES-value right
 pub shift_word-returns : shift_word-returns-goal
 shift_word-returns known =
   grind_qf (
-    eight_bytes known.args.word,
-    entry 7 _ _ _ known.element-value.is known.element-value-2.is,
-    entry 6 _ _ _ known.element-value-3.is known.element-value-4.is,
-    entry 5 _ _ _ known.element-value-5.is known.element-value-6.is,
-    entry 4 _ _ _ known.element-value-7.is known.element-value-8.is,
-    entry 3 _ _ _ known.element-value-9.is known.element-value-10.is,
-    entry 2 _ _ _ known.element-value-11.is known.element-value-12.is,
-    entry 1 _ _ _ known.element-value-13.is known.element-value-14.is,
-    entry 0 _ _ _ known.element-value-15.is known.element-value-16.is)
+    eight_bytes known.args.after known.args.word,
+    entry (known.args.after + 7) _ _ _ known.element-value.is known.element-value-2.is,
+    entry (known.args.after + 6) _ _ _ known.element-value-3.is known.element-value-4.is,
+    entry (known.args.after + 5) _ _ _ known.element-value-5.is known.element-value-6.is,
+    entry (known.args.after + 4) _ _ _ known.element-value-7.is known.element-value-8.is,
+    entry (known.args.after + 3) _ _ _ known.element-value-9.is known.element-value-10.is,
+    entry (known.args.after + 2) _ _ _ known.element-value-11.is known.element-value-12.is,
+    entry (known.args.after + 1) _ _ _ known.element-value-13.is known.element-value-14.is,
+    entry known.args.after _ _ _ known.element-value-15.is known.element-value-16.is)

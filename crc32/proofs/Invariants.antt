@@ -7,7 +7,7 @@ from RattleGenerated.Prelude use length, ◌≡◌
 
 abbrev pub impl-Crc32-update {𝓁} : impl-Crc32-update-given {𝓁, _}
 impl-Crc32-update = record {
-  loop-rest = λ now. run now.register now.rest.now ≡ run now.args.self.old now.bytes.now;
-  loop-rest-measure = λ now. length now.rest;
+  words = λ now. run now.register now.rest.now ≡ run now.args.self.old now.bytes.now;
+  words-measure = λ now. length now.rest;
   loop-byte = λ now. run now.register now.byte-iterator ≡ run now.args.self.old now.bytes.now;
 }

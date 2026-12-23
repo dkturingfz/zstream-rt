@@ -29,8 +29,11 @@ impl Crc32 {
     {
         let mut register = self.register;
         let mut rest = bytes;
-        while let Some((word, more)) = rest.split_first_chunk::<8>() {
-            register = shift_word(u64::from_le_bytes(*word) ^ register as u64);
+        'words: loop {
+            let Some((first, more)) = rest.split_first_chunk::<8>() else { break };
+            let Some((second, more)) = more.split_first_chunk::<8>() else { break };
+            register = shift_word(u64::from_le_bytes(*first) ^ register as u64, 8)
+                ^ shift_word(u64::from_le_bytes(*second), 0);
             rest = more;
         }
         for &byte in rest {
@@ -48,13 +51,13 @@ impl Crc32 {
 }
 
 /// `TABLES[n][byte]` is `byte` after `8 * (n + 1)` shifts.
-const TABLES: [[u32; 256]; 8] = {
-    let mut tables = [[0; 256]; 8];
+const TABLES: [[u32; 256]; 16] = {
+    let mut tables = [[0; 256]; 16];
     let mut byte = 0;
     while byte < 256 {
         let mut register = byte as u32;
         let mut n = 0;
-        while n < 8 {
+        while n < 16 {
             let mut bit = 0;
             while bit < 8 {
                 register = if register % 2 == 1 { register >> 1 ^ 0xedb8_8320 } else { register >> 1 };
@@ -68,16 +71,18 @@ const TABLES: [[u32; 256]; 8] = {
     tables
 };
 
-/// All 64 bits of `word` shifted out, a byte in each table
-fn shift_word(word: u64) -> u32
-    ensures { result ≡ specs.shifts 64 word }
+/// `word` after `64 + 8 * after` shifts, a byte in each table
+#[inline(always)]
+fn shift_word(word: u64, after: usize) -> u32
+    requires few { after ≤ 8 }
+    ensures { result ≡ specs.shifts (8 + 8 * (after + 7)) word }
 {
-    TABLES[7][(word % 256) as usize]
-        ^ TABLES[6][((word >> 8) % 256) as usize]
-        ^ TABLES[5][((word >> 16) % 256) as usize]
-        ^ TABLES[4][((word >> 24) % 256) as usize]
-        ^ TABLES[3][((word >> 32) % 256) as usize]
-        ^ TABLES[2][((word >> 40) % 256) as usize]
-        ^ TABLES[1][((word >> 48) % 256) as usize]
-        ^ TABLES[0][(word >> 56) as usize]
+    TABLES[after + 7][(word % 256) as usize]
+        ^ TABLES[after + 6][((word >> 8) % 256) as usize]
+        ^ TABLES[after + 5][((word >> 16) % 256) as usize]
+        ^ TABLES[after + 4][((word >> 24) % 256) as usize]
+        ^ TABLES[after + 3][((word >> 32) % 256) as usize]
+        ^ TABLES[after + 2][((word >> 40) % 256) as usize]
+        ^ TABLES[after + 1][((word >> 48) % 256) as usize]
+        ^ TABLES[after][(word >> 56) as usize]
 }

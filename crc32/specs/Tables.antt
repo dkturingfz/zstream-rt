@@ -158,31 +158,41 @@ in-rows zero bits i r h = absurd (none-ne-some _ h)
 in-rows (suc count) bits zero r h = sym (some-injective _ _ h) ∙ ap (λ b. row 256 b 0) (here bits)
 in-rows (suc count) bits (suc i) r h = in-rows count (bits + 8) i r h ∙ ap (λ b. row 256 b 0) (next_row bits i)
 
-pub looked_up : (tables : List (List ℕ)) → tables ≡ rows 8 8 → (i x : ℕ) (r : List ℕ) (v : ℕ)
+pub looked_up : (tables : List (List ℕ)) → tables ≡ rows 16 8 → (i x : ℕ) (r : List ℕ) (v : ℕ)
     → get_elem? tables i ≡ some r → get_elem? r x ≡ some v → v ≡ shifts (8 + 8 * i) x
 looked_up tables t i x r v h k =
-  let same : r ≡ row 256 (8 + 8 * i) 0 = in-rows 8 8 i r (ap (λ t. get_elem? t i) (sym t) ∙ h) in
+  let same : r ≡ row 256 (8 + 8 * i) 0 = in-rows 16 8 i r (ap (λ t. get_elem? t i) (sym t) ∙ h) in
   in-row 256 (8 + 8 * i) 0 x v (ap (λ r. get_elem? r x) (sym same) ∙ k) ∙ ap (shifts (8 + 8 * i)) (start x)
 
+first_byte : (i j w rest : ℕ) → j ≡ i + 1 → w / 256 ≡ rest
+    → shifts (8 + 8 * j) w ≡ bit_xor (shifts (8 + 8 * j) (w % 256)) (shifts (8 + 8 * i) rest)
+first_byte i j w rest next e =
+  let long : 8 + 8 * j ≡ 8 + (8 + 8 * i) = omega in
+  ap (λ k. shifts k w) long
+    ∙ shifts-byte (8 + 8 * i) w
+    ∙ both (ap (λ k. shifts k (w % 256)) (sym long)) (ap (shifts (8 + 8 * i)) e)
+
 -- `a` is what the bytes before `w` do.
-one_byte : (a n w rest : ℕ) → w / 256 ≡ rest
-    → bit_xor a (shifts (8 + n) w) ≡ bit_xor (bit_xor a (shifts (8 + n) (w % 256))) (shifts n rest)
-one_byte a n w rest e =
-  ap (bit_xor a) (shifts-byte n w ∙ ap (λ r. bit_xor (shifts (8 + n) (w % 256)) (shifts n r)) e)
+one_byte : (a i j w rest : ℕ) → j ≡ i + 1 → w / 256 ≡ rest
+    → bit_xor a (shifts (8 + 8 * j) w) ≡ bit_xor (bit_xor a (shifts (8 + 8 * j) (w % 256))) (shifts (8 + 8 * i) rest)
+one_byte a i j w rest next e =
+  ap (bit_xor a) (first_byte i j w rest next e)
     ∙ sym (bit_xor_assoc a _ _)
 
-pub eight_bytes : (w : ℕ) → shifts 64 w
+pub eight_bytes : (n w : ℕ) → shifts (8 + 8 * (n + 7)) w
     ≡ bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor
-        (shifts 64 (w % 256)) (shifts 56 (w / 2 ^ 8 % 256))) (shifts 48 (w / 2 ^ 16 % 256))) (shifts 40 (w / 2 ^ 24 % 256)))
-        (shifts 32 (w / 2 ^ 32 % 256))) (shifts 24 (w / 2 ^ 40 % 256))) (shifts 16 (w / 2 ^ 48 % 256))) (shifts 8 (w / 2 ^ 56))
-eight_bytes w =
-  shifts-byte 56 w
-    ∙ one_byte _ 48 (w / 2 ^ 8) (w / 2 ^ 16) omega
-    ∙ one_byte _ 40 (w / 2 ^ 16) (w / 2 ^ 24) omega
-    ∙ one_byte _ 32 (w / 2 ^ 24) (w / 2 ^ 32) omega
-    ∙ one_byte _ 24 (w / 2 ^ 32) (w / 2 ^ 40) omega
-    ∙ one_byte _ 16 (w / 2 ^ 40) (w / 2 ^ 48) omega
-    ∙ one_byte _ 8 (w / 2 ^ 48) (w / 2 ^ 56) omega
+        (shifts (8 + 8 * (n + 7)) (w % 256)) (shifts (8 + 8 * (n + 6)) (w / 2 ^ 8 % 256)))
+        (shifts (8 + 8 * (n + 5)) (w / 2 ^ 16 % 256))) (shifts (8 + 8 * (n + 4)) (w / 2 ^ 24 % 256)))
+        (shifts (8 + 8 * (n + 3)) (w / 2 ^ 32 % 256))) (shifts (8 + 8 * (n + 2)) (w / 2 ^ 40 % 256)))
+        (shifts (8 + 8 * (n + 1)) (w / 2 ^ 48 % 256))) (shifts (8 + 8 * n) (w / 2 ^ 56))
+eight_bytes n w =
+  first_byte (n + 6) (n + 7) w (w / 2 ^ 8) omega omega
+    ∙ one_byte _ (n + 5) (n + 6) (w / 2 ^ 8) (w / 2 ^ 16) omega omega
+    ∙ one_byte _ (n + 4) (n + 5) (w / 2 ^ 16) (w / 2 ^ 24) omega omega
+    ∙ one_byte _ (n + 3) (n + 4) (w / 2 ^ 24) (w / 2 ^ 32) omega omega
+    ∙ one_byte _ (n + 2) (n + 3) (w / 2 ^ 32) (w / 2 ^ 40) omega omega
+    ∙ one_byte _ (n + 1) (n + 2) (w / 2 ^ 40) (w / 2 ^ 48) omega omega
+    ∙ one_byte _ n (n + 1) (w / 2 ^ 48) (w / 2 ^ 56) omega omega
 
 -- one byte in the first table
 pub one_entry : (c x v : ℕ) → x < 256 → v ≡ shifts 8 (bit_xor (c % 256) x)
@@ -206,3 +216,15 @@ pub run-chunk : (c w : ℕ) (rest : List ℕ) → w < 2 ^ 64
 run-chunk c w rest h =
   run-append c (little_endian 8 w) rest
     ∙ ap (λ r. run r rest) (run-word 8 c w h ∙ ap (shifts 64) (bit_xor_comm c w))
+
+-- Two words, of which the first has the second after it
+pub run-chunks : (c v w : ℕ) (rest : List ℕ) → v < 2 ^ 64 → w < 2 ^ 64
+    → run c (little_endian 8 v ++ (little_endian 8 w ++ rest))
+      ≡ run (bit_xor (shifts (8 + 8 * (8 + 7)) (bit_xor v c)) (shifts (8 + 8 * (0 + 7)) w)) rest
+run-chunks c v w rest h k =
+  run-chunk c v (little_endian 8 w ++ rest) h
+    ∙ run-chunk (shifts 64 (bit_xor v c)) w rest k
+    ∙ ap (λ r. run r rest) (
+      shifts-bit_xor 64 w (shifts 64 (bit_xor v c))
+        ∙ bit_xor_comm _ _
+        ∙ ap (λ x. bit_xor x (shifts 64 w)) (sym (shifts-add 64 64 (bit_xor v c))))
