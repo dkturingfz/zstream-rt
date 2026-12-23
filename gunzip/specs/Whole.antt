@@ -294,7 +294,7 @@ expect_leaves (x ∷ xs) n (y ∷ r) h = go (y == x) (expect_leaves xs n r omega
     go true k = k
     go false k = tt
 
-inflate_leaves : (n : ℕ) (r : List ℕ) → length r ≤ n → Leaves n (inflate r)
+pub inflate_leaves : (n : ℕ) (r : List ℕ) → length r ≤ n → Leaves n (inflate r)
 unfolding and_then Leaves inflate
 inflate_leaves n r h = go (blocks (bits r))
   where

@@ -21,5 +21,5 @@ pub from Rattle.lemmas.specs.Chained.Huffman use whole
 pub from Rattle.lemmas.specs.HeaderLaws use AllLe
 pub from native.List use get_or
 pub from State use
-    Fine, IsClean, Runs_to, SameButBack, SameButCodes, Sends, Slides, Steps, Stops, Suits, TakesNumber, TakesSymbol, rank,
+    Fine, IsClean, Leaves, Runs_to, SameButBack, SameButCodes, Sends, Slides, Steps, Stops, Suits, TakesNumber, TakesSymbol, rank,
     future, place_of

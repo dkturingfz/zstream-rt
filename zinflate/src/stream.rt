@@ -83,6 +83,7 @@ impl Inflate {
               ≡ specs.prepend (take result.wrote out.new) (self.new (drop result.read input.now ++ rest))
         }
         ensures status { specs.Stops (length input.now) (length out.new) self.new result }
+        ensures leaves { specs.Leaves self.new }
     {
         self.state.feed(input, out)
     }

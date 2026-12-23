@@ -154,7 +154,7 @@ trailer_step (suc (suc (suc (suc (suc (suc (suc (suc at)))))))) c n x r h = absu
 
 -- ---- the body
 
-prepend_none : (a : Answer) → prepend [] a ≡ a
+pub prepend_none : (a : Answer) → prepend [] a ≡ a
 unfolding prepend
 prepend_none none = refl
 prepend_none (some xs) = refl

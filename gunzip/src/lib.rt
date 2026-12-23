@@ -10,6 +10,8 @@ use core::marker::Model;
 use crc32::Crc32;
 use zinflate::{Inflate, Status as Stop};
 
+ghost { from std.Option use none, some };
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     /// All of the input is taken. If the file ends here, `is_complete` says whether it is whole.
@@ -55,7 +57,7 @@ const COMMENT: u8 = 16;
 const HEADER_CRC: u8 = 2;
 
 #[derive(Drop)]
-pub struct Gunzip {
+pub struct State {
     mode: Mode,
     flags: u8,
     /// Of the header so far, or of the member's output so far
@@ -63,12 +65,17 @@ pub struct Gunzip {
     /// The length of the member's output so far, modulo 2^32
     size: u32,
     body: Inflate,
-    ghost fine: { specs.Fine mode crc },
+}
+
+#[derive(Drop)]
+pub struct Gunzip {
+    state: State,
+    ghost fine: { specs.Fine state },
 }
 
 impl Model for Gunzip {
     ghost Value = { List ℕ → Option (List ℕ) };
-    ghost Gunzip = { λ mode flags crc size body. specs.rest_of mode flags crc size body };
+    ghost Gunzip = { λ state. specs.future state };
 }
 
 impl Gunzip {
@@ -76,11 +83,13 @@ impl Gunzip {
         ensures { (file : List ℕ) → result file ≡ specs.gunzip file }
     {
         Gunzip {
-            mode: Mode::Fixed(0, false),
-            flags: 0,
-            crc: Crc32::new(),
-            size: 0,
-            body: Inflate::new(),
+            state: State {
+                mode: Mode::Fixed(0, false),
+                flags: 0,
+                crc: Crc32::new(),
+                size: 0,
+                body: Inflate::new(),
+            },
         }
     }
 
@@ -89,7 +98,7 @@ impl Gunzip {
         ensures yes { result ≡ true → self.now [] ≡ some [] }
         ensures no { result ≡ false → self.now [] ≡ none }
     {
-        match self.mode {
+        match self.state.mode {
             Mode::Fixed(0, any) => any,
             _ => false,
         }
@@ -106,6 +115,16 @@ impl Gunzip {
         }
         ensures status { specs.Stops (length input.now) (length out.new) self.new result }
     {
+        self.state.feed(input, out)
+    }
+}
+
+impl State {
+    fn feed(&mut self, input: &[u8], out: &mut [u8]) -> Progress
+        requires { specs.Fine self.old }
+        ensures fed { specs.Feeds input.now self.old self.new result.read out.new result.wrote }
+        ensures status { specs.Stops (length input.now) (length out.new) (specs.future self.new) result }
+    {
         let (mut read, mut wrote) = (0, 0);
         'parts: loop {
             let status = match self.mode {
@@ -114,7 +133,7 @@ impl Gunzip {
                     let part = self.body.feed(input.split_at(read).1, out.split_at_mut(wrote).1);
                     let written = out.split_at(wrote).1.split_at(part.wrote).0;
                     self.crc.update(written);
-                    self.size = self.size.wrapping_add(part.wrote as u32);
+                    self.size = self.size.wrapping_add((part.wrote % 0x1_0000_0000) as u32);
                     read += part.read;
                     wrote += part.wrote;
                     match part.status {
@@ -145,8 +164,9 @@ impl Gunzip {
 
     /// Takes one byte that isn't a member's body.
     fn byte(&mut self, byte: u8)
-        requires { specs.IsByte self.old.mode }
-        ensures { (rest : List ℕ) → self.old (byte ∷ rest) ≡ self.new rest }
+        requires fine { specs.Fine self.old }
+        requires taken { specs.IsByte self.old.mode }
+        ensures { specs.Takes self.old byte self.new }
     {
         let in_header = match self.mode {
             Mode::HeaderCrc(_) | Mode::Trailer(_) => false,
@@ -157,21 +177,14 @@ impl Gunzip {
         }
         self.mode = match self.mode {
             Mode::Fixed(at, _) => {
-                let fits = match at {
-                    0 => byte == 0x1f,
-                    1 => byte == 0x8b,
-                    2 => byte == 8,
-                    3 => {
-                        self.flags = byte;
-                        byte < 32
-                    }
-                    _ => true,
-                };
-                if !fits {
+                if at == 3 {
+                    self.flags = byte;
+                }
+                if !fits(at, byte) {
                     Mode::Bad
                 } else if at < 9 {
                     Mode::Fixed(at + 1, false)
-                } else if self.flags & EXTRA != 0 {
+                } else if has(self.flags, EXTRA) {
                     Mode::ExtraLow
                 } else {
                     self.after_extra()
@@ -186,7 +199,7 @@ impl Gunzip {
             Mode::Name => if byte == 0 { self.after_name() } else { Mode::Name },
             Mode::Comment => if byte == 0 { self.after_comment() } else { Mode::Comment },
             Mode::HeaderCrc(at) => {
-                if byte != (self.crc.value() >> (8 * at)) as u8 {
+                if byte != ((self.crc.value() >> (8 * at)) % 256) as u8 {
                     Mode::Bad
                 } else if at == 0 {
                     Mode::HeaderCrc(1)
@@ -196,7 +209,7 @@ impl Gunzip {
             }
             Mode::Trailer(at) => {
                 let number = if at < 4 { self.crc.value() } else { self.size };
-                if byte != (number >> (8 * (at % 4))) as u8 {
+                if byte != ((number >> (8 * (at % 4))) % 256) as u8 {
                     Mode::Bad
                 } else if at < 7 {
                     Mode::Trailer(at + 1)
@@ -209,22 +222,51 @@ impl Gunzip {
         };
     }
 
-    fn after_extra(&mut self) -> Mode {
-        if self.flags & NAME != 0 { Mode::Name } else { self.after_name() }
+    fn after_extra(&mut self) -> Mode
+        ensures { specs.Enters specs.after_extra self.old result self.new }
+    {
+        if has(self.flags, NAME) { Mode::Name } else { self.after_name() }
     }
 
-    fn after_name(&mut self) -> Mode {
-        if self.flags & COMMENT != 0 { Mode::Comment } else { self.after_comment() }
+    fn after_name(&mut self) -> Mode
+        ensures { specs.Enters specs.after_name self.old result self.new }
+    {
+        if has(self.flags, COMMENT) { Mode::Comment } else { self.after_comment() }
     }
 
-    fn after_comment(&mut self) -> Mode {
-        if self.flags & HEADER_CRC != 0 { Mode::HeaderCrc(0) } else { self.start_body() }
+    fn after_comment(&mut self) -> Mode
+        ensures { specs.Enters specs.after_comment self.old result self.new }
+    {
+        if has(self.flags, HEADER_CRC) { Mode::HeaderCrc(0) } else { self.start_body() }
     }
 
-    fn start_body(&mut self) -> Mode {
+    fn start_body(&mut self) -> Mode
+        ensures { specs.Enters (λ _ _. specs.content) self.old result self.new }
+    {
         self.crc = Crc32::new();
         self.size = 0;
         self.body.reset();
         Mode::Body
     }
+}
+
+/// Whether `byte` may be byte `at` of a header
+fn fits(at: usize, byte: u8) -> bool
+    ensures { result ≡ specs.fits at byte }
+{
+    match at {
+        0 => byte == 0x1f,
+        1 => byte == 0x8b,
+        2 => byte == 8,
+        3 => byte < 32,
+        _ => true,
+    }
+}
+
+/// Whether the bit of the flags with the value `bit` is set
+fn has(flags: u8, bit: u8) -> bool
+    requires { 0 < bit }
+    ensures { result ≡ specs.flag bit flags }
+{
+    flags / bit % 2 == 1
 }

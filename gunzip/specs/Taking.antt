@@ -1,0 +1,382 @@
+-- What each byte outside of the body does to the decoder.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.crc32.specs use ones, run
+from Rattle.format.specs.Deflate use inflate
+from Rattle.format.specs.Parser use and_then, expect, next, times, if◌then◌else◌, ◌<?◌, ◌==◌
+from Rattle.gunzip.specs.Reference use flag, gunzip, text
+from Rattle.gunzip.specs.Whole use gunzip_is, inflate_leaves
+from Rattle.gunzip.specs.Whole use Leaves as Under
+from Rattle.zinflate.specs.State use Leaves
+from Rattle.gunzip.specs.Rest use
+    extra_high, extra_low, Answer, after_comment, after_extra, after_fixed, after_name, body_from, check_from, comment_from, content, extra_from, fits,
+    fixed_from, flags_after, members, name_from, prepend, trailer_from
+from Rattle.gunzip.specs.State use Enters, Suits, Takes, fixed_rest, future, rest_of
+from Rattle.gunzip.specs.Steps use
+    byte_of, check_step, comment_step, extra_ends, extra_step, fixed_ends, fixed_step, high_step, low_step, name_step,
+    start_step, trailer_step
+from Rattle.gunzip.types use Mode, State
+from Rattle.lemmas.specs.Base use ap, inl, inr, length, no_eqb, refl, subst, sym, yes_eqb, ◌∙◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.lemmas.specs.Words use pick_no, pick_yes
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- the state with other values in the fields that a header changes
+abbrev pub with : Mode → (flags c : ℕ) → State → State
+with m flags c s = record { mode = m; flags = flags; crc = c; size = s.size; body = s.body; }
+
+-- The bytes of a checksum aren't summed up themselves.
+abbrev pub summed : Mode → (x c : ℕ) → ℕ
+summed (Mode.HeaderCrc at) x c = c
+summed (Mode.Trailer at) x c = c
+summed _ x c = run c (x ∷ [])
+
+pick_true : {A : Type 0} (c : Bool) (a b : A) → c ≡ true → (if c then a else b) ≡ a
+unfolding if◌then◌else◌
+pick_true c a b h = ap (λ c. if c then a else b) h
+
+pick_false : {A : Type 0} (c : Bool) (a b : A) → c ≡ false → (if c then a else b) ≡ b
+unfolding if◌then◌else◌
+pick_false c a b h = ap (λ c. if c then a else b) h
+
+-- ---- what follows a field of the header
+
+pub enters_field : (K : (flags c : ℕ) → List ℕ → Answer) (bit : ℕ) (here after : (flags c : ℕ) → List ℕ → Answer)
+    (s s' : State) (m : Mode)
+    → ((flags c : ℕ) (rest : List ℕ) → K flags c rest ≡ (if flag bit flags then here flags c rest else after flags c rest))
+    → flag bit s.flags ≡ false
+    → Enters after s m s'
+    → Enters K s m s'
+enters_field K bit here after s s' m is unset e = record {
+  fine = e.fine;
+  same = λ rest.
+    is s.flags s.crc rest
+    ∙ pick_false (flag bit s.flags) (here s.flags s.crc rest) (after s.flags s.crc rest) unset
+    ∙ e.same rest;
+}
+
+pub enters_here : (K : (flags c : ℕ) → List ℕ → Answer) (bit : ℕ) (here after : (flags c : ℕ) → List ℕ → Answer)
+    (s : State) (m : Mode)
+    → ((flags c : ℕ) (rest : List ℕ) → K flags c rest ≡ (if flag bit flags then here flags c rest else after flags c rest))
+    → flag bit s.flags ≡ true
+    → Suits m s.crc s.body
+    → ((rest : List ℕ) → here s.flags s.crc rest ≡ rest_of m s.flags s.crc s.size s.body rest)
+    → Enters K s m s
+enters_here K bit here after s m is set fine same = record {
+  fine = fine;
+  same = λ rest.
+    is s.flags s.crc rest
+    ∙ pick_true (flag bit s.flags) (here s.flags s.crc rest) (after s.flags s.crc rest) set
+    ∙ same rest;
+}
+
+pub content_is : (body : List ℕ → Option (List ℕ × List ℕ)) (rest : List ℕ)
+    → ((r : List ℕ) → body r ≡ inflate r)
+    → content rest ≡ body_from body ones 0 rest
+content_is body rest is = ap (λ a. body_from (λ _. a) ones 0 rest) (sym (is rest))
+
+pub starts_body : (body : List ℕ → Option (List ℕ × List ℕ)) → ((r : List ℕ) → body r ≡ inflate r) → Leaves body
+unfolding Under
+starts_body body is rest out left e =
+    subst (Under (length rest)) (sym (is rest) ∙ e) (inflate_leaves (length rest) rest omega)
+
+-- ---- the bytes
+
+not_first : (at : ℕ) (any : Bool) → at ≢ 0 → (at == 0 && any) ≡ false
+not_first at any h = grind
+
+first_is : (at : ℕ) (any : Bool) (flags c x : ℕ) (rest : List ℕ)
+    → (at ≡ 0 → c ≡ ones)
+    → fixed_rest at any flags c (x ∷ rest) ≡ fixed_from (10 - at) flags c (x ∷ rest)
+unfolding if◌then◌else◌
+first_is zero true flags c x rest h = start_step flags x rest ∙ ap (λ c. fixed_from 10 flags c (x ∷ rest)) (sym (h refl))
+first_is zero false flags c x rest h = refl
+first_is (suc at) any flags c x rest h =
+    pick_false (suc at == 0 && any) (members (x ∷ rest)) (fixed_from (10 - suc at) flags c (x ∷ rest)) (not_first (suc at) any omega)
+
+later_is : (at flags c : ℕ) (rest : List ℕ) → fixed_rest (at + 1) false flags c rest ≡ fixed_from (10 - (at + 1)) flags c rest
+later_is at flags c rest =
+    pick_false (at + 1 == 0 && false) (members rest) (fixed_from (10 - (at + 1)) flags c rest) (not_first (at + 1) false omega)
+
+mod _ (s : State) (x : ℕ) where
+  at_mode : {m : Mode} → s.mode ≡ m → (rest : List ℕ) → future s rest ≡ rest_of m s.flags s.crc s.size s.body rest
+  at_mode is rest = ap (λ m. rest_of m s.flags s.crc s.size s.body rest) is
+
+  -- `s₁` is the state when what follows is entered, `s₂` afterwards.
+  pub takes_into : (K : (flags c : ℕ) → List ℕ → Answer) (s₁ s₂ : State) (m : Mode)
+      → Enters K s₁ m s₂
+      → ((rest : List ℕ) → future s (x ∷ rest) ≡ K s₁.flags s₁.crc rest)
+      → Takes s x (with m s₂.flags s₂.crc s₂)
+  takes_into K s₁ s₂ m e same = record { fine = e.fine; same = λ rest. same rest ∙ e.same rest; }
+
+  mod _ (at : ℕ) (any : Bool) (is : s.mode ≡ Mode.Fixed at any) (fine : Suits s.mode s.crc s.body) where
+    good : Suits (Mode.Fixed at any) s.crc s.body
+    good = subst (λ m. Suits m s.crc s.body) is fine
+
+    fixed_is : (rest : List ℕ)
+        → future s (x ∷ rest)
+          ≡ (if fits at x then fixed_from (9 - at) (flags_after at x s.flags) (run s.crc (x ∷ [])) rest else none)
+    fixed_is rest =
+        at_mode is (x ∷ rest)
+        ∙ first_is at any s.flags s.crc x rest good.1
+        ∙ ap (λ n. fixed_from n s.flags s.crc (x ∷ rest)) {x = 10 - at} {y = suc (9 - at)} (omega good.0)
+        ∙ fixed_step (9 - at) s.flags s.crc x rest
+        ∙ ap (λ k. if fits k x then fixed_from (9 - at) (flags_after k x s.flags) (run s.crc (x ∷ [])) rest else none)
+            {x = 9 - (9 - at)} {y = at} (omega good.0)
+
+    pub takes_unfit : (flags c : ℕ) → fits at x ≡ false → Takes s x (with Mode.Bad flags c s)
+    takes_unfit flags c unfit = record {
+      fine = tt;
+      same = λ rest.
+        fixed_is rest
+        ∙ pick_false (fits at x) (fixed_from (9 - at) (flags_after at x s.flags) (run s.crc (x ∷ [])) rest) none unfit;
+    }
+
+    fits_then : fits at x ≡ true → (rest : List ℕ)
+        → future s (x ∷ rest) ≡ fixed_from (9 - at) (flags_after at x s.flags) (run s.crc (x ∷ [])) rest
+    fits_then fit rest =
+        fixed_is rest
+        ∙ pick_true (fits at x) (fixed_from (9 - at) (flags_after at x s.flags) (run s.crc (x ∷ [])) rest) none fit
+
+    pub takes_fixed : fits at x ≡ true → at < 9
+        → Takes s x (with (Mode.Fixed (at + 1) false) (flags_after at x s.flags) (run s.crc (x ∷ [])) s)
+    takes_fixed fit more = record {
+      fine = (omega more, λ e. absurd (omega e));
+      same = λ rest.
+        let flags = flags_after at x s.flags in
+        let c = run s.crc (x ∷ []) in
+        fits_then fit rest
+        ∙ ap (λ n. fixed_from n flags c rest) {x = 9 - at} {y = 10 - (at + 1)} omega
+        ∙ sym (later_is at flags c rest);
+    }
+
+    pub fixed_last : fits at x ≡ true → 9 ≤ at → (rest : List ℕ)
+        → future s (x ∷ rest) ≡ after_fixed (flags_after at x s.flags) (run s.crc (x ∷ [])) rest
+    fixed_last fit last rest =
+        fits_then fit rest
+        ∙ ap (λ n. fixed_from n (flags_after at x s.flags) (run s.crc (x ∷ [])) rest) {x = 9 - at} {y = 0} (omega last)
+        ∙ fixed_ends (flags_after at x s.flags) (run s.crc (x ∷ [])) rest
+
+  pub takes_low : s.mode ≡ Mode.ExtraLow → x < 256
+      → Takes s x (with (Mode.ExtraHigh x) s.flags (run s.crc (x ∷ [])) s)
+  takes_low is small = record { fine = small; same = λ rest. at_mode is (x ∷ rest) ∙ low_step s.flags s.crc x rest; }
+
+  mod _ (low : ℕ) (is : s.mode ≡ Mode.ExtraHigh low) where
+    pub takes_high : low < 256 → x < 256 → low + 256 * x ≢ 0
+        → Takes s x (with (Mode.Extra (low + 256 * x)) s.flags (run s.crc (x ∷ [])) s)
+    takes_high h small some_left = record {
+      fine = (omega some_left, omega (h, small));
+      same = λ rest. at_mode is (x ∷ rest) ∙ high_step s.flags low s.crc x rest;
+    }
+
+    pub high_last : low + 256 * x ≡ 0 → (rest : List ℕ)
+        → future s (x ∷ rest) ≡ after_extra s.flags (run s.crc (x ∷ [])) rest
+    high_last no_left rest =
+        at_mode is (x ∷ rest)
+        ∙ high_step s.flags low s.crc x rest
+        ∙ ap (λ n. extra_from s.flags n (run s.crc (x ∷ [])) rest) no_left
+        ∙ extra_ends s.flags (run s.crc (x ∷ [])) rest
+
+  mod _ (left : ℕ) (is : s.mode ≡ Mode.Extra left) where
+    one_less : (left' : ℕ) → left ≡ suc left' → (rest : List ℕ)
+        → future s (x ∷ rest) ≡ extra_from s.flags left' (run s.crc (x ∷ [])) rest
+    one_less left' e rest =
+        at_mode is (x ∷ rest)
+        ∙ ap (λ n. extra_from s.flags n s.crc (x ∷ rest)) e
+        ∙ extra_step s.flags left' s.crc x rest
+
+    pub takes_extra : 1 ≤ left × left < 65536 → left ≢ 1
+        → Takes s x (with (Mode.Extra (left - 1)) s.flags (run s.crc (x ∷ [])) s)
+    takes_extra fine more = record { fine = omega (fine, more); same = one_less (left - 1) (omega fine); }
+
+    pub extra_last : left ≡ 1 → (rest : List ℕ) → future s (x ∷ rest) ≡ after_extra s.flags (run s.crc (x ∷ [])) rest
+    extra_last last rest = one_less 0 last rest ∙ extra_ends s.flags (run s.crc (x ∷ [])) rest
+
+  pub takes_name : s.mode ≡ Mode.Name → x ≢ 0 → Takes s x (with Mode.Name s.flags (run s.crc (x ∷ [])) s)
+  takes_name is more = record {
+    fine = tt;
+    same = λ rest.
+      at_mode is (x ∷ rest)
+      ∙ name_step s.flags s.crc x rest
+      ∙ pick_no (x == 0) (after_name s.flags (run s.crc (x ∷ [])) rest) (name_from s.flags (run s.crc (x ∷ [])) rest)
+          (no_eqb more);
+  }
+
+  pub name_last : s.mode ≡ Mode.Name → x ≡ 0 → (rest : List ℕ)
+      → future s (x ∷ rest) ≡ after_name s.flags (run s.crc (x ∷ [])) rest
+  name_last is last rest =
+      at_mode is (x ∷ rest)
+      ∙ name_step s.flags s.crc x rest
+      ∙ pick_yes (x == 0) (after_name s.flags (run s.crc (x ∷ [])) rest) (name_from s.flags (run s.crc (x ∷ [])) rest)
+          (yes_eqb last)
+
+  pub takes_comment : s.mode ≡ Mode.Comment → x ≢ 0 → Takes s x (with Mode.Comment s.flags (run s.crc (x ∷ [])) s)
+  takes_comment is more = record {
+    fine = tt;
+    same = λ rest.
+      at_mode is (x ∷ rest)
+      ∙ comment_step s.flags s.crc x rest
+      ∙ pick_no (x == 0) (after_comment s.flags (run s.crc (x ∷ [])) rest)
+          (comment_from s.flags (run s.crc (x ∷ [])) rest) (no_eqb more);
+  }
+
+  pub comment_last : s.mode ≡ Mode.Comment → x ≡ 0 → (rest : List ℕ)
+      → future s (x ∷ rest) ≡ after_comment s.flags (run s.crc (x ∷ [])) rest
+  comment_last is last rest =
+      at_mode is (x ∷ rest)
+      ∙ comment_step s.flags s.crc x rest
+      ∙ pick_yes (x == 0) (after_comment s.flags (run s.crc (x ∷ [])) rest)
+          (comment_from s.flags (run s.crc (x ∷ [])) rest) (yes_eqb last)
+
+  mod _ (at : ℕ) (is : s.mode ≡ Mode.HeaderCrc at) (less : at < 2) where
+    check_is : (rest : List ℕ)
+        → future s (x ∷ rest)
+          ≡ (if x == byte_of (bit_xor s.crc ones) at then (if at == 0 then check_from 1 s.crc rest else content rest) else none)
+    check_is rest = at_mode is (x ∷ rest) ∙ check_step at s.crc x rest less
+
+    pub takes_wrong_check : x ≢ byte_of (bit_xor s.crc ones) at → Takes s x (with Mode.Bad s.flags s.crc s)
+    takes_wrong_check wrong = record {
+      fine = tt;
+      same = λ rest.
+        check_is rest
+        ∙ pick_no (x == byte_of (bit_xor s.crc ones) at) (if at == 0 then check_from 1 s.crc rest else content rest) none
+            (no_eqb wrong);
+    }
+
+    right_check : x ≡ byte_of (bit_xor s.crc ones) at → (rest : List ℕ)
+        → future s (x ∷ rest) ≡ (if at == 0 then check_from 1 s.crc rest else content rest)
+    right_check right rest =
+        check_is rest
+        ∙ pick_yes (x == byte_of (bit_xor s.crc ones) at) (if at == 0 then check_from 1 s.crc rest else content rest) none
+            (yes_eqb right)
+
+    pub takes_check : x ≡ byte_of (bit_xor s.crc ones) at → at ≡ 0 → Takes s x (with (Mode.HeaderCrc 1) s.flags s.crc s)
+    takes_check right first = record {
+      fine = omega;
+      same = λ rest. right_check right rest ∙ pick_yes (at == 0) (check_from 1 s.crc rest) (content rest) (yes_eqb first);
+    }
+
+    pub check_last : x ≡ byte_of (bit_xor s.crc ones) at → at ≢ 0 → (rest : List ℕ) → future s (x ∷ rest) ≡ content rest
+    check_last right second rest =
+        right_check right rest ∙ pick_no (at == 0) (check_from 1 s.crc rest) (content rest) (no_eqb second)
+
+  mod _ (at : ℕ) (is : s.mode ≡ Mode.Trailer at) (less : at < 8) where
+    -- the number that the byte belongs to
+    abbrev pub sum : ℕ
+    sum = if at <? 4 then bit_xor s.crc ones else s.size
+
+    after_trailer : List ℕ → Answer
+    after_trailer rest = if at == 7 then members rest else trailer_from (at + 1) s.crc s.size rest
+
+    pub takes_wrong_trailer : x ≢ byte_of sum (at % 4) → Takes s x (with Mode.Bad s.flags s.crc s)
+    unfolding after_trailer
+    takes_wrong_trailer wrong = record {
+      fine = tt;
+      same = λ rest.
+        at_mode is (x ∷ rest)
+        ∙ trailer_step at s.crc s.size x rest less
+        ∙ pick_no (x == byte_of sum (at % 4)) (after_trailer rest) none (no_eqb wrong);
+    }
+
+    right_trailer : x ≡ byte_of sum (at % 4) → (rest : List ℕ) → future s (x ∷ rest) ≡ after_trailer rest
+    unfolding after_trailer
+    right_trailer right rest =
+        at_mode is (x ∷ rest)
+        ∙ trailer_step at s.crc s.size x rest less
+        ∙ pick_yes (x == byte_of sum (at % 4)) (after_trailer rest) none (yes_eqb right)
+
+    pub takes_trailer : x ≡ byte_of sum (at % 4) → at < 7 → Takes s x (with (Mode.Trailer (at + 1)) s.flags s.crc s)
+    unfolding after_trailer
+    takes_trailer right more = record {
+      fine = omega more;
+      same = λ rest.
+        right_trailer right rest
+        ∙ pick_no (at == 7) (members rest) (trailer_from (at + 1) s.crc s.size rest) (no_eqb omega);
+    }
+
+    pub trailer_last : (c : ℕ) → x ≡ byte_of sum (at % 4) → 7 ≤ at → c ≡ ones
+        → Takes s x (with (Mode.Fixed 0 true) s.flags c s)
+    unfolding after_trailer if◌then◌else◌
+    trailer_last c right last fresh = record {
+      fine = (omega, λ _. fresh);
+      same = λ rest.
+        right_trailer right rest ∙ pick_yes (at == 7) (members rest) (trailer_from (at + 1) s.crc s.size rest) (yes_eqb omega);
+    }
+
+-- ---- the end of the file
+
+pub ends_well : (at : ℕ) (any : Bool) (flags c : ℕ) → at ≡ 0 → any ≡ true → fixed_rest at any flags c [] ≡ some []
+unfolding if◌then◌else◌ members
+ends_well zero true flags c h e = refl
+ends_well zero false flags c h e = absurd (cc only e)
+ends_well (suc at) any flags c h e = absurd (omega h)
+
+none_of : (left flags c : ℕ) → 0 < left → fixed_from left flags c [] ≡ none
+unfolding fixed_from
+none_of zero flags c h = absurd omega
+none_of (suc n) flags c h = refl
+
+pub ends_early : (at : ℕ) (any : Bool) (flags c : ℕ) → at < 10 → (at ≡ 0 → any ≡ false) → fixed_rest at any flags c [] ≡ none
+ends_early at any flags c less h =
+    pick_false (at == 0 && any) (members []) (fixed_from (10 - at) flags c []) (grind h) ∙ none_of (10 - at) flags c omega
+
+pub ends_nowhere : (m : Mode) (s : State) → Suits m s.crc s.body
+    → ((at : ℕ) (any : Bool) → m ≡ Mode.Fixed at any → ⊥)
+    → rest_of m s.flags s.crc s.size s.body [] ≡ none
+unfolding extra_low extra_high times next text and_then expect prepend
+ends_nowhere (Mode.Fixed at any) s fine other = absurd (other at any refl)
+ends_nowhere Mode.ExtraLow s fine other = refl
+ends_nowhere (Mode.ExtraHigh low) s fine other = refl
+ends_nowhere (Mode.Extra zero) s fine other = absurd omega
+ends_nowhere (Mode.Extra (suc n)) s fine other = refl
+ends_nowhere Mode.Name s fine other = refl
+ends_nowhere Mode.Comment s fine other = refl
+ends_nowhere (Mode.HeaderCrc zero) s fine other = refl
+ends_nowhere (Mode.HeaderCrc (suc zero)) s fine other = refl
+ends_nowhere (Mode.HeaderCrc (suc (suc n))) s fine other = absurd omega
+ends_nowhere Mode.Body s fine other = go (s.body []) refl
+  where
+    go : (d : Option (List ℕ × List ℕ))
+        → s.body [] ≡ d
+        → and_then d (λ out left. prepend out (trailer_from 0 (run s.crc out) ((s.size + length out) % 2 ^ 32) left)) ≡ none
+    go none e = refl
+    go (some (out, [])) e = refl
+    go (some (out, x ∷ left)) e = absurd (omega (fine [] out (x ∷ left) e))
+ends_nowhere (Mode.Trailer zero) s fine other = refl
+ends_nowhere (Mode.Trailer (suc zero)) s fine other = refl
+ends_nowhere (Mode.Trailer (suc (suc zero))) s fine other = refl
+ends_nowhere (Mode.Trailer (suc (suc (suc zero)))) s fine other = refl
+ends_nowhere (Mode.Trailer (suc (suc (suc (suc zero))))) s fine other = refl
+ends_nowhere (Mode.Trailer (suc (suc (suc (suc (suc zero)))))) s fine other = refl
+ends_nowhere (Mode.Trailer (suc (suc (suc (suc (suc (suc zero))))))) s fine other = refl
+ends_nowhere (Mode.Trailer (suc (suc (suc (suc (suc (suc (suc zero)))))))) s fine other = refl
+ends_nowhere (Mode.Trailer (suc (suc (suc (suc (suc (suc (suc (suc n))))))))) s fine other = absurd omega
+ends_nowhere Mode.Bad s fine other = refl
+
+-- ---- what the code tests
+
+pub fits_rest : (at x : ℕ) → at ≢ 0 → at ≢ 1 → at ≢ 2 → at ≢ 3 → fits at x ≡ true
+unfolding if◌then◌else◌
+fits_rest at x h i j k = grind
+
+pub fits_is : (at x : ℕ) (b : Bool)
+    → (at ≡ 0 × b ≡ (x == 0x1f)) ⊎ ((at ≡ 1 × b ≡ (x == 0x8b)) ⊎ ((at ≡ 2 × b ≡ (x == 8)) ⊎ (at ≡ 3 × b ≡ (x <? 32))))
+    → b ≡ fits at x
+unfolding if◌then◌else◌
+fits_is at x b (inl h) = h.1 ∙ ap (λ k. fits k x) (sym h.0)
+fits_is at x b (inr (inl h)) = h.1 ∙ ap (λ k. fits k x) (sym h.0)
+fits_is at x b (inr (inr (inl h))) = h.1 ∙ ap (λ k. fits k x) (sym h.0)
+fits_is at x b (inr (inr (inr h))) = h.1 ∙ ap (λ k. fits k x) (sym h.0)
+
+pub starts : (file : List ℕ) → fixed_rest 0 false 0 ones file ≡ gunzip file
+unfolding if◌then◌else◌
+starts file = sym (gunzip_is file)
+
+pub flags_is : (at x flags f : ℕ) → (at ≡ 3 × f ≡ x) ⊎ (at ≢ 3 × f ≡ flags) → f ≡ flags_after at x flags
+flags_is at x flags f (inl h) = h.1 ∙ sym (pick_yes (at == 3) x flags (yes_eqb h.0))
+flags_is at x flags f (inr h) = h.1 ∙ sym (pick_no (at == 3) x flags (no_eqb h.0))
+
+abbrev pub is_fixed : Mode → ℕ
+is_fixed (Mode.Fixed at any) = 1
+is_fixed _ = 0

@@ -32,7 +32,8 @@ from Rattle.zinflate.crate.needs use
     stream-impl-State-feed-returns-clause-read-goal,
     stream-impl-State-feed-returns-clause-wrote-goal,
     stream-impl-State-feed-returns-clause-same-goal,
-    stream-impl-State-feed-returns-clause-status-goal
+    stream-impl-State-feed-returns-clause-status-goal,
+    stream-impl-Inflate-feed-returns-clause-leaves-goal
 from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌, ◌<◌
 from RattleGenerated.Prelude use min
 from Rattle.core.specs.Sequences.Slice.Bound use end_index, first_index
@@ -41,7 +42,7 @@ from Rattle.lemmas.specs.Paste use paste
 from Rattle.zinflate.specs.Feeding use
     Fed, ends_bad, ends_done, fed_none, fed_runs, fed_sends, fed_slides, waits
 from Rattle.zinflate.specs.Moves use future_starts
-from Rattle.zinflate.specs.State use Ends, Less, Stopped
+from Rattle.zinflate.specs.State use Ends, Less, Stopped, future_leaves
 from Rattle.zinflate.specs.Stepping use follows_refl, follows_trans
 from Rattle.zinflate.specs.Windows use is_done, moved_front, sends_paste, slides_moved, slides_none, stop_bad
 from Rattle.zinflate.types use decode-Mode as Mode
@@ -256,3 +257,6 @@ stream-impl-State-feed-returns-clause-status known =
           ])))
         ])
     ])
+
+pub stream-impl-Inflate-feed-returns-clause-leaves {𝓁} : stream-impl-Inflate-feed-returns-clause-leaves-goal {𝓁}
+stream-impl-Inflate-feed-returns-clause-leaves known = rw known.end-self (future_leaves known.borrow-feed-2.new)

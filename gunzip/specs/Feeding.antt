@@ -1,0 +1,57 @@
+-- How the parts of a call of `feed` make it up.
+
+from Prim.Native.Nat use ◌%◌, ◌+◌, ◌^◌, ◌≤◌, ℕ
+from Rattle.gunzip.specs.Rest use body_from, prepend
+from Rattle.gunzip.specs.Steps use body_step, prepend_none
+from Rattle.gunzip.specs.State use Fine, future, rest_of
+from Rattle.gunzip.specs.Whole use prepend_same
+from Rattle.gunzip.types use Mode, State
+from Rattle.crc32.specs use run
+from Rattle.zinflate.specs.Parts use Fed, fed_none, fed_part
+from Rattle.zinflate.specs.Moves use prepend as put_before
+from std.List use List, ◌++◌
+from Rattle.lemmas.specs.Base use drop, drop_at, length, length-take, take
+from std.Option use Option, none
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- From the state `a`, `s` is reached when `at` bytes of `input` are read and `wrote` bytes of `out` are written.
+abbrev pub Feeds : (input : List ℕ) (a s : State) (at : ℕ) (out : List ℕ) (wrote : ℕ) → Type 0
+Feeds = Fed future prepend Fine
+
+pub begins : (input : List ℕ) (a : State) (out : List ℕ) → Fine a → Feeds input a a 0 out 0
+begins input a out fine = fed_none future prepend Fine prepend_none prepend_same input a out fine
+
+
+body_mode : (s : State) → s.mode ≡ Mode.Body → (rest : List ℕ) → future s rest ≡ body_from s.body s.crc s.size rest
+body_mode s is rest = ap (λ m. rest_of m s.flags s.crc s.size s.body rest) is
+
+-- What the decoder of deflate reads and writes is taken up, and `s'` goes on where `body'` stands.
+pub part_fed : (input : List ℕ) (a s s' : State) (body' : List ℕ → Option (List ℕ × List ℕ))
+    (at : ℕ) (out out' : List ℕ) (wrote : ℕ) (front back xs bytes tail : List ℕ) (r w : ℕ) (c n : ℕ)
+    → Feeds input a s at out wrote
+    → s.mode ≡ Mode.Body
+    → out' ≡ front ++ back × length out' ≡ length out
+    → front ≡ take wrote out
+    → xs ≡ drop at input
+    → r ≤ length xs × w ≤ length back
+    → ((more : List ℕ) → s.body (xs ++ more) ≡ put_before (take w back) (body' (drop r xs ++ more)))
+    → c ≡ run s.crc bytes
+    → bytes ≡ take w tail
+    → tail ≡ drop wrote out'
+    → n ≡ (s.size + w) % 2 ^ 32
+    → Fine s'
+    → ((more : List ℕ) → body_from body' c n (drop r xs ++ more) ≡ future s' (drop r xs ++ more))
+    → Feeds input a s' (at + r) out' (wrote + w)
+part_fed input a s s' body' at out out' wrote front back xs bytes tail r w c n f is out_is front_is xs_is fits same c_run bytes_is tail_is n_is fine after =
+    fed_part future prepend Fine prepend_none prepend_same input a s s' at out out' wrote front back xs r w f out_is front_is xs_is
+      fits fine λ more.
+        let long : length front ≡ wrote = ap length front_is ∙ omega (length-take wrote out, f.inside) in
+        let c_is : c ≡ run s.crc (take w back) =
+          c_run ∙ ap (run s.crc) (bytes_is ∙ ap (take w) (tail_is ∙ ap (drop wrote) out_is.0 ∙ drop_at front back wrote long)) in
+        let size : (s.size + length (take w back)) % 2 ^ 32 ≡ n = omega (length-take w back, fits, n_is) in
+        body_mode s is (xs ++ more)
+        ∙ body_step s.body body' s.crc s.size (take w back) (xs ++ more) (drop r xs ++ more) (same more)
+        ∙ ap (prepend (take w back)) ((λ i. body_from body' (sym c_is i) (size i) (drop r xs ++ more)) ∙ after more)
+
+pub fails : (s : State) → s.mode ≡ Mode.Bad → (rest : List ℕ) → future s rest ≡ none
+fails s is rest = ap (λ m. rest_of m s.flags s.crc s.size s.body rest) is

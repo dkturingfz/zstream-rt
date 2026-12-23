@@ -1,0 +1,276 @@
+-- The header, the checksums and the whole decoder
+from RattleGenerated.Prelude use ThisTarget
+mod Taking ⦃this_target : ThisTarget⦄ where
+
+from Rattle.gunzip.crate.needs use
+    fits-returns-goal, impl-Gunzip-is_complete-returns-clause-no-goal, impl-Gunzip-is_complete-returns-clause-yes-goal,
+    impl-Gunzip-new-returns-goal, impl-State-after_comment-returns-goal, impl-State-after_extra-returns-goal,
+    impl-State-after_name-returns-goal, impl-State-byte-returns-goal,
+    impl-State-start_body-returns-goal
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from Rattle.crc32.specs use ones, run
+from Rattle.format.specs.Parser use if◌then◌else◌, ◌<?◌
+from Rattle.gunzip.specs.Rest use after_comment, after_extra, after_fixed, after_name, check_from, comment_from, content, extra_low, flags_after, name_from
+from Rattle.gunzip.specs.State use IsByte, Suits, future
+from Rattle.gunzip.specs.Steps use byte_of
+from Rattle.gunzip.specs.Taking use
+    check_last, comment_last, ends_early, ends_nowhere, ends_well, enters_field, enters_here, extra_last, fits_is, fits_rest, fixed_last, flags_is, content_is, is_fixed, starts, starts_body,
+    high_last, name_last, sum, summed, takes_check, takes_comment, takes_extra, takes_fixed, takes_high, takes_into,
+    takes_low, takes_name, takes_trailer, takes_unfit, takes_wrong_check, takes_wrong_trailer, trailer_last
+from Rattle.lemmas.specs.Words use pick_no, pick_yes
+from Rattle.gunzip.types use Mode
+from Rattle.lemmas.specs.Base use List, [], ap, inl, inr, no_ltb, refl, subst, sym, yes_ltb, ◌∙◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+
+pub fits-returns {𝓁} : fits-returns-goal {𝓁}
+fits-returns known =
+    let at = known.args.at in
+    let x = known.args.byte in
+    elim known.match-at.branch [
+      | inl way ↦ fits_is at x known.match-at.value (inl (way.in_0.is, way.value-is))
+      | inr (inl way) ↦ fits_is at x known.match-at.value (inr (inl (way.in_1.is, way.value-is)))
+      | inr (inr (inl way)) ↦ fits_is at x known.match-at.value (inr (inr (inl (way.in_2.is, way.value-is))))
+      | inr (inr (inr (inl way))) ↦ fits_is at x known.match-at.value (inr (inr (inr (way.in_3.is, way.value-is))))
+      | inr (inr (inr (inr way))) ↦ way.value-is ∙ sym (fits_rest at x omega omega omega omega)
+    ]
+
+pub impl-Gunzip-new-returns {𝓁} : impl-Gunzip-new-returns-goal {𝓁}
+impl-Gunzip-new-returns known = λ file. rw known.new.ensures.value (starts file)
+
+pub impl-State-after_comment-returns {𝓁} : impl-State-after_comment-returns-goal {𝓁}
+impl-State-after_comment-returns known = elim known.if-has.branch [
+  | inl way ↦ rw (way.value-is, way.end-self)
+      (enters_here after_comment 2 (λ _. check_from 0) (λ _ _. content) known.args.self.old (Mode.HeaderCrc 0)
+        (λ flags c rest. refl) (sym known.has.ensures.value ∙ way.if-has.is) omega (λ rest. refl))
+  | inr way ↦ rw way.value-is
+      (enters_field after_comment 2 (λ _. check_from 0) (λ _ _. content) known.args.self.old known.args.self.new
+        way.start_body.result (λ flags c rest. refl) (sym known.has.ensures.value ∙ way.if-has.is)
+        way.start_body.ensures.value)
+]
+
+pub impl-State-after_name-returns {𝓁} : impl-State-after_name-returns-goal {𝓁}
+impl-State-after_name-returns known = elim known.if-has.branch [
+  | inl way ↦ rw (way.value-is, way.end-self)
+      (enters_here after_name 16 comment_from after_comment known.args.self.old Mode.Comment
+        (λ flags c rest. refl) (sym known.has.ensures.value ∙ way.if-has.is) tt (λ rest. refl))
+  | inr way ↦ rw way.value-is
+      (enters_field after_name 16 comment_from after_comment known.args.self.old known.args.self.new
+        way.after_comment.result (λ flags c rest. refl) (sym known.has.ensures.value ∙ way.if-has.is)
+        way.after_comment.ensures.value)
+]
+
+pub impl-State-after_extra-returns {𝓁} : impl-State-after_extra-returns-goal {𝓁}
+impl-State-after_extra-returns known = elim known.if-has.branch [
+  | inl way ↦ rw (way.value-is, way.end-self)
+      (enters_here after_extra 8 name_from after_name known.args.self.old Mode.Name
+        (λ flags c rest. refl) (sym known.has.ensures.value ∙ way.if-has.is) tt (λ rest. refl))
+  | inr way ↦ rw way.value-is
+      (enters_field after_extra 8 name_from after_name known.args.self.old known.args.self.new
+        way.after_name.result (λ flags c rest. refl) (sym known.has.ensures.value ∙ way.if-has.is)
+        way.after_name.ensures.value)
+]
+
+pub impl-State-byte-returns {𝓁} : impl-State-byte-returns-goal {𝓁}
+impl-State-byte-returns known =
+    let s = known.args.self.old in
+    let x = known.args.byte in
+    let fine = known.requires.fine in
+    let small = known.ranges.byte in
+    let crc = known.if-in_header.self-crc in
+    let summed_is : crc ≡ summed s.mode x s.crc =
+      elim known.match-mode.branch [
+        | inl m ↦
+            let same : crc ≡ s.crc = elim known.if-in_header.branch [
+                | inl on ↦ absurd (cc only (sym m.in_header-is ∙ on.if-in_header.is))
+                | inr off ↦ off.self-crc-is
+              ] in
+            same ∙ elim m.in-HeaderCrc.is [
+              | inl h ↦ rw h.is refl
+              | inr h ↦ rw h.is refl
+            ]
+        | inr m ↦
+            let same : crc ≡ run s.crc (x ∷ []) = elim known.if-in_header.branch [
+                | inl on ↦ on.self-crc-is ∙ on.update.ensures.value
+                | inr off ↦ absurd (cc only (sym off.if-in_header.is ∙ m.in_header-is))
+              ] in
+            same ∙ elim m.in_default.is [
+              | inl h ↦ rw h.is refl
+              | inr (inl h) ↦ rw h.is refl
+              | inr (inr (inl h)) ↦ rw h.is refl
+              | inr (inr (inr (inl h))) ↦ rw h.is refl
+              | inr (inr (inr (inr (inl h)))) ↦ rw h.is refl
+              | inr (inr (inr (inr (inr (inl h))))) ↦ rw h.is refl
+              | inr (inr (inr (inr (inr (inr (inl h)))))) ↦ rw h.is refl
+              | inr (inr (inr (inr (inr (inr (inr h)))))) ↦ rw h.is refl
+            ]
+      ] in
+    let sum_at : (m : Mode) → s.mode ≡ m → crc ≡ summed m x s.crc = λ m is. summed_is ∙ ap (λ m. summed m x s.crc) is in
+    rw known.end-self (elim known.match-mode-2.branch [
+      | inl way ↦
+          let at = way.in-Fixed.field-0 in
+          let any = way.in-Fixed.field-1 in
+          let is = way.in-Fixed.is in
+          let c_is : crc ≡ run s.crc (x ∷ []) = sum_at (Mode.Fixed at any) is in
+          let f_is : way.if-at-eq3.self-flags ≡ flags_after at x s.flags = flags_is at x s.flags way.if-at-eq3.self-flags
+            (elim way.if-at-eq3.branch [
+              | inl three ↦ inl (three.if-at-eq3.is, three.self-flags-is)
+              | inr other ↦ inr (other.if-at-eq3.is, other.self-flags-is)
+            ]) in
+          rw (way.self-is, way.value-is) (elim way.if-not-fits.branch [
+            | inl bad ↦ rw (bad.self-is, bad.value-is)
+                (takes_unfit s x at any is fine way.if-at-eq3.self-flags crc (sym way.fits.ensures.value ∙ bad.if-not-fits.is))
+            | inr good ↦
+                let fit = sym way.fits.ensures.value ∙ good.if-not-fits.is in
+                rw (good.self-is, good.value-is) (elim good.if-at-lt9.branch [
+                  | inl more ↦ rw (more.self-is, more.value-is, f_is, c_is) (takes_fixed s x at any is fine fit more.if-at-lt9.is)
+                  | inr last ↦
+                      let ends : (rest : List ℕ) → future s (x ∷ rest) ≡ after_fixed way.if-at-eq3.self-flags crc rest =
+                        λ rest. rw (f_is, c_is) (fixed_last s x at any is fine fit last.if-at-lt9.is rest) in
+                      rw (last.self-is, last.value-is) (elim last.if-has.branch [
+                        | inl extra ↦ rw (extra.self-is, extra.value-is)
+                            (takes_into s x after_fixed (record { mode = s.mode; flags = way.if-at-eq3.self-flags; crc = known.if-in_header.self-crc; size = s.size; body = s.body; }) (record { mode = s.mode; flags = way.if-at-eq3.self-flags; crc = known.if-in_header.self-crc; size = s.size; body = s.body; }) Mode.ExtraLow
+                              (enters_here after_fixed 4 extra_low after_extra (record { mode = s.mode; flags = way.if-at-eq3.self-flags; crc = known.if-in_header.self-crc; size = s.size; body = s.body; }) Mode.ExtraLow (λ flags c rest. refl)
+                                (sym last.has.ensures.value ∙ extra.if-has.is) tt (λ rest. refl))
+                              ends)
+                        | inr none₁ ↦ rw (none₁.self-is, none₁.value-is)
+                            (takes_into s x after_fixed (record { mode = s.mode; flags = way.if-at-eq3.self-flags; crc = known.if-in_header.self-crc; size = s.size; body = s.body; }) none₁.borrow-after_extra.new none₁.after_extra-mode.result
+                              (enters_field after_fixed 4 extra_low after_extra (record { mode = s.mode; flags = way.if-at-eq3.self-flags; crc = known.if-in_header.self-crc; size = s.size; body = s.body; }) none₁.borrow-after_extra.new
+                                none₁.after_extra-mode.result (λ flags c rest. refl)
+                                (sym last.has.ensures.value ∙ none₁.if-has.is) none₁.after_extra-mode.ensures.value)
+                              ends)
+                      ])
+                ])
+          ])
+      | inr (inl way) ↦ rw (way.self-is, way.value-is, sum_at Mode.ExtraLow way.in-ExtraLow.is)
+          (takes_low s x way.in-ExtraLow.is small)
+      | inr (inr (inl way)) ↦
+          let low = way.in-ExtraHigh.field-0 in
+          let is = way.in-ExtraHigh.is in
+          let c_is : crc ≡ run s.crc (x ∷ []) = sum_at (Mode.ExtraHigh low) is in
+          let low_small = subst (λ m. Suits m s.crc s.body) is fine in
+          rw (way.self-is, way.value-is) (elim way.if-left-eq0.branch [
+            | inl zero₁ ↦ rw (zero₁.self-is, zero₁.value-is)
+                (takes_into s x after_extra (record { mode = s.mode; flags = s.flags; crc = known.if-in_header.self-crc; size = s.size; body = s.body; }) zero₁.borrow-after_extra-then-left-eq0.new
+                  zero₁.after_extra-mode-then-left-eq0.result zero₁.after_extra-mode-then-left-eq0.ensures.value
+                  λ rest. rw c_is (high_last s x low is (sym way.left.is ∙ zero₁.if-left-eq0.is) rest))
+            | inr more ↦ rw (more.self-is, more.value-is, way.left.is, c_is)
+                (takes_high s x low is low_small small λ e. more.if-left-eq0.is (way.left.is ∙ e))
+          ])
+      | inr (inr (inr (inl way))) ↦
+          let left = way.in-Extra.field-0 in
+          let is = way.in-Extra.is in
+          let c_is : crc ≡ run s.crc (x ∷ []) = sum_at (Mode.Extra left) is in
+          rw (way.self-is, way.value-is) (elim way.if-left-eq1.branch [
+            | inl one ↦ rw (one.self-is, one.value-is)
+                (takes_into s x after_extra (record { mode = s.mode; flags = s.flags; crc = known.if-in_header.self-crc; size = s.size; body = s.body; }) one.borrow-after_extra-then-left-eq1.new
+                  one.after_extra-mode-then-left-eq1.result one.after_extra-mode-then-left-eq1.ensures.value
+                  λ rest. rw c_is (extra_last s x left is one.if-left-eq1.is rest))
+            | inr more ↦ rw (more.self-is, more.value-is, c_is)
+                (takes_extra s x left is (subst (λ m. Suits m s.crc s.body) is fine) more.if-left-eq1.is)
+          ])
+      | inr (inr (inr (inr (inl way)))) ↦
+          let is = way.in-Name.is in
+          let c_is : crc ≡ run s.crc (x ∷ []) = sum_at Mode.Name is in
+          rw (way.self-is, way.value-is) (elim way.if-byte-eq0.branch [
+            | inl last ↦ rw (last.self-is, last.value-is)
+                (takes_into s x after_name (record { mode = s.mode; flags = s.flags; crc = known.if-in_header.self-crc; size = s.size; body = s.body; }) last.borrow-after_name.new last.after_name-mode.result
+                  last.after_name-mode.ensures.value λ rest. rw c_is (name_last s x is last.if-byte-eq0.is rest))
+            | inr more ↦ rw (more.self-is, more.value-is, c_is) (takes_name s x is more.if-byte-eq0.is)
+          ])
+      | inr (inr (inr (inr (inr (inl way))))) ↦
+          let is = way.in-Comment.is in
+          let c_is : crc ≡ run s.crc (x ∷ []) = sum_at Mode.Comment is in
+          rw (way.self-is, way.value-is) (elim way.if-byte-eq0-in-Comment.branch [
+            | inl last ↦ rw (last.self-is, last.value-is)
+                (takes_into s x after_comment (record { mode = s.mode; flags = s.flags; crc = known.if-in_header.self-crc; size = s.size; body = s.body; }) last.borrow-after_comment.new last.after_comment-mode.result
+                  last.after_comment-mode.ensures.value
+                  λ rest. rw c_is (comment_last s x is last.if-byte-eq0-in-Comment.is rest))
+            | inr more ↦ rw (more.self-is, more.value-is, c_is) (takes_comment s x is more.if-byte-eq0-in-Comment.is)
+          ])
+      | inr (inr (inr (inr (inr (inr (inl way)))))) ↦
+          let at = way.in-HeaderCrc-mode.field-0 in
+          let is = way.in-HeaderCrc-mode.is in
+          let c_is : crc ≡ s.crc = sum_at (Mode.HeaderCrc at) is in
+          let less = subst (λ m. Suits m s.crc s.body) is fine in
+          let digit : byte_of way.value.result at ≡ byte_of (bit_xor s.crc ones) at =
+            ap (λ v. byte_of v at) (way.value.ensures.value ∙ ap (λ c. bit_xor c ones) c_is) in
+          rw (way.self-is, way.value-is) (elim way.if-byte-value.branch [
+            | inl wrong ↦ rw (wrong.self-is, wrong.value-is, c_is)
+                (takes_wrong_check s x at is less λ e. wrong.if-byte-value.is (e ∙ sym digit))
+            | inr right ↦
+                let e = right.if-byte-value.is ∙ digit in
+                rw (right.self-is, right.value-is) (elim right.if-at-eq0.branch [
+                  | inl first ↦ rw (first.self-is, first.value-is, c_is) (takes_check s x at is less e first.if-at-eq0.is)
+                  | inr last ↦ rw (last.self-is, last.value-is)
+                      (takes_into s x (λ _ _. content) (record { mode = s.mode; flags = s.flags; crc = known.if-in_header.self-crc; size = s.size; body = s.body; }) last.borrow-start_body.new last.start_body-mode.result
+                        last.start_body-mode.ensures.value (check_last s x at is less e last.if-at-eq0.is))
+                ])
+          ])
+      | inr (inr (inr (inr (inr (inr (inr (inl way))))))) ↦
+          let at = way.in-Trailer.field-0 in
+          let is = way.in-Trailer.is in
+          let c_is : crc ≡ s.crc = sum_at (Mode.Trailer at) is in
+          let less = subst (λ m. Suits m s.crc s.body) is fine in
+          let number_is : way.if-at-lt4.number ≡ (if at <? 4 then bit_xor s.crc ones else s.size) =
+            elim way.if-at-lt4.branch [
+              | inl early ↦ early.number-is ∙ early.value-number.ensures.value ∙ ap (λ c. bit_xor c ones) c_is
+                  ∙ sym (pick_yes (at <? 4) (bit_xor s.crc ones) s.size (yes_ltb early.if-at-lt4.is))
+              | inr late ↦ late.number-is ∙ sym (pick_no (at <? 4) (bit_xor s.crc ones) s.size (no_ltb late.if-at-lt4.is))
+            ] in
+          let digit = ap (λ v. byte_of v (at % 4)) number_is in
+          rw (way.self-is, way.value-is) (elim way.if-byte-number.branch [
+            | inl wrong ↦ rw (wrong.self-crc-is, wrong.value-is, c_is)
+                (takes_wrong_trailer s x at is less λ e. wrong.if-byte-number.is (e ∙ sym digit))
+            | inr right ↦
+                let e = right.if-byte-number.is ∙ digit in
+                rw (right.self-crc-is, right.value-is) (elim right.if-at-lt7.branch [
+                  | inl more ↦ rw (more.self-crc-is, more.value-is, c_is) (takes_trailer s x at is less e more.if-at-lt7.is)
+                  | inr last ↦ rw (last.self-crc-is, last.value-is)
+                      (trailer_last s x at is less last.new-crc.result e last.if-at-lt7.is last.new-crc.ensures.value)
+                ])
+          ])
+      | inr (inr (inr (inr (inr (inr (inr (inr way))))))) ↦ absurd (elim way.in_default-mode.is [
+          | inl h ↦ subst IsByte h.is known.requires.taken
+          | inr h ↦ subst IsByte h.is known.requires.taken
+        ])
+    ])
+
+pub impl-Gunzip-is_complete-returns-clause-yes {𝓁} : impl-Gunzip-is_complete-returns-clause-yes-goal {𝓁}
+impl-Gunzip-is_complete-returns-clause-yes known = λ e.
+    let s = known.fields_of-self.state in
+    elim known.after-match-mode.branch [
+      | inl way ↦ rw (known.fields_of-self.is, way.in-Fixed.is)
+          (ends_well way.in-Fixed.field-0 way.in-Fixed.field-1 s.flags s.crc way.if-mode-eq0.is (sym way.value-is ∙ e))
+      | inr way ↦ absurd (cc only (sym way.value-is ∙ e))
+    ]
+
+pub impl-Gunzip-is_complete-returns-clause-no {𝓁} : impl-Gunzip-is_complete-returns-clause-no-goal {𝓁}
+impl-Gunzip-is_complete-returns-clause-no known = λ e.
+    let s = known.fields_of-self.state in
+    let fine = known.invariant_of-self.fine in
+    elim known.after-match-mode.branch [
+      | inl way ↦ rw (known.fields_of-self.is, way.in-Fixed.is)
+          (ends_early way.in-Fixed.field-0 way.in-Fixed.field-1 s.flags s.crc
+            (subst (λ m. Suits m s.crc s.body) way.in-Fixed.is fine).0 (λ _. sym way.value-is ∙ e))
+      | inr way ↦ elim way.not-in-Fixed.branch [
+          | inr two ↦ rw (known.fields_of-self.is, two.in-Fixed.is)
+              (ends_early two.in-Fixed.field-0 two.in-Fixed.field-1 s.flags s.crc
+                (subst (λ m. Suits m s.crc s.body) two.in-Fixed.is fine).0 (λ at. absurd (two.if-mode-eq0.is at)))
+          | inl one ↦ rw known.fields_of-self.is (ends_nowhere s.mode s fine λ at any is. elim one.in_default.is [
+              | inl h ↦ omega (ap is_fixed (sym is ∙ h.is))
+              | inr (inl h) ↦ omega (ap is_fixed (sym is ∙ h.is))
+              | inr (inr (inl h)) ↦ omega (ap is_fixed (sym is ∙ h.is))
+              | inr (inr (inr (inl h))) ↦ omega (ap is_fixed (sym is ∙ h.is))
+              | inr (inr (inr (inr (inl h)))) ↦ omega (ap is_fixed (sym is ∙ h.is))
+              | inr (inr (inr (inr (inr (inl h))))) ↦ omega (ap is_fixed (sym is ∙ h.is))
+              | inr (inr (inr (inr (inr (inr (inl h)))))) ↦ omega (ap is_fixed (sym is ∙ h.is))
+              | inr (inr (inr (inr (inr (inr (inr (inl h))))))) ↦ omega (ap is_fixed (sym is ∙ h.is))
+              | inr (inr (inr (inr (inr (inr (inr (inr h))))))) ↦ omega (ap is_fixed (sym is ∙ h.is))
+            ])
+        ]
+    ]
+
+pub impl-State-start_body-returns {𝓁} : impl-State-start_body-returns-goal {𝓁}
+impl-State-start_body-returns known = rw (known.end-self, known.new-crc.ensures.value) (record {
+  fine = starts_body known.borrow-reset.new known.reset.ensures.value;
+  same = λ rest. content_is known.borrow-reset.new rest known.reset.ensures.value;
+})

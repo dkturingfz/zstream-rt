@@ -1,16 +1,20 @@
 -- How the decoder's fields stand for a place in the stream, and what its functions do in these terms.
 
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌/◌, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.common.specs.Codes use Canonical, lengths_of
 from Rattle.lemmas.specs.Chained.Deflate use Decoded
 from Rattle.lemmas.specs.Chained.Huffman use decode, words
 from Rattle.lemmas.specs.HeaderLaws use AllLe
 from Rattle.lemmas.specs.Look use At
 from Rattle.format.specs.Bits use lsb
+from Rattle.format.specs.Parser use and_then
 from Rattle.zinflate.specs.Buffer use ahead
 from Rattle.zinflate.specs.Moves use Loaded, prepend
 from Rattle.zinflate.specs.Moves use future as future_of
-from Rattle.zinflate.specs.Resume use Place, resume
+from Rattle.zinflate.specs.Resume use Place, in_bytes, resume
+from native.List use length-drop
+from std.Option use none-ne-some, some-injective
+from std.Path use ap
 from Rattle.zinflate.specs.Resume use
     Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Raw, RunExtra, Runs, StoredCheck,
     StoredLen, Symbol, Triples
@@ -107,6 +111,19 @@ rest_of s bs = resume (place s) (written s) bs
 -- what is still to come, for the bytes to come
 abbrev pub future : State → List ℕ → Decoded
 future s rest = future_of (place s) (written s) s.sent s.bits.word s.bits.count rest
+
+-- What a decoder leaves over is no more than what is to come.
+abbrev pub Leaves : (List ℕ → Decoded) → Type 0
+Leaves decode = (rest out left : List ℕ) → decode rest ≡ some (out, left) → length left ≤ length rest
+
+pub future_leaves : (s : State) → Leaves (future s)
+unfolding and_then
+future_leaves s rest out left e = go (resume (place s) (written s) (ahead s.bits.word s.bits.count rest)) e
+  where
+    go : (d : Decoded) → in_bytes s.sent rest d ≡ some (out, left) → length left ≤ length rest
+    go none e = absurd (none-ne-some (out, left) e)
+    go (some (o, r)) e =
+        omega (ap length (ap (λ p. p.1) (some-injective _ (out, left) e)), length-drop (length rest - length r / 8) rest)
 
 abbrev pub Sizes : (literals total : ℕ) → Type 0
 Sizes literals total = 257 ≤ literals × literals ≤ 286 × literals < total × total ≤ literals + 30

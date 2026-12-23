@@ -3,7 +3,8 @@
 A gzip, zlib and DEFLATE decoder in [Rattle](https://github.com/anthropics/rattle) that takes its input and gives its
 output in parts, with a fixed amount of memory. It is a general library: it knows nothing of what the data is.
 
-**Work in progress. No contract in a `.rt` file has been proved yet.** See the table below.
+**Work in progress.** Every library here meets its contracts, by proof. What is left is a program that uses them, tests of
+what Rattle compiles, and speed.
 
 | Library | What it does |
 | --- | --- |
@@ -22,7 +23,8 @@ that output, and leaves a decoder that stands for the rest:
     old (input ++ rest) ≡ prepend (take wrote out) (new (drop read input ++ rest))
 
 So the parts together are what the reference gives for the whole input, however it was cut. `Gunzip` is the same, with
-`gunzip/specs/Reference.antt` as its reference. `Unzlib`'s is `Zlib.stream`, of Rattle's `examples/zlib`.
+`gunzip/specs/Reference.antt` as its reference. `Gunzip::is_complete` says whether the file may end where the decoder
+stands. `Unzlib`'s reference is `Zlib.stream`, of Rattle's `examples/zlib`.
 
 ## What is checked
 
@@ -34,7 +36,9 @@ So the parts together are what the reference gives for the whole input, however 
 | Each step of the DEFLATE decoder, loading bits, handing out output and sliding the window | Proved, of the model |
 | Each byte of a gzip file, and one member after another | Proved, of the model |
 | Each byte of a zlib stream's header and checksum | Proved, of the model |
-| The Rattle code meets its contracts | **Not yet** |
+| The Rattle code of all five libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
+| What Rattle compiles, against other decoders | **Not yet** |
+| Speed, against zlib and zlib-rs | **Not yet** |
 
 ## Many members
 
@@ -52,7 +56,9 @@ reserved flags and a wrong header CRC. `gzip` itself is more lenient about paddi
 ## Building
 
 It needs a checkout of Rattle whose compiler has been built, at `third_party/rattle`. The versions of everything else
-are in `.bazelversion` and `MODULE.bazel`.
+are in `.bazelversion` and `MODULE.bazel`. A build checks the proofs, and fails if one doesn't hold:
+
+    bazel build //zinflate //gunzip //unzlib //crc32 //adler32
 
 ## Licence
 
