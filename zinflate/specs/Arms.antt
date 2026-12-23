@@ -91,7 +91,7 @@ either_no true false h = tt
 either_no true true (inl h) = h
 either_no true true (inr h) = h
 
-set_take : (xs : List ℕ) (i v : ℕ) → i < length xs → take (i + 1) (set xs i v) ≡ take i xs ++ [ v ]
+pub set_take : (xs : List ℕ) (i v : ℕ) → i < length xs → take (i + 1) (set xs i v) ≡ take i xs ++ [ v ]
 set_take xs i v h =
     take_more (set xs i v) i 0 (omega (length-set xs i v, h))
     ∙ λ j. take-set_of_le i xs i v omega j ++ [ get_or_set xs i v h j ]

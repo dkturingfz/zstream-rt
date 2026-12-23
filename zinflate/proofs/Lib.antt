@@ -5,6 +5,7 @@ pub mod Bits
 pub mod Blocks
 pub mod Codes
 pub mod Repeat
+pub mod Step
 
 from Rattle.core.specs.Lemmas.Auto use auto
 
