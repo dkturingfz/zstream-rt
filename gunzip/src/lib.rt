@@ -63,7 +63,7 @@ pub struct Gunzip {
     /// The length of the member's output so far, modulo 2^32
     size: u32,
     body: Inflate,
-    ghost fine: { specs.Fine mode flags },
+    ghost fine: { specs.Fine mode crc },
 }
 
 impl Model for Gunzip {
@@ -145,7 +145,7 @@ impl Gunzip {
 
     /// Takes one byte that isn't a member's body.
     fn byte(&mut self, byte: u8)
-        requires { specs.IsByte self.fields_of-old.mode }
+        requires { specs.IsByte self.old.mode }
         ensures { (rest : List ℕ) → self.old (byte ∷ rest) ≡ self.new rest }
     {
         let in_header = match self.mode {

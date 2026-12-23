@@ -1,0 +1,55 @@
+-- How the decoder's fields stand for what is left to decode.
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.crc32.specs use ones
+from Rattle.format.specs.Parser use if◌then◌else◌, ◌==◌
+from Rattle.gunzip.specs.Rest use
+    Answer, body_from, check_from, comment_from, extra_from, extra_high, extra_low, fixed_from, members, name_from,
+    trailer_from
+from Rattle.gunzip.types use Mode, Progress, Status
+from std.Bool use Bool, ◌&&◌
+from std.List use List
+from std.Option use Option, none
+from std.Path use ◌≡◌
+
+abbrev pub Body : Type 0
+Body = List ℕ → Option (List ℕ × List ℕ)
+
+abbrev pub fixed_rest : (at : ℕ) (any : Bool) (flags c : ℕ) → List ℕ → Answer
+fixed_rest at any flags c rest = if at == 0 && any then members rest else fixed_from (10 - at) flags c rest
+
+-- The end of a file ends it well only right after a member.
+abbrev pub rest_of : Mode → (flags c n : ℕ) → Body → List ℕ → Answer
+rest_of (Mode.Fixed at any) flags c n body = fixed_rest at any flags c
+rest_of Mode.ExtraLow flags c n body = extra_low flags c
+rest_of (Mode.ExtraHigh low) flags c n body = extra_high flags low c
+rest_of (Mode.Extra left) flags c n body = extra_from flags left c
+rest_of Mode.Name flags c n body = name_from flags c
+rest_of Mode.Comment flags c n body = comment_from flags c
+rest_of (Mode.HeaderCrc at) flags c n body = check_from at c
+rest_of Mode.Body flags c n body = body_from body c n
+rest_of (Mode.Trailer at) flags c n body = trailer_from at c n
+rest_of Mode.Bad flags c n body = λ _. none
+
+abbrev pub Fine : Mode → (c : ℕ) → Type 0
+Fine (Mode.Fixed at any) c = at < 10 × (at ≡ 0 → c ≡ ones)
+Fine (Mode.ExtraHigh low) c = low < 256
+Fine (Mode.Extra left) c = 1 ≤ left × left < 65536
+Fine (Mode.HeaderCrc at) c = at < 2
+Fine (Mode.Trailer at) c = at < 8
+Fine _ c = Unit {0}
+
+-- One byte at a time is taken in all of these.
+abbrev pub IsByte : Mode → Type 0
+IsByte Mode.Body = ⊥
+IsByte Mode.Bad = ⊥
+IsByte _ = Unit {0}
+
+mod _ (input out : ℕ) (rest : List ℕ → Answer) where
+  abbrev pub Means : Progress → Status → Type 0
+  Means p Status.NeedInput = p.read ≡ input
+  Means p Status.NeedOutput = p.wrote ≡ out
+  Means p Status.Invalid = (left : List ℕ) → rest left ≡ none
+
+  abbrev pub Stops : Progress → Type 0
+  Stops p = Means p p.status

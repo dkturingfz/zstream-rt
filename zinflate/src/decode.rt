@@ -167,7 +167,8 @@ impl State {
 
     /// What follows the end of a block
     fn next_block(&self) -> Mode
-        ensures { result ≡ specs.after_block self.now.last }
+        ensures { specs.place_of result self.now ≡ specs.after_block self.now.last }
+        ensures easy { specs.Suits result self.now }
     {
         if self.last { Mode::Done } else { Mode::Head }
     }
@@ -242,9 +243,9 @@ impl State {
             }
             Found::Short => return Flow::Short,
             Found::Nothing => {
-                        self.mode = Mode::Bad;
-                        return Flow::Stop;
-                    }
+                self.mode = Mode::Bad;
+                return Flow::Stop;
+            }
         }
         Flow::Go
     }
@@ -252,13 +253,13 @@ impl State {
     /// Makes the code length code, and says whether it is complete.
     fn set_first(&mut self, count: usize) -> bool
         requires count { count ≤ 19 }
-        requires short { specs.AllLe 7 self.old.given }
+        requires short { specs.AllLe 7 (take count self.old.given) }
         ensures rest { specs.SameButBack self.old self.new }
-        ensures whole { result ≡ specs.whole (specs.length_code (specs.take count self.old.given)) }
+        ensures whole { result ≡ specs.whole (specs.length_code (take count self.old.given)) }
         ensures code {
             result ≡ true
             → specs.Canonical self.new.back
-              × (specs.lengths_of self.new.back ≡ specs.length_code (specs.take count self.old.given))
+              × (specs.lengths_of self.new.back ≡ specs.length_code (take count self.old.given))
         }
     {
         let mut first = [0; 19];
@@ -322,14 +323,14 @@ impl State {
     /// Makes both codes of a block, and says whether they will do.
     fn set_codes(&mut self, literals: usize, total: usize) -> bool
         requires sizes { 257 ≤ literals × literals ≤ 286 × literals < total × total ≤ literals + 30 }
-        requires short { specs.AllLe 15 self.old.lengths }
+        requires short { specs.AllLe 15 (take total self.old.lengths) }
         ensures rest { specs.SameButCodes self.old self.new }
-        ensures does { result ≡ specs.codes_do literals (specs.take total self.old.lengths) }
+        ensures does { result ≡ specs.codes_do literals (take total self.old.lengths) }
         ensures codes {
             result ≡ true
             → specs.Canonical self.new.main × specs.Canonical self.new.back
-              × (specs.lengths_of self.new.main ≡ specs.take literals (specs.take total self.old.lengths))
-              × (specs.lengths_of self.new.back ≡ specs.drop literals (specs.take total self.old.lengths))
+              × (specs.lengths_of self.new.main ≡ take literals (take total self.old.lengths))
+              × (specs.lengths_of self.new.back ≡ drop literals (take total self.old.lengths))
         }
     {
         let (main, back) = self.lengths.split_at(total).0.split_at(literals);

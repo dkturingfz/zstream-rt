@@ -186,6 +186,29 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) where
     pub ends : Ends f
     pub stops : Stopped f
 
+-- ---- making codes
+
+-- All but the second code is the same.
+pub record SameButBack (s s' : State) : Type 0 where
+  pub bits : s'.bits ≡ s.bits
+  pub mode : s'.mode ≡ s.mode
+  pub last : s'.last ≡ s.last
+  pub main : s'.main ≡ s.main
+  pub given : s'.given ≡ s.given
+  pub lengths : s'.lengths ≡ s.lengths
+  pub window : s'.window ≡ s.window
+  pub ends : s'.end ≡ s.end × s'.sent ≡ s.sent
+
+-- All but the two codes is the same.
+pub record SameButCodes (s s' : State) : Type 0 where
+  pub bits : s'.bits ≡ s.bits
+  pub mode : s'.mode ≡ s.mode
+  pub last : s'.last ≡ s.last
+  pub given : s'.given ≡ s.given
+  pub lengths : s'.lengths ≡ s.lengths
+  pub window : s'.window ≡ s.window
+  pub ends : s'.end ≡ s.end × s'.sent ≡ s.sent
+
 -- ---- output
 
 pub record Sends (s s' : State) (out : List ℕ) (wrote : ℕ) (out' : List ℕ) (n : ℕ) : Type 0 where

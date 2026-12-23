@@ -154,7 +154,7 @@ impl State {
     fn run(&mut self, input: &[u8], at: &mut usize) -> Flow
         requires fine { specs.Fine self.old }
         requires at { at.old ≤ length input.now }
-        ensures { specs.Runs input.now self.old at.old self.new at.new result }
+        ensures { specs.Runs_to input.now self.old at.old self.new at.new result }
     {
         'steps: loop {
             let flow = self.step(input, at);
