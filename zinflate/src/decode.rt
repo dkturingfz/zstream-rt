@@ -39,7 +39,8 @@ pub enum Mode {
     Bad,
 }
 
-pub const WINDOW: usize = 1 << 16;
+/// Three times as far as a match can reach, so that what is kept moves to the start only once for 64 KiB of output
+pub const WINDOW: usize = 3 << 15;
 /// The longest match
 pub const MOST: usize = 258;
 

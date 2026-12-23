@@ -415,7 +415,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       → s.mode ≡ Mode.DistExtra len k
       → Takes input s.bits at b at' (distance_extra k) v
       → distance_base k + v ≤ s.end
-      → length window' ≡ 65536
+      → length window' ≡ 98304
       → take (s.end + len) window' ≡ copy_back len (distance_base k + v) (take s.end s.window)
       → Steps input s at
           (record { bits = b; mode = Mode.Symbol; last = s.last; main = s.main; back = s.back; given = s.given;
@@ -514,7 +514,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
   -- ---- a literal, the end of a block, or a length
 
   mod _ (v : ℕ) (e : s.mode ≡ Mode.Symbol) (read : Reads input s.bits at b at' (lengths_of s.main) v)
-      (room : s.end + 258 ≤ 65536) where
+      (room : s.end + 258 ≤ 98304) where
     pub literal :
         v < 256
         → Steps input s at
@@ -753,7 +753,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       → s.mode ≡ Mode.Raw left
       → 0 < n × n ≤ left
       → at' ≡ at + n × at' ≤ length input
-      → s.end + n ≤ 65536
+      → s.end + n ≤ 98304
       → ((i x : ℕ) → get_elem? input i ≡ some x → x < 256)
       → window' ≡ paste s.end s.window (take n (drop at input))
       → Steps input s at

@@ -1,21 +1,82 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Update {𝓁} ⦃this_target : ThisTarget⦄ where
 
-from Rattle.crc32.crate.needs {𝓁} use impl-Crc32-update-loop-byte-preserved-goal, impl-Crc32-update-words-preserved-goal
-from Rattle.crc32.specs.Tables use one_entry, run-chunks
-from Rattle.crc32.specs use run-next
+from Rattle.crc32.crate.needs {𝓁} use
+    impl-Crc32-update-blocks-init-goal, impl-Crc32-update-blocks-preserved-goal, impl-Crc32-update-blocks-smaller-goal,
+    impl-Crc32-update-split_at-rest-requires-goal, impl-Crc32-update-split_at-rest-in-Some-requires-goal,
+    impl-Crc32-update-words-init-goal, impl-Crc32-update-loop-byte-preserved-goal, impl-Crc32-update-words-preserved-goal
+from Rattle.crc32.specs.Tables use fold, fold-more, last_fold, one_entry, run-chunk, run-four
+from Rattle.crc32.specs use Four, run, run-next
 from Rattle.crc32.crate.proofs.Words {𝓁} use entry
-from native.List use take-append-drop
+from Prim.Native.Nat use bit_xor, ℕ
+from native.List use drop, length, length-drop, take-append-drop
+from std.List use List
+from std.Logic use inl, inr
+from std.Option use Option, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+got : (l : List ℕ) (r : Option (ℕ × ℕ × ℕ × ℕ)) (w : ℕ × ℕ × ℕ × ℕ) → Four l r → r ≡ some w → Four l (some w)
+got l r w h e = subst (Four l) e h
+
+pub impl-Crc32-update-split_at-rest-requires : impl-Crc32-update-split_at-rest-requires-goal
+impl-Crc32-update-split_at-rest-requires known =
+    (got known.args.bytes.now _ _ known.four_words.ensures.value known.in-Some.is).0
+
+pub impl-Crc32-update-split_at-rest-in-Some-requires : impl-Crc32-update-split_at-rest-in-Some-requires-goal
+impl-Crc32-update-split_at-rest-in-Some-requires known =
+    (got known.blocks.rest.now _ _ known.four_words-e.ensures.value known.in-Some-four_words.is).0
+
+pub impl-Crc32-update-blocks-smaller : impl-Crc32-update-blocks-smaller-goal
+impl-Crc32-update-blocks-smaller known =
+    omega ((got known.blocks.rest.now _ _ known.four_words-e.ensures.value known.in-Some-four_words.is).0,
+      ap length known.split_at-rest-in-Some.ensures.rest, length-drop 32 known.blocks.rest.now)
+
+pub impl-Crc32-update-blocks-init : impl-Crc32-update-blocks-init-goal
+impl-Crc32-update-blocks-init known =
+    let w = known.in-Some.field-0 in
+    let r = known.fields_of-self.register in
+    let l = known.args.bytes.now in
+    ap (run (fold (bit_xor w.0 r) w.1 w.2 w.3)) known.split_at-rest.ensures.rest
+    ∙ sym (run-four r w.0 w.1 w.2 w.3 (drop 32 l) known.ranges-a.a known.ranges-b.b known.ranges-c.c known.ranges-d.d)
+    ∙ ap (run r) (sym (got l _ _ known.four_words.ensures.value known.in-Some.is).1)
+    ∙ ap (λ s. run s l) (sym known.fields_of-self.is)
+
+pub impl-Crc32-update-blocks-preserved : impl-Crc32-update-blocks-preserved-goal
+impl-Crc32-update-blocks-preserved known =
+    let w = known.in-Some-four_words.field-0 in
+    let b = known.blocks in
+    let r = fold b.a b.b b.c b.d in
+    let l = b.rest.now in
+    (λ i. run (fold (known.a.is i) (known.b.is i) (known.c.is i) (known.d.is i)) (known.split_at-rest-in-Some.ensures.rest i))
+    ∙ (λ i. run (fold (bit_xor w.0 (known.shift_word.ensures.value i))
+          (bit_xor w.1 (known.shift_word-in-Some.ensures.value i))
+          (bit_xor w.2 (known.shift_word-in-Some-2.ensures.value i))
+          (bit_xor w.3 (known.shift_word-in-Some-3.ensures.value i))) (drop 32 l))
+    ∙ ap (λ s. run s (drop 32 l)) (sym (fold-more b.a b.b b.c b.d w.0 w.1 w.2 w.3))
+    ∙ sym (run-four r w.0 w.1 w.2 w.3 (drop 32 l) known.ranges-e.e known.ranges-f.f known.ranges-g.g known.ranges-h.h)
+    ∙ ap (run r) (sym (got l _ _ known.four_words-e.ensures.value known.in-Some-four_words.is).1)
+    ∙ b.invariant
+
+pub impl-Crc32-update-words-init : impl-Crc32-update-words-init-goal
+impl-Crc32-update-words-init known = elim known.after-match-four_words.branch [
+    | inl way ↦
+        (λ i. run (way.register-is i) ((way.rest-is i).now))
+        ∙ ap (λ s. run s way.blocks.rest.now)
+            (last_fold way.blocks.a way.blocks.b way.blocks.c way.blocks.d _ _ _ _ _ _ _
+              way.shift_word-in-Some-4.ensures.value way.b.is way.shift_word-in-Some-5.ensures.value way.c.is
+              way.shift_word-in-Some-6.ensures.value way.d.is way.shift_word-register.ensures.value)
+        ∙ way.blocks.invariant
+    | inr way ↦
+        (λ i. run (way.register-is i) ((way.rest-is i).now)) ∙ ap (λ s. run s known.args.bytes.now) (sym known.fields_of-self.is)
+  ]
 
 pub impl-Crc32-update-words-preserved : impl-Crc32-update-words-preserved-goal
 impl-Crc32-update-words-preserved known =
-  let first = known.split_first_chunk-first.ensures.value in
-  let second = known.split_first_chunk-second.ensures.value in
+  let word = known.split_first_chunk-word.ensures.value in
   grind (
-    run-chunks known.words.register known.from_le_bytes.result known.from_le_bytes-2.result
-      known.in-Some-split_first_chunk.field-0.1.now known.from_le_bytes.range known.from_le_bytes-2.range,
-    known.words.invariant, take-append-drop 8 known.words.rest.now,
-    take-append-drop 8 known.in-Some.field-0.1.now)
+    run-chunk known.words.register known.from_le_bytes.result known.in-Some-split_first_chunk.field-0.1.now
+      known.from_le_bytes.range,
+    known.words.invariant, take-append-drop 8 known.words.rest.now)
 
 pub impl-Crc32-update-loop-byte-preserved : impl-Crc32-update-loop-byte-preserved-goal
 impl-Crc32-update-loop-byte-preserved known =

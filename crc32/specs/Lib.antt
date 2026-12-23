@@ -2,8 +2,11 @@ pub mod Tables
 
 -- CRC-32, as RFC 1952 defines it in 8: a bit at a time, on a register that starts and ends inverted.
 
-from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌-◌, ◌/◌, ◌^◌
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
 from Rattle.format.specs.Parser use if◌then◌else◌, ◌==◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from native.List use drop, length
+from std.Option use Option, none, some
 from std.List use List, [], ◌++◌, ◌∷◌
 from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
 from std.Path use ap, refl, ◌≡◌
@@ -51,3 +54,12 @@ shift-odd c h = ap (λ b. if b then bit_xor (c / 2) polynomial else c / 2) ((eqb
 pub shift-even : (c : ℕ) → ¬ (c % 2 ≡ 1) → shift c ≡ c / 2
 unfolding shift if◌then◌else◌
 shift-even c h = ap (λ b. if b then bit_xor (c / 2) polynomial else c / 2) ((eqb-eq-false_iff (c % 2) 1).1 h)
+
+-- ---- four words
+
+abbrev pub four : (a b c d : ℕ) → List ℕ → List ℕ
+four a b c d rest = little_endian 8 a ++ (little_endian 8 b ++ (little_endian 8 c ++ (little_endian 8 d ++ rest)))
+
+abbrev pub Four : List ℕ → Option (ℕ × ℕ × ℕ × ℕ) → Type 0
+Four bytes none = Unit {0}
+Four bytes (some r) = 32 ≤ length bytes × bytes ≡ four r.0 r.1 r.2 r.3 (drop 32 bytes)

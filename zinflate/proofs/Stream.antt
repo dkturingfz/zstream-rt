@@ -75,7 +75,7 @@ stream-impl-State-slide-returns known =
     rw known.end-self (elim known.if-end-lt258.branch [
       | inl way ↦ rw (way.self-window-is, way.self-end-is, way.self-sent-is) (
           let moved = way.copy_within.ensures.value in
-          let long : length way.borrow-deref_mut.new ≡ 65536 =
+          let long : length way.borrow-deref_mut.new ≡ 98304 =
             ap length (sym way.deref_mut.ensures.after) ∙ way.deref_mut.range-last_length
             ∙ ap length way.deref_mut.ensures.before ∙ known.requires.fine.sizes.0 in
           let a : first_index moved.0 ≡ known.args.self.old.end - 32768 = ap first_index moved.2 ∙ way.from.is in

@@ -1,11 +1,11 @@
--- CRC-32 eight bytes at a time, from tables. What a word shifts out is the `bit_xor` of what each of its bytes does.
+-- CRC-32 by words, from tables. What a word shifts out is the `bit_xor` of what each of its bytes does.
 
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.core.specs.Numbers.Bits use little_endian
-from Rattle.crc32.specs use polynomial, run, run-append, run-next, run-none, shift, shift-even, shift-odd, shifts
+from Rattle.crc32.specs use four, polynomial, run, run-append, run-next, run-none, shift, shift-even, shift-odd, shifts
 from native.Bits use
-    bit_xor-div-two-pow, bit_xor-mod-two-pow, bit_xor-zero, bit_xor_assoc, bit_xor_comm, bit_xor_left_comm, bit_xor_step,
-    mul-two-pow-bit_xor, zero-bit_xor
+    bit_xor-div-two-pow, bit_xor-mod-two-pow, bit_xor-zero, bit_xor_assoc, bit_xor_comm, bit_xor_left_comm,
+    bit_xor_step, mul-two-pow-bit_xor, zero-bit_xor
 from native.List use get_elem?
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -158,10 +158,10 @@ in-rows zero bits i r h = absurd (none-ne-some _ h)
 in-rows (suc count) bits zero r h = sym (some-injective _ _ h) ∙ ap (λ b. row 256 b 0) (here bits)
 in-rows (suc count) bits (suc i) r h = in-rows count (bits + 8) i r h ∙ ap (λ b. row 256 b 0) (next_row bits i)
 
-pub looked_up : (tables : List (List ℕ)) → tables ≡ rows 16 8 → (i x : ℕ) (r : List ℕ) (v : ℕ)
+pub looked_up : (tables : List (List ℕ)) → tables ≡ rows 32 8 → (i x : ℕ) (r : List ℕ) (v : ℕ)
     → get_elem? tables i ≡ some r → get_elem? r x ≡ some v → v ≡ shifts (8 + 8 * i) x
 looked_up tables t i x r v h k =
-  let same : r ≡ row 256 (8 + 8 * i) 0 = in-rows 16 8 i r (ap (λ t. get_elem? t i) (sym t) ∙ h) in
+  let same : r ≡ row 256 (8 + 8 * i) 0 = in-rows 32 8 i r (ap (λ t. get_elem? t i) (sym t) ∙ h) in
   in-row 256 (8 + 8 * i) 0 x v (ap (λ r. get_elem? r x) (sym same) ∙ k) ∙ ap (shifts (8 + 8 * i)) (start x)
 
 first_byte : (i j w rest : ℕ) → j ≡ i + 1 → w / 256 ≡ rest
@@ -217,14 +217,70 @@ run-chunk c w rest h =
   run-append c (little_endian 8 w) rest
     ∙ ap (λ r. run r rest) (run-word 8 c w h ∙ ap (shifts 64) (bit_xor_comm c w))
 
--- Two words, of which the first has the second after it
-pub run-chunks : (c v w : ℕ) (rest : List ℕ) → v < 2 ^ 64 → w < 2 ^ 64
-    → run c (little_endian 8 v ++ (little_endian 8 w ++ rest))
-      ≡ run (bit_xor (shifts (8 + 8 * (8 + 7)) (bit_xor v c)) (shifts (8 + 8 * (0 + 7)) w)) rest
-run-chunks c v w rest h k =
-  run-chunk c v (little_endian 8 w ++ rest) h
-    ∙ run-chunk (shifts 64 (bit_xor v c)) w rest k
-    ∙ ap (λ r. run r rest) (
-      shifts-bit_xor 64 w (shifts 64 (bit_xor v c))
-        ∙ bit_xor_comm _ _
-        ∙ ap (λ x. bit_xor x (shifts 64 w)) (sym (shifts-add 64 64 (bit_xor v c))))
+-- ---- four words at a time
+
+-- What four words shift out, one after the other
+unfoldable pub fold : (a b c d : ℕ) → ℕ
+fold a b c d = shifts 64 (bit_xor d (shifts 64 (bit_xor c (shifts 64 (bit_xor b (shifts 64 a))))))
+
+pub run-four : (r a b c d : ℕ) (rest : List ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → c < 2 ^ 64 → d < 2 ^ 64
+    → run r (four a b c d rest) ≡ run (fold (bit_xor a r) b c d) rest
+unfolding fold
+run-four r a b c d rest ha hb hc hd =
+    run-chunk r a _ ha ∙ run-chunk _ b _ hb ∙ run-chunk _ c _ hc ∙ run-chunk _ d rest hd
+
+shifts-swap : (m n c : ℕ) → shifts m (shifts n c) ≡ shifts n (shifts m c)
+shifts-swap m n c = sym (shifts-add n m c) ∙ ap (λ k. shifts k c) {x = n + m} {y = m + n} omega ∙ shifts-add m n c
+
+-- One word more, on both sides of a `bit_xor`
+folds : (w v x y : ℕ)
+    → shifts 64 (bit_xor (bit_xor w v) (bit_xor x y)) ≡ bit_xor (shifts 64 (bit_xor w x)) (shifts 64 (bit_xor v y))
+folds w v x y = ap (shifts 64) (swapped w v x y) ∙ shifts-bit_xor 64 (bit_xor w x) (bit_xor v y)
+
+next_fold : (w v x y z : ℕ) → z ≡ bit_xor x y
+    → shifts 64 (bit_xor (bit_xor w v) z) ≡ bit_xor (shifts 64 (bit_xor w x)) (shifts 64 (bit_xor v y))
+next_fold w v x y z e = ap (λ t. shifts 64 (bit_xor (bit_xor w v) t)) e ∙ folds w v x y
+
+fold-bit_xor : (a b c d a' b' c' d' : ℕ)
+    → fold (bit_xor a a') (bit_xor b b') (bit_xor c c') (bit_xor d d') ≡ bit_xor (fold a b c d) (fold a' b' c' d')
+unfolding fold
+fold-bit_xor a b c d a' b' c' d' =
+    next_fold d d' _ _ _ (next_fold c c' _ _ _ (next_fold b b' _ _ _ (shifts-bit_xor 64 a a')))
+
+later : (w x n : ℕ) (y : ℕ) → y ≡ shifts n x → shifts 64 (bit_xor (shifts n w) y) ≡ shifts n (shifts 64 (bit_xor w x))
+later w x n y e =
+    ap (λ t. shifts 64 (bit_xor (shifts n w) t)) e
+    ∙ ap (shifts 64) (sym (shifts-bit_xor n w x))
+    ∙ shifts-swap 64 n (bit_xor w x)
+
+fold-shifts : (n a b c d : ℕ) → fold (shifts n a) (shifts n b) (shifts n c) (shifts n d) ≡ shifts n (fold a b c d)
+unfolding fold
+fold-shifts n a b c d = later d _ n _ (later c _ n _ (later b _ n _ (shifts-swap 64 n a)))
+
+fold-first : (r : ℕ) → fold r 0 0 0 ≡ shifts 256 r
+unfolding fold
+fold-first r =
+    ap (shifts 64) (zero-bit_xor _ ∙ ap (shifts 64) (zero-bit_xor _ ∙ ap (shifts 64) (zero-bit_xor (shifts 64 r))))
+    ∙ sym (shifts-add 192 64 r ∙ ap (shifts 64) (shifts-add 128 64 r ∙ ap (shifts 64) (shifts-add 64 64 r)))
+
+-- The four words go on by themselves.
+pub fold-more : (a b c d e f g h : ℕ)
+    → fold (bit_xor e (fold a b c d)) f g h
+      ≡ fold (bit_xor e (shifts 256 a)) (bit_xor f (shifts 256 b)) (bit_xor g (shifts 256 c)) (bit_xor h (shifts 256 d))
+fold-more a b c d e f g h =
+    (λ i. fold (bit_xor e (fold a b c d)) (sym (bit_xor-zero f) i) (sym (bit_xor-zero g) i) (sym (bit_xor-zero h) i))
+    ∙ fold-bit_xor e f g h (fold a b c d) 0 0 0
+    ∙ ap (bit_xor (fold e f g h)) (fold-first (fold a b c d) ∙ sym (fold-shifts 256 a b c d))
+    ∙ sym (fold-bit_xor e f g h (shifts 256 a) (shifts 256 b) (shifts 256 c) (shifts 256 d))
+
+-- The four words of the end, step by step
+pub last_fold : (a b c d x b' y c' z d' r : ℕ)
+    → x ≡ shifts 64 a → b' ≡ bit_xor b x
+    → y ≡ shifts 64 b' → c' ≡ bit_xor c y
+    → z ≡ shifts 64 c' → d' ≡ bit_xor d z
+    → r ≡ shifts 64 d' → r ≡ fold a b c d
+unfolding fold
+last_fold a b c d x b' y c' z d' r xs bs ys cs zs ds rs =
+    let b_is = bs ∙ ap (bit_xor b) xs in
+    let c_is = cs ∙ ap (bit_xor c) (ys ∙ ap (shifts 64) b_is) in
+    rs ∙ ap (shifts 64) (ds ∙ ap (bit_xor d) (zs ∙ ap (shifts 64) c_is))

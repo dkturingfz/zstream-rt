@@ -1,6 +1,6 @@
 //! A block's prefix codes, each with a table of what its short codes stand for.
 
-use common::{Code, distance_base, distance_extra, length_base, length_extra};
+use common::{Code, distance_base, distance_extra, length_base, length_extra, reversed_byte};
 
 const SIZE: usize = 1024;
 
@@ -50,11 +50,27 @@ impl Table {
         if found != 0 {
             return found;
         }
-        let (symbol, bits) = self.code.find(word);
-        if bits == 0 {
+        self.look_long(word, kind)
+    }
+
+    /// `look` for a code of more than ten bits, by a search from the shortest of these
+    #[inline(never)]
+    fn look_long(&self, word: u64, kind: Kind) -> u32
+        requires { specs.Filled kind self.now }
+        ensures { result ≢ 0 → specs.Gives kind (specs.lengths_of self.now) result word }
+    {
+        let low = reversed_byte((word % 256) as usize);
+        let high = reversed_byte((word / 256 % 256) as usize);
+        let code = (low * 256 + high) / 2;
+        if code < self.code.used[10] || code >= self.code.used[15] {
             return 0;
         }
-        entry(kind, symbol, bits)
+        let mut length = 11;
+        while code >= self.code.used[length] {
+            length += 1;
+        }
+        let rank = (code - self.code.used[length - 1]) >> (15 - length);
+        entry(kind, self.code.sorted[self.code.first[length] as usize + rank as usize] as usize, length)
     }
 }
 

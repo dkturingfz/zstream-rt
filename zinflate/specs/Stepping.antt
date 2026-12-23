@@ -21,8 +21,8 @@ from Rattle.zinflate.types use
 
 -- what stays the same, or is known anew, in every step
 pub record Kept (s s' : State) : Type 0 where
-  pub sizes : length s'.window ≡ 65536 × length s'.given ≡ 19 × length s'.lengths ≡ 316
-  pub inside : s'.sent ≡ s.sent × s.end ≤ s'.end × s'.end ≤ 65536
+  pub sizes : length s'.window ≡ 98304 × length s'.given ≡ 19 × length s'.lengths ≡ 316
+  pub inside : s'.sent ≡ s.sent × s.end ≤ s'.end × s'.end ≤ 98304
   pub suits : Suits s'.mode s'
 
 rank_of : {m n : Mode} → m ≡ n → rank m ≡ rank n

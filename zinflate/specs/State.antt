@@ -132,7 +132,7 @@ Codes s = Filled Kind.Main s.main × Filled Kind.Back s.back
 
 -- There is room for a match.
 abbrev pub Room : State → Type 0
-Room s = s.end + 258 ≤ 65536
+Room s = s.end + 258 ≤ 98304
 
 abbrev pub Suits : Mode → State → Type 0
 Suits Mode.StoredLen s = s.bits.count % 8 ≡ 0
@@ -153,8 +153,8 @@ Suits _ s = Unit {0}
 pub record Fine (s : State) : Type 0 where
   pub clean : IsClean s.bits
   pub loaded : Loaded (place s) s.bits.word s.bits.count
-  pub sizes : length s.window ≡ 65536 × length s.given ≡ 19 × length s.lengths ≡ 316
-  pub inside : s.sent ≤ s.end × s.end ≤ 65536
+  pub sizes : length s.window ≡ 98304 × length s.given ≡ 19 × length s.lengths ≡ 316
+  pub inside : s.sent ≤ s.end × s.end ≤ 98304
   pub suits : Suits s.mode s
 
 -- how many turns a mode may take without a bit
@@ -184,7 +184,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) where
   abbrev pub Ends : Flow → Type 0
   Ends Flow.Go = Unit {0}
   Ends Flow.Short = at' ≡ length input × Waits (place s') s'.bits.word s'.bits.count
-  Ends Flow.Full = 65536 < s'.end + 258
+  Ends Flow.Full = 98304 < s'.end + 258
   Ends Flow.Stop = (s'.mode ≡ Mode.Done) ⊎ (s'.mode ≡ Mode.Bad)
 
   abbrev pub Less : Flow → Type 0

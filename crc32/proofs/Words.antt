@@ -1,18 +1,22 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Words {𝓁} ⦃this_target : ThisTarget⦄ where
 
-from Rattle.crc32.crate.needs {𝓁} use shift_word-returns-goal
+from Rattle.crc32.crate.needs {𝓁} use
+    four_words-returns-goal, four_words-returns-in_err-a-goal, four_words-returns-in_err-b-goal, four_words-returns-in_err-c-goal,
+    four_words-returns-in_err-d-goal, shift_word-returns-goal
 from Rattle.crc32.crate.contracts {𝓁} use TABLES-value
 from Rattle.crc32.specs.Tables use eight_bytes, looked_up, row, rows
-from Rattle.crc32.specs use shift, shifts
+from Rattle.crc32.specs use four, shift, shifts
 from Rattle.format.specs.Parser use if◌then◌else◌
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
-from native.List use get_elem?
-from std.List use List
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Sequences.Slice use Gets
+from native.List use drop, drop-drop, get_elem?, length, length-drop, take, take-append-drop
+from std.List use List, ◌++◌
 from std.Option use some
-from std.Path use refl, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-right : TABLES-value ≡ rows 16 8
+right : TABLES-value ≡ rows 32 8
 unfolding if◌then◌else◌ row rows shift shifts
 right = refl
 
@@ -32,3 +36,54 @@ shift_word-returns known =
     entry (known.args.after + 2) _ _ _ known.element-value-11.is known.element-value-12.is,
     entry (known.args.after + 1) _ _ _ known.element-value-13.is known.element-value-14.is,
     entry known.args.after _ _ _ known.element-value-15.is known.element-value-16.is)
+
+pub four_words-returns-in_err-a : four_words-returns-in_err-a-goal
+four_words-returns-in_err-a known = tt
+
+pub four_words-returns-in_err-b : four_words-returns-in_err-b-goal
+four_words-returns-in_err-b known = tt
+
+pub four_words-returns-in_err-c : four_words-returns-in_err-c-goal
+four_words-returns-in_err-c known = tt
+
+pub four_words-returns-in_err-d : four_words-returns-in_err-d-goal
+four_words-returns-in_err-d known = tt
+
+-- What a split gives, and its word
+abbrev Split : (l : List ℕ) (front rest : List ℕ) → Type 0
+Split l front rest = (8 ≤ length l) × ((front ≡ take 8 l) × (rest ≡ drop 8 l))
+
+next_word : (l front rest : List ℕ) (x : ℕ) → Split l front rest → little_endian 8 x ≡ front → l ≡ little_endian 8 x ++ rest
+next_word l front rest x split e =
+    sym (take-append-drop 8 l) ∙ λ i. sym (e ∙ split.1.0) i ++ sym split.1.1 i
+
+pub four_words-returns : four_words-returns-goal
+four_words-returns known =
+    let l0 = known.args.bytes.now in
+    let l1 = known.in_ok-a.field-0.1.now in
+    let l2 = known.in_ok-b.field-0.1.now in
+    let l3 = known.in_ok-c.field-0.1.now in
+    let l4 = known.in_ok-d.field-0.1.now in
+    let a = subst (Gets (8 ≤ length l0) (λ it. (it.0.now ≡ take 8 l0) × (it.1.now ≡ drop 8 l0))) known.in_ok-a.is
+      known.split_first_chunk-a.ensures.value in
+    let b = subst (Gets (8 ≤ length l1) (λ it. (it.0.now ≡ take 8 l1) × (it.1.now ≡ drop 8 l1))) known.in_ok-b.is
+      known.split_first_chunk-b.ensures.value in
+    let c = subst (Gets (8 ≤ length l2) (λ it. (it.0.now ≡ take 8 l2) × (it.1.now ≡ drop 8 l2))) known.in_ok-c.is
+      known.split_first_chunk-c.ensures.value in
+    let d = subst (Gets (8 ≤ length l3) (λ it. (it.0.now ≡ take 8 l3) × (it.1.now ≡ drop 8 l3))) known.in_ok-d.is
+      known.split_first_chunk-d.ensures.value in
+    let x = known.from_le_bytes.result in
+    let y = known.from_le_bytes-2.result in
+    let z = known.from_le_bytes-3.result in
+    let w = known.from_le_bytes-4.result in
+    let whole : l4 ≡ drop 32 l0 =
+      d.1.1 ∙ ap (drop 8) (c.1.1 ∙ ap (drop 8) (b.1.1 ∙ ap (drop 8) a.1.1))
+      ∙ ap (λ l. drop 8 (drop 8 l)) (drop-drop 8 8 l0) ∙ ap (drop 8) (drop-drop 8 16 l0) ∙ drop-drop 8 24 l0 in
+    (omega (a.0, b.0, c.0, d.0, ap length a.1.1, ap length b.1.1, ap length c.1.1, length-drop 8 l0, length-drop 8 l1,
+        length-drop 8 l2),
+      next_word l0 _ l1 x a known.from_le_bytes.ensures.value.1
+      ∙ ap (λ l. little_endian 8 x ++ l) (next_word l1 _ l2 y b known.from_le_bytes-2.ensures.value.1)
+      ∙ ap (λ l. little_endian 8 x ++ (little_endian 8 y ++ l)) (next_word l2 _ l3 z c known.from_le_bytes-3.ensures.value.1)
+      ∙ ap (λ l. little_endian 8 x ++ (little_endian 8 y ++ (little_endian 8 z ++ l)))
+          (next_word l3 _ l4 w d known.from_le_bytes-4.ensures.value.1)
+      ∙ ap (four x y z w) whole)

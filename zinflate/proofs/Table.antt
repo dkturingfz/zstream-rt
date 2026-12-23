@@ -3,20 +3,28 @@ from RattleGenerated.Prelude use ThisTarget
 mod Table ⦃this_target : ThisTarget⦄ where
 
 from Rattle.zinflate.crate.needs use
-    table-entry-cast-result-2-goal, table-entry-overflow_add-result-2-goal, table-entry-overflow_add-result-3-goal,
-    table-entry-known-15, table-entry-overflow_mul-result-2-goal, table-entry-returns-goal,
-    table-fill-entry-entry-requires-clause-few-goal, table-impl-Table-look-returns-then-found-ne0-goal,
-    table-number-overflow_add-result-goal, table-number-overflow_sub-result-goal, table-number-returns-goal,
-    table-fill-in_bounds-code-sorted-goal, table-fill-overflow_add-at-goal, table-fill-places-init-goal,
-    table-fill-places-preserved-goal, table-fill-places-smaller-goal, table-fill-symbols-init-goal,
-    table-fill-symbols-smaller-goal, table-impl-Table-set-fill-requires-clause-canonical-goal,
-    table-impl-Table-set-fill-requires-clause-right-goal, table-impl-Table-set-returns-clause-filled-goal
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+    table-impl-Table-look_long-in_bounds-self-code-sorted-goal, table-impl-Table-look_long-loop-code-init-goal,
+    table-impl-Table-look_long-loop-code-preserved-goal, table-impl-Table-look_long-returns-goal,
+    table-impl-Table-look_long-entry-requires-clause-few-goal, table-impl-Table-look_long-overflow_sub-rank-goal,
+    table-impl-Table-look_long-known-19, table-entry-cast-result-2-goal, table-entry-overflow_add-result-2-goal,
+    table-entry-overflow_add-result-3-goal, table-entry-known-15, table-entry-overflow_mul-result-2-goal,
+    table-entry-returns-goal, table-fill-entry-entry-requires-clause-few-goal,
+    table-impl-Table-look-returns-then-found-ne0-goal, table-number-overflow_add-result-goal,
+    table-number-overflow_sub-result-goal, table-number-returns-goal, table-fill-in_bounds-code-sorted-goal,
+    table-fill-overflow_add-at-goal, table-fill-places-init-goal, table-fill-places-preserved-goal,
+    table-fill-places-smaller-goal, table-fill-symbols-init-goal, table-fill-symbols-smaller-goal,
+    table-impl-Table-set-fill-requires-clause-canonical-goal, table-impl-Table-set-fill-requires-clause-right-goal,
+    table-impl-Table-set-returns-clause-filled-goal
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.common.specs.Codes use Canonical as IsSorted, Listed, lengths_of as code_lengths
 from Rattle.common.types use code-Code as Code
-from Rattle.lemmas.specs.Base use List, ap, get_elem?, get_or, inl, inr, mod-lt, pow_pos, some, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.Base use
+    List, ap, get_elem?, get_or, inl, inr, ◌≢◌, ◌⊎◌, mod-lt, pow_pos, some, subst, sym, ◌∙◌, ◌≡◌
 from Rattle.lemmas.specs.Chained.Huffman use used
-from Rattle.lemmas.specs.Limits use limit, limit-last
+from Rattle.lemmas.specs.Counts use below, place, place-lt
+from Rattle.lemmas.specs.Limits use limit, limit-last, seen
+from Rattle.lemmas.specs.Look use At
+from Rattle.lemmas.specs.Turn use turn, turn-fifteen
 from Rattle.lemmas.specs.Ops use read
 from Rattle.lemmas.specs.TableLaws use length_bounds
 from RattleGenerated.Prelude use bit_and
@@ -113,6 +121,92 @@ table-impl-Table-look-returns-then-found-ne0 known =
       known.element-self-quick.is in
     quick_finds known.args.kind (code_lengths known.args.self.now.code) known.args.self.now.quick known.args.word
       known.element-self-quick.value known.requires.quick r.1
+
+-- ---- a search for a long code
+
+pub table-impl-Table-look_long-loop-code-init {𝓁} : table-impl-Table-look_long-loop-code-init-goal {𝓁}
+table-impl-Table-look_long-loop-code-init known =
+    (omega, omega,
+      omega ((read known.args.self.now.code.used 10 _ known.element-self-code-used.is).1, known.if-code-used.is))
+
+pub table-impl-Table-look_long-loop-code-preserved {𝓁} : table-impl-Table-look_long-loop-code-preserved-goal {𝓁}
+table-impl-Table-look_long-loop-code-preserved known =
+    let used = known.args.self.now.code.used in
+    let n = known.loop-code.length in
+    let here = (read used n _ known.element-self-code-used-3.is).1 in
+    let last = (read used 15 _ known.element-self-code-used-2.is).1 in
+    let cases : (n ≡ 15) ⊎ (n ≢ 15) = omega in
+    let short : n ≢ 15 = elim cases [
+      | inl e ↦ λ _. omega (ap (λ i. get_or used i 0) e, here, last, known.loop-code-test.is,
+          known.if-code-used-else-code-used.is)
+      | inr other ↦ other
+    ] in
+    (omega (known.length.is, known.loop-code.invariant.0), omega (known.length.is, known.loop-code.invariant.1, short),
+      omega (ap (λ i. get_or used i 0) {x = known.length.result - 1} {y = n} (omega known.length.is), here,
+        known.loop-code-test.is))
+
+-- What the search found
+symbol {𝓁} : (known : table-impl-Table-look_long-known-19 {𝓁})
+    → let c = known.args.self.now.code in
+      let n = known.loop-code.length in
+      (v : ℕ) × At (code_lengths c) v n known.args.word
+        × (known.element-self-code-first.value + known.rank.result ≡ place (code_lengths c) v)
+symbol known =
+    let c = known.args.self.now.code in
+    let n = known.loop-code.length in
+    let x = known.args.word in
+    let sorted = known.requires.sorted in
+    let t = turn 15 x in
+    let code : known.code.result ≡ t =
+      known.code.is ∙ (λ i. (known.reversed_byte-low.ensures.value i * 256 + known.reversed_byte-high.ensures.value i) / 2)
+      ∙ turn-fifteen x in
+    let i = known.loop-code.invariant in
+    let low : get_or c.used (n - 1) 0 ≡ limit (code_lengths c) (n - 1) = sorted.measured (n - 1) (omega i.1) in
+    let high : get_or c.used n 0 ≡ limit (code_lengths c) n = sorted.measured n i.1 in
+    let high' = (read c.used n _ known.element-self-code-used-3.is).1 in
+    let low' = (read c.used (n - 1) _ known.element-self-code-used-4.is).1 in
+    let next : suc (n - 1) ≡ n = omega i.0 in
+    let s = seen (code_lengths c) sorted.code (n - 1) x (omega i.1) (omega (low, i.2, code))
+      (omega (ap (limit (code_lengths c)) next, high, high', known.loop-code-test.is, code)) in
+    let rank : known.rank.result ≡ (t - limit (code_lengths c) (n - 1)) / 2 ^ (15 - suc (n - 1)) =
+      known.rank.is ∙ λ j. (code j - (sym low' ∙ low) j) / 2 ^ (15 - sym next j) in
+    let first = (read c.first n _ known.element-self-code-first.is).1 in
+    (s.v, subst (λ m. At (code_lengths c) s.v m x) next s.at,
+      omega (first, sorted.first n (omega i.0) (omega i.1), ap (below (code_lengths c)) next, rank, s.placed))
+
+pub table-impl-Table-look_long-in_bounds-self-code-sorted {𝓁} : table-impl-Table-look_long-in_bounds-self-code-sorted-goal {𝓁}
+table-impl-Table-look_long-in_bounds-self-code-sorted known =
+    let s = symbol known in
+    omega (s.2, place-lt (code_lengths known.args.self.now.code) s.0 s.1.has, known.requires.sorted.few)
+
+pub table-impl-Table-look_long-overflow_sub-rank {𝓁} : table-impl-Table-look_long-overflow_sub-rank-goal {𝓁}
+table-impl-Table-look_long-overflow_sub-rank known =
+    omega ((read known.args.self.now.code.used (known.loop-code.length - 1) _ known.element-self-code-used-4.is).1,
+      known.loop-code.invariant.2)
+
+stands_for {𝓁} : (known : table-impl-Table-look_long-known-19 {𝓁}) (v : ℕ)
+    → get_elem? known.args.self.now.code.sorted (known.element-self-code-first.value + known.rank.result) ≡ some v
+    → At (code_lengths known.args.self.now.code) v known.loop-code.length known.args.word
+stands_for known v e =
+    let c = known.args.self.now.code in
+    let s = symbol known in
+    let is : v ≡ s.0 =
+      sym (read c.sorted _ v e).1 ∙ ap (λ k. get_or c.sorted k 0) s.2
+      ∙ known.requires.sorted.sorted s.0 (omega (s.1.long, known.loop-code.invariant.0)) in
+    subst (λ u. At (code_lengths c) u known.loop-code.length known.args.word) (sym is) s.1
+
+pub table-impl-Table-look_long-entry-requires-clause-few {𝓁} : table-impl-Table-look_long-entry-requires-clause-few-goal {𝓁}
+table-impl-Table-look_long-entry-requires-clause-few known =
+    omega ((stands_for known.at-cast-first known.element-self-code-sorted.value known.element-self-code-sorted.is).has,
+      known.requires.sorted.few)
+
+pub table-impl-Table-look_long-returns {𝓁} : table-impl-Table-look_long-returns-goal {𝓁}
+table-impl-Table-look_long-returns known = λ some. record {
+      symbol = known.element-self-code-sorted.value;
+      bits = known.loop-code.length;
+      at = stands_for known.at-cast-first known.element-self-code-sorted.value known.element-self-code-sorted.is;
+      stands = known.entry.ensures.value some;
+    }
 
 -- ---- the table
 

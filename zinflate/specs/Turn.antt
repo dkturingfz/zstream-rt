@@ -30,13 +30,13 @@ pub record Ready (s : State) : Type 0 where
   pub symbol : s.mode ≡ Mode.Symbol
   pub codes : Codes s
   pub room : Room s
-  pub size : length s.window ≡ 65536
+  pub size : length s.window ≡ 98304
 
 -- From the c bits of w it wrote some output, and c' bits are left, which are w'.
 pub record Turned (s : State) (w c : ℕ) (s' : State) (w' c' : ℕ) : Type 0 where
   pub state : s' ≡ grown s s'.window s'.end
-  pub range : s.end ≤ s'.end × s'.end ≤ 65536
-  pub size : length s'.window ≡ 65536
+  pub range : s.end ≤ s'.end × s'.end ≤ 98304
+  pub size : length s'.window ≡ 98304
   pub fewer : c' ≤ c
   pub word : w' ≡ w / 2 ^ (c - c')
   pub same : (rest : List ℕ)
@@ -162,7 +162,7 @@ mod _ (s : State) (ready : Ready s) (w c v n : ℕ) (enough : 15 ≤ c) (a : At 
         → d < 30
         → distance_extra d ≤ 13
         → distance_base d + w2 / 2 ^ m % 2 ^ distance_extra d ≤ s.end
-        → length window ≡ 65536
+        → length window ≡ 98304
         → end ≡ s.end + len
         → take end window ≡ copy_back len (distance_base d + w2 / 2 ^ m % 2 ^ distance_extra d) (written s)
         → Turned s w c (grown s window end) (w2 / 2 ^ m / 2 ^ distance_extra d) (c - n - e - m - distance_extra d)
@@ -266,7 +266,7 @@ mod _ (s : State) (ready : Ready s) (w c first : ℕ) (enough : 15 ≤ c) (g : G
         → 48 ≤ c
         → Gives Kind.Back (lengths_of s.back) second (w / 2 ^ (first % 64))
         → number second (w / 2 ^ (first % 64)) ≤ s.end
-        → length window ≡ 65536
+        → length window ≡ 98304
         → end ≡ s.end + number first w
         → take end window ≡ copy_back (number first w) (number second (w / 2 ^ (first % 64))) (written s)
         → Turned s w c (grown s window end) (w / 2 ^ (first % 64) / 2 ^ (second % 64)) (c - first % 64 - second % 64)

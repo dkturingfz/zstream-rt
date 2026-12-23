@@ -29,11 +29,26 @@ impl Crc32 {
     {
         let mut register = self.register;
         let mut rest = bytes;
+        if let Some((a, b, c, d)) = four_words(rest) {
+            // Each of four words goes on by itself, 32 bytes at a time, so that none waits for another.
+            let (mut a, mut b, mut c, mut d) = (a ^ register as u64, b, c, d);
+            rest = rest.split_at(32).1;
+            'blocks: loop {
+                let Some((e, f, g, h)) = four_words(rest) else { break };
+                a = e ^ shift_word(a, 24) as u64;
+                b = f ^ shift_word(b, 24) as u64;
+                c = g ^ shift_word(c, 24) as u64;
+                d = h ^ shift_word(d, 24) as u64;
+                rest = rest.split_at(32).1;
+            }
+            b ^= shift_word(a, 0) as u64;
+            c ^= shift_word(b, 0) as u64;
+            d ^= shift_word(c, 0) as u64;
+            register = shift_word(d, 0);
+        }
         'words: loop {
-            let Some((first, more)) = rest.split_first_chunk::<8>() else { break };
-            let Some((second, more)) = more.split_first_chunk::<8>() else { break };
-            register = shift_word(u64::from_le_bytes(*first) ^ register as u64, 8)
-                ^ shift_word(u64::from_le_bytes(*second), 0);
+            let Some((word, more)) = rest.split_first_chunk::<8>() else { break };
+            register = shift_word(u64::from_le_bytes(*word) ^ register as u64, 0);
             rest = more;
         }
         for &byte in rest {
@@ -51,13 +66,13 @@ impl Crc32 {
 }
 
 /// `TABLES[n][byte]` is `byte` after `8 * (n + 1)` shifts.
-const TABLES: [[u32; 256]; 16] = {
-    let mut tables = [[0; 256]; 16];
+const TABLES: [[u32; 256]; 32] = {
+    let mut tables = [[0; 256]; 32];
     let mut byte = 0;
     while byte < 256 {
         let mut register = byte as u32;
         let mut n = 0;
-        while n < 16 {
+        while n < 32 {
             let mut bit = 0;
             while bit < 8 {
                 register = if register % 2 == 1 { register >> 1 ^ 0xedb8_8320 } else { register >> 1 };
@@ -71,10 +86,22 @@ const TABLES: [[u32; 256]; 16] = {
     tables
 };
 
+/// The next four words, if there are as many
+#[inline(always)]
+fn four_words(bytes: &[u8]) -> Option<(u64, u64, u64, u64)>
+    ensures { specs.Four bytes.now result }
+{
+    let (a, rest) = bytes.split_first_chunk::<8>()?;
+    let (b, rest) = rest.split_first_chunk::<8>()?;
+    let (c, rest) = rest.split_first_chunk::<8>()?;
+    let (d, _) = rest.split_first_chunk::<8>()?;
+    Some((u64::from_le_bytes(*a), u64::from_le_bytes(*b), u64::from_le_bytes(*c), u64::from_le_bytes(*d)))
+}
+
 /// `word` after `64 + 8 * after` shifts, a byte in each table
 #[inline(always)]
 fn shift_word(word: u64, after: usize) -> u32
-    requires few { after ≤ 8 }
+    requires few { after ≤ 24 }
     ensures { result ≡ specs.shifts (8 + 8 * (after + 7)) word }
 {
     TABLES[after + 7][(word % 256) as usize]

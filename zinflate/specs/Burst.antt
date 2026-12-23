@@ -136,8 +136,8 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) where
   -- It wrote some output, c bits of the word are left, and the input's bytes from f on.
   pub record Held (s' : State) (w c f : ℕ) : Type 0 where
     pub state : s' ≡ grown s s'.window s'.end
-    pub range : s.end ≤ s'.end × s'.end ≤ 65536
-    pub size : length s'.window ≡ 65536
+    pub range : s.end ≤ s'.end × s'.end ≤ 98304
+    pub size : length s'.window ≡ 98304
     pub place : at ≤ f × f ≤ length input
     pub few : c < 64
     pub taken : ℕ

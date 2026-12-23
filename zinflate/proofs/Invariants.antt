@@ -2,9 +2,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.zinflate.crate.given use
-    bits-impl-Bits-number-given, bits-impl-Bits-symbol-given, decode-impl-State-repeat-given,
-    decode-impl-State-set_first-given, stream-impl-State-feed-given, stream-impl-State-run-given,
-    decode-impl-State-burst-given, table-fill-given
+    table-impl-Table-look_long-given, bits-impl-Bits-number-given, bits-impl-Bits-symbol-given,
+    decode-impl-State-repeat-given, decode-impl-State-set_first-given, stream-impl-State-feed-given,
+    stream-impl-State-run-given, decode-impl-State-burst-given, table-fill-given
 from Rattle.zinflate.specs.Burst use Held
 from Rattle.zinflate.specs.Table use Quick, code_lengths
 from Rattle.format.specs.Deflate use length_code
@@ -75,4 +75,10 @@ decode-impl-State-burst = record {
   turns = λ now. Held now.input.now now.args.self.old now.args.at.old now.self.old now.word now.left now.at.old
     × now.left ≤ now.left-initial;
   turns-measure = λ now. now.left;
+}
+
+abbrev pub table-impl-Table-look_long {𝓁} : table-impl-Table-look_long-given {𝓁, _}
+table-impl-Table-look_long = record {
+  loop-code = λ now. 11 ≤ now.length × now.length ≤ 15 × get_or now.self.now.code.used (now.length - 1) 0 ≤ now.code;
+  loop-code-measure = λ now. 16 - now.length;
 }

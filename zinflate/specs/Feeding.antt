@@ -200,7 +200,7 @@ sends s out wrote out' n fine inside less all before now = record {
 pub slides : (s s' : State)
     → Fine s
     → s.sent ≡ s.end
-    → 65536 < s.end + 258
+    → 98304 < s.end + 258
     → place s' ≡ place s
     → s'.bits ≡ s.bits
     → s'.end ≡ 32768 × s'.sent ≡ 32768
