@@ -82,12 +82,12 @@ impl State {
             Mode::StoredLen => {
                 let Some(len) = self.bits.number(16, input, at) else { return Flow::Short };
                 self.mode = Mode::StoredCheck(len);
-                Flow::Go
+                return Flow::Go;
             }
             Mode::StoredCheck(len) => {
                 let Some(check) = self.bits.number(16, input, at) else { return Flow::Short };
                 self.mode = if len + check == 0xffff { Mode::Raw(len) } else { Mode::Bad };
-                Flow::Go
+                return Flow::Go;
             }
             Mode::Raw(left) => self.raw(left, input, at),
             Mode::Counts => {
@@ -99,7 +99,7 @@ impl State {
                 } else {
                     Mode::Bad
                 };
-                Flow::Go
+                return Flow::Go;
             }
             Mode::Triples(literals, total, got, count) => {
                 let Some(length) = self.bits.number(3, input, at) else { return Flow::Short };
@@ -111,7 +111,7 @@ impl State {
                 } else {
                     Mode::Bad
                 };
-                Flow::Go
+                return Flow::Go;
             }
             Mode::Runs(literals, total, filled) => {
                 match self.bits.symbol(&self.back, input, at) {
@@ -122,7 +122,7 @@ impl State {
                         return Flow::Stop;
                     }
                 }
-                Flow::Go
+                return Flow::Go;
             }
             Mode::RunExtra(literals, total, filled, symbol) => {
                 self.repeat(literals, total, filled, symbol, input, at)
@@ -133,7 +133,7 @@ impl State {
                     return Flow::Short
                 };
                 self.mode = Mode::Dist(length_base(symbol) + extra);
-                Flow::Go
+                return Flow::Go;
             }
             Mode::Dist(len) => {
                 match self.bits.symbol(&self.back, input, at) {
@@ -146,7 +146,7 @@ impl State {
                         return Flow::Stop;
                     }
                 }
-                Flow::Go
+                return Flow::Go;
             }
             Mode::DistExtra(len, symbol) => {
                 let Some(extra) = self.bits.number(distance_extra(symbol), input, at) else {
@@ -159,7 +159,7 @@ impl State {
                 } else {
                     Mode::Bad
                 };
-                Flow::Go
+                return Flow::Go;
             }
             Mode::Done | Mode::Bad => Flow::Stop,
         }
@@ -169,12 +169,13 @@ impl State {
     fn next_block(&self) -> Mode
         ensures { specs.place_of result self.now ≡ specs.after_block self.now.last }
         ensures easy { specs.Suits result self.now }
+        ensures free { specs.rank result ≡ 0 }
     {
         if self.last { Mode::Done } else { Mode::Head }
     }
 
     fn head(&mut self, input: &[u8], at: &mut usize) -> Flow
-        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Head) }
+        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Mode.Head) }
         requires at { at.old ≤ length input.now }
         ensures { specs.Steps input.now self.old at.old self.new at.new result }
     {
@@ -198,7 +199,7 @@ impl State {
     }
 
     fn raw(&mut self, left: usize, input: &[u8], at: &mut usize) -> Flow
-        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Raw left) }
+        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Mode.Raw left) }
         requires at { at.old ≤ length input.now }
         ensures { specs.Steps input.now self.old at.old self.new at.new result }
     {
@@ -221,7 +222,7 @@ impl State {
     }
 
     fn symbol(&mut self, input: &[u8], at: &mut usize) -> Flow
-        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Symbol) }
+        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Mode.Symbol) }
         requires at { at.old ≤ length input.now }
         ensures { specs.Steps input.now self.old at.old self.new at.new result }
     {
@@ -282,7 +283,7 @@ impl State {
         input: &[u8],
         at: &mut usize,
     ) -> Flow
-        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-RunExtra literals total filled symbol) }
+        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Mode.RunExtra literals total filled symbol) }
         requires at { at.old ≤ length input.now }
         ensures { specs.Steps input.now self.old at.old self.new at.new result }
     {

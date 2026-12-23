@@ -1,11 +1,16 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.zinflate.crate.given use bits-impl-Bits-number-given, bits-impl-Bits-symbol-given
+from Rattle.zinflate.crate.given use 
+    bits-impl-Bits-number-given, bits-impl-Bits-symbol-given, decode-impl-State-repeat-given,
+    decode-impl-State-set_first-given
 from Rattle.common.specs.Codes use lengths_of
+from Rattle.format.specs.Deflate use length_code
+from Rattle.lemmas.specs.HeaderLaws use AllLe
+from native.List use replicate, take
 from Rattle.zinflate.specs.Loading use Near
 from Rattle.zinflate.specs.State use Loads
-from RattleGenerated.Prelude use length, ◌+◌, ◌-◌, ◌<◌, ◌≡◌
+from RattleGenerated.Prelude use length, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 
 abbrev pub bits-impl-Bits-number {𝓁} : bits-impl-Bits-number-given {𝓁, _}
 bits-impl-Bits-number = record {
@@ -19,4 +24,19 @@ bits-impl-Bits-symbol = record {
   load = λ now. Loads now.input.now now.args.self.old now.args.at.old now.self.old now.at.old
     × Near (lengths_of now.code.now) now.self.old;
   load-measure = λ now. length now.input - now.at;
+}
+
+abbrev pub decode-impl-State-set_first {𝓁} : decode-impl-State-set_first-given {𝓁, _}
+decode-impl-State-set_first = record {
+  loop-i = λ now. now.i ≤ now.count × (now.first ≡ length_code (take now.i now.self.old.given))
+    × AllLe 15 now.first;
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub decode-impl-State-repeat {𝓁} : decode-impl-State-repeat-given {𝓁, _}
+decode-impl-State-repeat = record {
+  loop-i = λ now. (now.filled ≤ now.i × now.i ≤ now.filled + now.n) × length now.self.old.lengths ≡ 316
+    × take now.i now.self.old.lengths
+      ≡ take now.filled now.args.self.old.lengths ++ replicate (now.i - now.filled) now.length;
+  loop-i-measure = λ now. now.filled + now.n - now.i;
 }

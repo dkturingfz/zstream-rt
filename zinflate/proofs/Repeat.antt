@@ -1,0 +1,229 @@
+-- Writing the lengths that a code length symbol stands for
+from RattleGenerated.Prelude use ThisTarget
+mod Repeat ⦃this_target : ThisTarget⦄ where
+
+from Rattle.zinflate.crate.needs use
+    decode-impl-State-repeat-loop-i-init-goal, decode-impl-State-repeat-loop-i-preserved-goal,
+    decode-impl-State-repeat-number-extra-requires-clause-few-goal, decode-impl-State-repeat-returns-else-number-goal,
+    decode-impl-State-repeat-returns-goal, decode-impl-State-repeat-returns-then-n-total-goal,
+    decode-impl-State-repeat-set_codes-requires-clause-short-goal
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.common.types use code-Code as Code
+from Rattle.lemmas.specs.Base use
+    Bool, List, [], ap, append-nil, false, get_elem?, get_or, get_or-take, replicate-zero, inl, inr, length, length-set, length-take, none, refl, replicate, set, some, subst, sym, take, true, ◌++◌, ◌∙◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Chained.Deflate use run_extra, run_least, run_value
+from Rattle.lemmas.specs.HeaderLaws use AllLe, run_short
+from Rattle.lemmas.specs.Ops use read
+from Rattle.lemmas.specs.TableLaws use run_of_16, run_of_17, run_of_18, run_of_length
+from Rattle.lemmas.specs.Words use pick_no, pick_yes
+from Rattle.zinflate.specs.Arms use eq_or, fill_more, other_codes, repeat_few, repeat_last, repeat_more, repeat_no, repeat_short, to
+from Rattle.zinflate.specs.State use Fine, Sizes, Steps, Suits, Takes, TakesNumber
+from Rattle.zinflate.types use decode-Flow as Flow, decode-Mode as Mode, decode-State as State
+
+-- how many bits follow the symbol k, and the least that it stands for
+abbrev Row : (k least bits : ℕ) → Type 0
+Row k least bits = (least ≡ run_least k) × (bits ≡ run_extra k)
+
+pub decode-impl-State-repeat-number-extra-requires-clause-few {𝓁} : decode-impl-State-repeat-number-extra-requires-clause-few-goal {𝓁}
+decode-impl-State-repeat-number-extra-requires-clause-few known =
+    let row : Row known.args.symbol known.after-if-symbol-ge0.value-field-0 known.after-if-symbol-ge0.value-field-1 =
+        elim known.after-if-symbol-ge0.branch [
+          | inl way ↦
+              let r = run_of_length known.args.symbol [] (omega way.if-symbol-le15.is) in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+          | inr (inl way) ↦
+              let r = run_of_16 known.args.symbol [] way.in_16.is in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+          | inr (inr (inl way)) ↦
+              let r = run_of_17 known.args.symbol [] way.in_17.is in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+          | inr (inr (inr way)) ↦
+              let r = run_of_18 known.args.symbol [] (omega (way.in_default.is, way.not-then-symbol-ge0.branch)) in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+        ] in
+    let few = repeat_few known.args.input.now known.args.self.old known.args.at.old known.args.self.old.bits known.args.at.old known.requires.fine.0
+      known.args.literals known.args.total known.args.filled known.args.symbol known.requires.fine.1 in
+    (omega known.after-if-symbol-ge0.branch, omega (few, row.1))
+
+pub decode-impl-State-repeat-returns-else-number {𝓁} : decode-impl-State-repeat-returns-else-number-goal {𝓁}
+decode-impl-State-repeat-returns-else-number known =
+    let row : Row known.args.symbol known.after-if-symbol-ge0.value-field-0 known.after-if-symbol-ge0.value-field-1 =
+        elim known.after-if-symbol-ge0.branch [
+          | inl way ↦
+              let r = run_of_length known.args.symbol [] (omega way.if-symbol-le15.is) in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+          | inr (inl way) ↦
+              let r = run_of_16 known.args.symbol [] way.in_16.is in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+          | inr (inr (inl way)) ↦
+              let r = run_of_17 known.args.symbol [] way.in_17.is in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+          | inr (inr (inr way)) ↦
+              let r = run_of_18 known.args.symbol [] (omega (way.in_default.is, way.not-then-symbol-ge0.branch)) in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+        ] in
+    rw known.end-self
+      (repeat_short known.args.input.now known.args.self.old known.args.at.old known.borrow-number-2.new known.args.at.new known.requires.fine.0 known.args.literals known.args.total known.args.filled known.args.symbol known.requires.fine.1
+        (subst (λ n. TakesNumber known.args.input.now known.args.self.old.bits known.args.at.old known.borrow-number-2.new known.args.at.new n none) row.1
+          (subst (TakesNumber known.args.input.now known.args.self.old.bits known.args.at.old known.borrow-number-2.new known.args.at.new known.after-if-symbol-ge0.value-field-1)
+            known.in-None.is known.number-extra.ensures.value)))
+
+pub decode-impl-State-repeat-returns-then-n-total {𝓁} : decode-impl-State-repeat-returns-then-n-total-goal {𝓁}
+decode-impl-State-repeat-returns-then-n-total known =
+    let row : Row known.args.symbol known.after-if-symbol-ge0.value-field-0 known.after-if-symbol-ge0.value-field-1 =
+        elim known.after-if-symbol-ge0.branch [
+          | inl way ↦
+              let r = run_of_length known.args.symbol [] (omega way.if-symbol-le15.is) in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+          | inr (inl way) ↦
+              let r = run_of_16 known.args.symbol [] way.in_16.is in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+          | inr (inr (inl way)) ↦
+              let r = run_of_17 known.args.symbol [] way.in_17.is in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+          | inr (inr (inr way)) ↦
+              let r = run_of_18 known.args.symbol [] (omega (way.in_default.is, way.not-then-symbol-ge0.branch)) in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+        ] in
+    let took : Takes known.args.input.now known.args.self.old.bits known.args.at.old known.borrow-number-2.new known.args.at.new (run_extra known.args.symbol) known.in-Some.field-0 =
+      subst (λ n. Takes known.args.input.now known.args.self.old.bits known.args.at.old known.borrow-number-2.new known.args.at.new n known.in-Some.field-0) row.1
+        (subst (TakesNumber known.args.input.now known.args.self.old.bits known.args.at.old known.borrow-number-2.new known.args.at.new known.after-if-symbol-ge0.value-field-1)
+          known.in-Some.is known.number-extra.ensures.value) in
+    let many : known.n.result ≡ run_least known.args.symbol + known.in-Some.field-0 =
+      known.n.is ∙ ap (λ l. l + known.in-Some.field-0) row.0 in
+    rw known.end-self
+      (repeat_no known.args.input.now known.args.self.old known.args.at.old known.borrow-number-2.new known.args.at.new known.requires.fine.0
+        known.args.literals known.args.total known.args.filled known.args.symbol known.n.result known.in-Some.field-0 known.requires.fine.1 took many
+        (elim known.after-if-symbol-eq16-2.branch [
+          | inl way ↦ inl (way.if-symbol-eq16.is, way.if-filled-eq0.is)
+          | inr way ↦ inr way.if-n-total.is
+        ]))
+
+pub decode-impl-State-repeat-loop-i-init {𝓁} : decode-impl-State-repeat-loop-i-init-goal {𝓁}
+decode-impl-State-repeat-loop-i-init known =
+    ((omega, omega), known.requires.fine.0.sizes.2,
+      sym (append-nil (take known.args.filled known.args.self.old.lengths))
+      ∙ ap (λ r. take known.args.filled known.args.self.old.lengths ++ r)
+          (sym (ap (λ n. replicate n known.if-symbol-lt16.length) (omega) ∙ replicate-zero known.if-symbol-lt16.length)))
+
+pub decode-impl-State-repeat-loop-i-preserved {𝓁} : decode-impl-State-repeat-loop-i-preserved-goal {𝓁}
+decode-impl-State-repeat-loop-i-preserved known =
+    let was = known.loop-i.invariant in
+    ((omega, omega), length-set known.loop-i.self-lengths known.loop-i.i known.if-symbol-lt16.length ∙ was.1,
+      ap (λ n. take n (set known.loop-i.self-lengths known.loop-i.i known.if-symbol-lt16.length)) known.i.is
+      ∙ fill_more known.args.self.old.lengths known.loop-i.self-lengths known.args.filled known.loop-i.i
+          known.if-symbol-lt16.length was.0.0 (read known.loop-i.self-lengths known.loop-i.i known.element-self-lengths.value known.element-self-lengths.is).0 was.2
+      ∙ ap (λ n. take known.args.filled known.args.self.old.lengths ++ replicate (n - known.args.filled) known.if-symbol-lt16.length)
+          (sym known.i.is))
+
+-- what the symbol k repeats
+value_of : (k : ℕ) (acc : List ℕ) (v : ℕ)
+    → (k < 16 × v ≡ k) ⊎ (k ≡ 16 × v ≡ get_or acc (length acc - 1) 0) ⊎ (16 < k × v ≡ 0)
+    → run_value k acc ≡ v
+value_of k acc v (inl h) = (run_of_length k acc h.0).2 ∙ sym h.1
+value_of k acc v (inr (inl h)) = (run_of_16 k acc h.0).2 ∙ sym h.1
+value_of k acc v (inr (inr h)) = seventeen_up (eq_or k 17)
+  where
+    seventeen_up : (k ≡ 17) ⊎ (k ≢ 17) → run_value k acc ≡ v
+    seventeen_up (inl e) = (run_of_17 k acc e).2 ∙ sym h.1
+    seventeen_up (inr n) = (run_of_18 k acc (omega (h.0, n))).2 ∙ sym h.1
+
+pub decode-impl-State-repeat-set_codes-requires-clause-short {𝓁} : decode-impl-State-repeat-set_codes-requires-clause-short-goal {𝓁}
+decode-impl-State-repeat-set_codes-requires-clause-short known =
+    let acc = take known.args.filled known.args.self.old.lengths in
+    let suits = subst (λ m. Suits m known.args.self.old) known.requires.fine.1 known.requires.fine.0.suits in
+    let long : length acc ≡ known.args.filled =
+      omega (length-take known.args.filled known.args.self.old.lengths, known.requires.fine.0.sizes, suits.0, suits.1) in
+    let value : run_value known.args.symbol acc ≡ known.if-symbol-lt16.length =
+      value_of known.args.symbol acc known.if-symbol-lt16.length
+        (elim known.if-symbol-lt16.branch [
+          | inl way ↦ inl (way.if-symbol-lt16.is, way.length-is ∙ way.length.is)
+          | inr way ↦ inr (elim way.if-symbol-eq16-else-symbol-lt16.branch [
+              | inl one ↦ inl (one.if-symbol-eq16-else-symbol-lt16.is,
+                  way.length-is ∙ one.length-is
+                  ∙ sym (read known.args.self.old.lengths (known.args.filled - 1) one.element-self-lengths.value one.element-self-lengths.is).1
+                  ∙ sym (get_or-take known.args.filled known.args.self.old.lengths (known.args.filled - 1) 0 (omega (one.if-symbol-eq16-else-symbol-lt16.is, known.not-then-symbol-eq16.branch)))
+                  ∙ ap (λ n. get_or acc (n - 1) 0) (sym long))
+              | inr one ↦ inr (omega (way.if-symbol-lt16.is, one.if-symbol-eq16-else-symbol-lt16.is), way.length-is ∙ one.length-is)
+            ])
+        ]) in
+    let was = known.loop-i.invariant in
+    let at_end : known.loop-i.i ≡ known.args.filled + known.n.result = omega (was.0, known.loop-i-test.is) in
+    let wrote : take (known.args.filled + known.n.result) known.loop-i.self-lengths
+        ≡ acc ++ replicate known.n.result (run_value known.args.symbol acc) =
+      ap (λ n. take n known.loop-i.self-lengths) (sym at_end) ∙ was.2
+      ∙ (λ i. acc ++ replicate (at_end i - known.args.filled) (sym value i))
+      ∙ ap (λ n. acc ++ replicate n (run_value known.args.symbol acc)) omega in
+    subst (AllLe 15)
+      (sym wrote ∙ ap (λ n. take n known.loop-i.self-lengths) (omega (known.if-filled-total.is, known.if-n-total.is, suits.1)))
+      (run_short known.args.symbol known.n.result acc suits.2)
+
+pub decode-impl-State-repeat-returns {𝓁} : decode-impl-State-repeat-returns-goal {𝓁}
+decode-impl-State-repeat-returns known =
+    let row : Row known.args.symbol known.after-if-symbol-ge0.value-field-0 known.after-if-symbol-ge0.value-field-1 =
+        elim known.after-if-symbol-ge0.branch [
+          | inl way ↦
+              let r = run_of_length known.args.symbol [] (omega way.if-symbol-le15.is) in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+          | inr (inl way) ↦
+              let r = run_of_16 known.args.symbol [] way.in_16.is in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+          | inr (inr (inl way)) ↦
+              let r = run_of_17 known.args.symbol [] way.in_17.is in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+          | inr (inr (inr way)) ↦
+              let r = run_of_18 known.args.symbol [] (omega (way.in_default.is, way.not-then-symbol-ge0.branch)) in
+              (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
+        ] in
+    let took : Takes known.args.input.now known.args.self.old.bits known.args.at.old known.borrow-number-2.new known.args.at.new (run_extra known.args.symbol) known.in-Some.field-0 =
+      subst (λ n. Takes known.args.input.now known.args.self.old.bits known.args.at.old known.borrow-number-2.new known.args.at.new n known.in-Some.field-0) row.1
+        (subst (TakesNumber known.args.input.now known.args.self.old.bits known.args.at.old known.borrow-number-2.new known.args.at.new known.after-if-symbol-ge0.value-field-1)
+          known.in-Some.is known.number-extra.ensures.value) in
+    let many : known.n.result ≡ run_least known.args.symbol + known.in-Some.field-0 =
+      known.n.is ∙ ap (λ l. l + known.in-Some.field-0) row.0 in
+    let acc = take known.args.filled known.args.self.old.lengths in
+    let suits = subst (λ m. Suits m known.args.self.old) known.requires.fine.1 known.requires.fine.0.suits in
+    let long : length acc ≡ known.args.filled =
+      omega (length-take known.args.filled known.args.self.old.lengths, known.requires.fine.0.sizes, suits.0, suits.1) in
+    let value : run_value known.args.symbol acc ≡ known.if-symbol-lt16.length =
+      value_of known.args.symbol acc known.if-symbol-lt16.length
+        (elim known.if-symbol-lt16.branch [
+          | inl way ↦ inl (way.if-symbol-lt16.is, way.length-is ∙ way.length.is)
+          | inr way ↦ inr (elim way.if-symbol-eq16-else-symbol-lt16.branch [
+              | inl one ↦ inl (one.if-symbol-eq16-else-symbol-lt16.is,
+                  way.length-is ∙ one.length-is
+                  ∙ sym (read known.args.self.old.lengths (known.args.filled - 1) one.element-self-lengths.value one.element-self-lengths.is).1
+                  ∙ sym (get_or-take known.args.filled known.args.self.old.lengths (known.args.filled - 1) 0 (omega (one.if-symbol-eq16-else-symbol-lt16.is, known.not-then-symbol-eq16.branch)))
+                  ∙ ap (λ n. get_or acc (n - 1) 0) (sym long))
+              | inr one ↦ inr (omega (way.if-symbol-lt16.is, one.if-symbol-eq16-else-symbol-lt16.is), way.length-is ∙ one.length-is)
+            ])
+        ]) in
+    let was = known.loop-i.invariant in
+    let at_end : known.loop-i.i ≡ known.args.filled + known.n.result = omega (was.0, known.loop-i-test.is) in
+    let wrote : take (known.args.filled + known.n.result) known.loop-i.self-lengths
+        ≡ acc ++ replicate known.n.result (run_value known.args.symbol acc) =
+      ap (λ n. take n known.loop-i.self-lengths) (sym at_end) ∙ was.2
+      ∙ (λ i. acc ++ replicate (at_end i - known.args.filled) (sym value i))
+      ∙ ap (λ n. acc ++ replicate n (run_value known.args.symbol acc)) omega in
+    let first : ¬ (known.args.symbol ≡ 16 × known.args.filled ≡ 0) = λ h.
+      omega (h.0, h.1, known.not-then-symbol-eq16.branch) in
+    let said : take (known.args.filled + known.n.result) known.loop-i.self-lengths
+        ≡ acc ++ replicate (run_least known.args.symbol + known.in-Some.field-0) (run_value known.args.symbol acc) =
+      wrote ∙ ap (λ n. acc ++ replicate n (run_value known.args.symbol acc)) many in
+    rw known.end-self (elim known.if-filled-total.branch [
+      | inl way ↦ rw (way.value-is, way.self-is)
+          (repeat_more known.args.input.now known.args.self.old known.args.at.old known.borrow-number-2.new known.args.at.new known.requires.fine.0
+            known.args.literals known.args.total known.args.filled known.args.symbol known.n.result known.in-Some.field-0 known.requires.fine.1 took many
+            known.loop-i.self-lengths was.1 said first known.if-n-total.is way.if-filled-total.is)
+      | inr way ↦ rw (way.value-is, way.self-is ∙ other_codes _ _ way.set_codes.ensures.rest)
+          (repeat_last known.args.input.now known.args.self.old known.args.at.old known.borrow-number-2.new known.args.at.new known.requires.fine.0
+            known.args.literals known.args.total known.args.filled known.args.symbol known.n.result known.in-Some.field-0 known.requires.fine.1 took many
+            known.loop-i.self-lengths was.1 said first known.if-n-total.is
+            way.borrow-set_codes.new.main way.borrow-set_codes.new.back way.set_codes.result way.if-set_codes.value
+            (omega way.if-filled-total.is) way.set_codes.ensures.does way.set_codes.ensures.codes
+            (elim way.if-set_codes.branch [
+              | inl one ↦ rw (one.value-is, one.if-set_codes.is) (sym (pick_yes true _ _ tt))
+              | inr one ↦ rw (one.value-is, one.if-set_codes.is) (sym (pick_no false _ _ tt))
+            ]))
+    ])

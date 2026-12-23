@@ -1,0 +1,45 @@
+-- Codes that will do are not too full.
+
+from Prim.Native.Nat use ℕ, ◌^◌, ◌≤◌
+from Rattle.lemmas.specs.Base use List, get_or, length, ltb, refl, replicate, true, ◌&&◌, ◌||◌, ◌≡◌
+from Rattle.format.specs.Deflate use fixed_distances, fixed_lengths
+from Rattle.lemmas.specs.HeaderLaws use AllLe
+from Rattle.lemmas.specs.Chained.Deflate use distances_do, literals_do
+from Rattle.lemmas.specs.Chained.Huffman use codeless, lone, used, whole
+
+pub whole_room : (ls : List ℕ) → whole ls ≡ true → used ls 15 ≤ 2 ^ 15
+unfolding whole
+whole_room ls h = grind
+
+pub literals_room : (ls : List ℕ) → literals_do ls ≡ true → used ls 15 ≤ 2 ^ 15
+unfolding literals_do whole lone
+literals_room ls h = grind
+
+pub distances_room : (ls : List ℕ) → distances_do ls ≡ true → used ls 15 ≤ 2 ^ 15
+unfolding distances_do whole lone codeless
+distances_room ls h = grind
+
+pub literals_are : (ls : List ℕ) → literals_do ls ≡ ((whole ls || lone ls) && ltb 0 (get_or ls 256 0))
+unfolding literals_do whole lone
+literals_are ls = refl
+
+pub distances_are : (ls : List ℕ) → distances_do ls ≡ (whole ls || lone ls || codeless ls)
+unfolding distances_do whole lone codeless
+distances_are ls = refl
+
+-- ---- the fixed codes
+
+mod _ where
+  unfolding fixed_lengths fixed_distances replicate literals_do distances_do
+
+  pub fixed_short : AllLe 15 fixed_lengths × AllLe 15 fixed_distances
+  fixed_short = grind_qf
+
+  pub fixed_size : (length fixed_lengths ≡ 288) × (length fixed_distances ≡ 32)
+  fixed_size = (refl, refl)
+
+  fixed_do : (literals_do fixed_lengths ≡ true) × (distances_do fixed_distances ≡ true)
+  fixed_do = (refl, refl)
+
+pub fixed_room : (used fixed_lengths 15 ≤ 2 ^ 15) × (used fixed_distances 15 ≤ 2 ^ 15)
+fixed_room = (literals_room fixed_lengths fixed_do.0, distances_room fixed_distances fixed_do.1)

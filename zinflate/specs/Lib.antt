@@ -1,6 +1,8 @@
+pub mod Arms
 pub mod Buffer
 pub mod Feeding
 pub mod Loading
+pub mod Making
 pub mod Moves
 pub mod Next
 pub mod Resume
@@ -17,5 +19,5 @@ pub from Rattle.lemmas.specs.Chained.Huffman use whole
 pub from Rattle.lemmas.specs.HeaderLaws use AllLe
 pub from native.List use get_or
 pub from State use
-    Fine, IsClean, Runs_to, SameButBack, SameButCodes, Sends, Slides, Steps, Stops, Suits, TakesNumber, TakesSymbol,
+    Fine, IsClean, Runs_to, SameButBack, SameButCodes, Sends, Slides, Steps, Stops, Suits, TakesNumber, TakesSymbol, rank,
     future, place_of
