@@ -1,4 +1,4 @@
-"""A verified, resumable gzip and DEFLATE decoder in Rattle."""
+"""A verified, resumable gzip, zlib and DEFLATE decoder in Rattle."""
 
 module(name = "zstream")
 

@@ -1,0 +1,121 @@
+//! A decoder of the zlib format (RFC 1950) that can stop anywhere and go on later. It refuses a preset dictionary.
+//!
+//! In contracts an `Unzlib` is a function: it maps the bytes that are still to come to the output that is still to
+//! come and the bytes after the stream. A new one is the reference, `Rattle.format.specs.Zlib.stream`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use adler32::Adler32;
+use core::marker::Model;
+use zinflate::{Inflate, Progress, Status};
+
+ghost { from Rattle.format.specs.Zlib use stream };
+
+/// What the next byte is.
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Cmf,
+    /// FLG, after this CMF
+    Flg(u8),
+    Body,
+    /// Byte `.0` of the output's checksum
+    Trailer(usize),
+    Done,
+    Bad,
+}
+
+#[derive(Drop)]
+pub struct Unzlib {
+    mode: Mode,
+    /// Of the output so far
+    sums: Adler32,
+    body: Inflate,
+    ghost fine: { specs.Fine mode sums body },
+}
+
+impl Model for Unzlib {
+    ghost Value = { List ℕ → Option (List ℕ × List ℕ) };
+    ghost Unzlib = { λ mode sums body. specs.rest_of mode sums body };
+}
+
+impl Unzlib {
+    pub fn new() -> Unzlib
+        ensures { (input : List ℕ) → result input ≡ stream input }
+    {
+        Unzlib { mode: Mode::Cmf, sums: Adler32::new(), body: Inflate::new() }
+    }
+
+    /// Goes on with the next bytes of the stream, until these, the room in `out` or the stream runs out.
+    pub fn feed(&mut self, input: &[u8], out: &mut [u8]) -> Progress
+        ensures read { result.read ≤ length input.now }
+        ensures wrote { result.wrote ≤ length out.new }
+        ensures same {
+            (rest : List ℕ)
+            → self.old (input.now ++ rest)
+              ≡ specs.prepend (take result.wrote out.new) (self.new (drop result.read input.now ++ rest))
+        }
+        ensures status { specs.Stops (length input.now) (length out.new) self.new result }
+    {
+        let (mut read, mut wrote) = (0, 0);
+        'parts: loop {
+            let status = match self.mode {
+                Mode::Done => Status::Done,
+                Mode::Bad => Status::Invalid,
+                Mode::Body => {
+                    let part = self.body.feed(input.split_at(read).1, out.split_at_mut(wrote).1);
+                    self.sums.update(out.split_at(wrote).1.split_at(part.wrote).0);
+                    read += part.read;
+                    wrote += part.wrote;
+                    match part.status {
+                        Status::Done => {
+                            self.mode = Mode::Trailer(0);
+                            continue;
+                        }
+                        Status::Invalid => {
+                            self.mode = Mode::Bad;
+                            Status::Invalid
+                        }
+                        status => status,
+                    }
+                }
+                _ => {
+                    if read < input.len() {
+                        self.byte(input[read]);
+                        read += 1;
+                        continue;
+                    }
+                    Status::NeedInput
+                }
+            };
+            return Progress { read, wrote, status };
+        }
+    }
+
+    /// Takes one byte of the header or of the checksum.
+    fn byte(&mut self, byte: u8)
+        requires { specs.IsByte self.old.mode }
+        ensures { (rest : List ℕ) → self.old (byte ∷ rest) ≡ self.new rest }
+    {
+        self.mode = match self.mode {
+            Mode::Cmf => Mode::Flg(byte),
+            Mode::Flg(cmf) => {
+                let fits = cmf % 16 == 8
+                    && cmf / 16 <= 7
+                    && (cmf as u32 * 256 + byte as u32) % 31 == 0
+                    && byte / 32 % 2 == 0;
+                if fits { Mode::Body } else { Mode::Bad }
+            }
+            Mode::Trailer(at) => {
+                if byte != (self.sums.value() >> (24 - 8 * at)) as u8 {
+                    Mode::Bad
+                } else if at < 3 {
+                    Mode::Trailer(at + 1)
+                } else {
+                    Mode::Done
+                }
+            }
+            mode => mode,
+        };
+    }
+}

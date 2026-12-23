@@ -1,0 +1,32 @@
+-- Adler-32 (RFC 1950, 2.2) over bytes that come in parts. The checksum itself is the reference's.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.format.specs.Adler32 use adler32, step
+from std.List use List, [], foldl, ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub start : ℕ × ℕ
+start = (1, 0)
+
+-- the two sums after some bytes
+abbrev pub run : (sums : ℕ × ℕ) → List ℕ → ℕ × ℕ
+run = foldl step
+
+abbrev pub value : ℕ × ℕ → ℕ
+value sums = sums.1 * 2 ^ 16 + sums.0
+
+pub value_is : (bytes : List ℕ) → adler32 bytes ≡ value (run start bytes)
+unfolding adler32
+value_is bytes = refl
+
+abbrev pub Small : ℕ × ℕ → Type 0
+Small sums = sums.0 < 65521 × sums.1 < 65521
+
+pub run_small : (sums : ℕ × ℕ) (bytes : List ℕ) → Small sums → Small (run sums bytes)
+run_small sums [] h = h
+run_small sums (x ∷ xs) h = run_small (step sums x) xs (omega, omega)
+
+-- An update by parts is an update by the whole.
+pub run-append : (sums : ℕ × ℕ) (xs ys : List ℕ) → run sums (xs ++ ys) ≡ run (run sums xs) ys
+run-append sums [] ys = refl
+run-append sums (x ∷ xs) ys = run-append (step sums x) xs ys

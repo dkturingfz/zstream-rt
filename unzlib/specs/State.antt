@@ -1,0 +1,31 @@
+-- How the decoder's fields stand for what is left to decode.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.unzlib.specs.Rest use Answer, Sums, body_from, cmf_from, flg_from, trailer_from
+from Rattle.adler32.specs use start
+from Rattle.format.specs.Deflate use inflate
+from Rattle.unzlib.types use Mode
+from std.List use List, []
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+abbrev pub rest_of : Mode → Sums → (body : List ℕ → Answer) → List ℕ → Answer
+rest_of Mode.Cmf s body = cmf_from
+rest_of (Mode.Flg cmf) s body = flg_from cmf
+rest_of Mode.Body s body = body_from body s
+rest_of (Mode.Trailer at) s body = trailer_from at s
+rest_of Mode.Done s body = λ rest. some ([], rest)
+rest_of Mode.Bad s body = λ _. none
+
+abbrev pub Fine : Mode → Sums → (body : List ℕ → Answer) → Type 0
+Fine Mode.Cmf s body = s ≡ start × ((rest : List ℕ) → body rest ≡ inflate rest)
+Fine (Mode.Flg cmf) s body = s ≡ start × ((rest : List ℕ) → body rest ≡ inflate rest)
+Fine (Mode.Trailer at) s body = at < 4
+Fine _ s body = Unit {0}
+
+-- One byte at a time is taken in all of these.
+abbrev pub IsByte : Mode → Type 0
+IsByte Mode.Cmf = Unit {0}
+IsByte (Mode.Flg cmf) = Unit {0}
+IsByte (Mode.Trailer at) = Unit {0}
+IsByte _ = ⊥

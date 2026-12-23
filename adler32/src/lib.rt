@@ -1,0 +1,49 @@
+//! Adler-32 as RFC 1950 has it, over bytes that come in parts.
+//!
+//! In contracts an `Adler32` is its two sums. `specs.run` gives the sums after some bytes.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use core::marker::Model;
+
+const BASE: u32 = 65521;
+
+#[derive(Clone, Copy)]
+pub struct Adler32 {
+    low: u32,
+    high: u32,
+    ghost small: { specs.Small (low, high) },
+}
+
+impl Model for Adler32 {
+    ghost Value = { ℕ × ℕ };
+    ghost Adler32 = { λ low high. (low, high) };
+}
+
+impl Adler32 {
+    pub fn new() -> Adler32
+        ensures { result ≡ specs.start }
+    {
+        Adler32 { low: 1, high: 0 }
+    }
+
+    pub fn update(&mut self, bytes: &[u8])
+        ensures { self.new ≡ specs.run self.old bytes.now }
+    {
+        let (mut low, mut high) = (self.low, self.high);
+        for &byte in bytes {
+            low = (low + byte as u32) % BASE;
+            high = (high + low) % BASE;
+        }
+        self.low = low;
+        self.high = high;
+    }
+
+    /// The checksum of all the bytes so far
+    pub fn value(self) -> u32
+        ensures { result ≡ specs.value self }
+    {
+        self.high * 65536 + self.low
+    }
+}

@@ -1,0 +1,140 @@
+-- What a decoder that stopped anywhere in a zlib stream still has to do, and what each byte does to that.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.adler32.specs use run, run-append, start, value, value_is
+from Rattle.format.specs.Bytes use big_endian
+from Rattle.format.specs.Deflate use inflate
+from Rattle.format.specs.Parser use and_then, expect, next, require, if◌then◌else◌, ◌==◌
+from Rattle.format.specs.Zlib use is_header, stream, trailer
+from Rattle.zinflate.specs.Moves use prepend, prepend_none, prepend_twice
+from native.List use drop
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Answer : Type 0
+Answer = Option (List ℕ × List ℕ)
+
+abbrev pub Sums : Type 0
+Sums = ℕ × ℕ
+
+abbrev pub trailer_from : (at : ℕ) → Sums → List ℕ → Answer
+trailer_from at s rest = and_then (expect (drop at (big_endian 4 (value s))) rest) λ _ left. some ([], left)
+
+-- `body` is what a decoder of deflate still has to do.
+abbrev pub body_from : (body : List ℕ → Answer) → Sums → List ℕ → Answer
+body_from body s rest = and_then (body rest) λ out left. prepend out (trailer_from 0 (run s out) left)
+
+unfoldable pub flg_from : (cmf : ℕ) → List ℕ → Answer
+flg_from cmf [] = none
+flg_from cmf (x ∷ rest) = if is_header cmf x then body_from inflate start rest else none
+
+unfoldable pub cmf_from : List ℕ → Answer
+cmf_from [] = none
+cmf_from (x ∷ rest) = flg_from x rest
+
+body_is : (rest : List ℕ)
+    → and_then (inflate rest) (λ out l. and_then (expect (trailer out) l) λ _ l'. some (out, l'))
+      ≡ body_from inflate start rest
+unfolding and_then
+body_is rest = go (inflate rest)
+  where
+    ended : (out : List ℕ) (p : Option (Unit {0} × List ℕ))
+        → and_then p (λ _ l. some (out, l)) ≡ prepend out (and_then p λ _ l. some ([], l))
+    ended out none = refl
+    ended out (some p) = ap (λ o. some (o, p.1)) (sym (append-nil out))
+    go : (d : Answer)
+        → and_then d (λ out l. and_then (expect (trailer out) l) λ _ l'. some (out, l'))
+          ≡ and_then d (λ out l. prepend out (trailer_from 0 (run start out) l))
+    go none = refl
+    go (some (out, l)) =
+        ap (λ v. and_then (expect (big_endian 4 v) l) λ _ l'. some (out, l')) (value_is out)
+        ∙ ended out (expect (big_endian 4 (value (run start out))) l)
+
+-- A new decoder has the whole stream to decode, as the reference does it.
+pub cmf_is : (input : List ℕ) → cmf_from input ≡ stream input
+unfolding cmf_from flg_from next and_then if◌then◌else◌
+cmf_is [] = refl
+cmf_is (x ∷ []) = refl
+cmf_is (x ∷ y ∷ rest) = go (is_header x y)
+  where
+    go : (c : Bool)
+        → (if c then body_from inflate start rest else none)
+          ≡ and_then (require c rest) (λ _ r. and_then (inflate r) λ out l.
+              and_then (expect (trailer out) l) λ _ l'. some (out, l'))
+    go true = sym (body_is rest)
+    go false = refl
+
+pub cmf_step : (x : ℕ) (rest : List ℕ) → cmf_from (x ∷ rest) ≡ flg_from x rest
+unfolding cmf_from
+cmf_step x rest = refl
+
+pub flg_step : (cmf x : ℕ) (rest : List ℕ)
+    → flg_from cmf (x ∷ rest) ≡ (if is_header cmf x then body_from inflate start rest else none)
+unfolding flg_from
+flg_step cmf x rest = refl
+
+digit_step : (K : List ℕ → Answer) (d : ℕ) (ds : List ℕ) (x : ℕ) (r : List ℕ)
+    → and_then (expect (d ∷ ds) (x ∷ r)) (λ _. K) ≡ (if x == d then and_then (expect ds r) (λ _. K) else none)
+unfolding expect next and_then if◌then◌else◌
+digit_step K d ds x r = go (x == d)
+  where
+    go : (c : Bool)
+        → and_then (and_then (require c r) λ _. expect ds) (λ _. K)
+          ≡ (if c then and_then (expect ds r) (λ _. K) else none)
+    go true = refl
+    go false = refl
+
+-- The checksum's highest byte comes first.
+abbrev pub byte_of : (v at : ℕ) → ℕ
+byte_of v at = v / 2 ^ (24 - 8 * at) % 256
+
+pub trailer_step : (at : ℕ) (s : Sums) (x : ℕ) (r : List ℕ) → at < 4
+    → trailer_from at s (x ∷ r)
+      ≡ (if x == byte_of (value s) at then (if at == 3 then some ([], r) else trailer_from (at + 1) s r) else none)
+unfolding expect and_then if◌then◌else◌
+trailer_step zero s x r h =
+    let v = value s in
+    digit_step (λ l. some ([], l)) (v / 256 / 256 / 256 % 256) (drop 1 (big_endian 4 v)) x r
+    ∙ ap (λ d. if x == d then trailer_from 1 s r else none) {x = v / 256 / 256 / 256 % 256} {y = byte_of v 0} omega
+trailer_step (suc zero) s x r h =
+    let v = value s in
+    digit_step (λ l. some ([], l)) (v / 256 / 256 % 256) (drop 2 (big_endian 4 v)) x r
+    ∙ ap (λ d. if x == d then trailer_from 2 s r else none) {x = v / 256 / 256 % 256} {y = byte_of v 1} omega
+trailer_step (suc (suc zero)) s x r h =
+    let v = value s in
+    digit_step (λ l. some ([], l)) (v / 256 % 256) (drop 3 (big_endian 4 v)) x r
+    ∙ ap (λ d. if x == d then trailer_from 3 s r else none) {x = v / 256 % 256} {y = byte_of v 2} omega
+trailer_step (suc (suc (suc zero))) s x r h =
+    let v = value s in
+    digit_step (λ l. some ([], l)) (v % 256) [] x r
+    ∙ ap (λ d. if x == d then some ([], r) else none) {x = v % 256} {y = byte_of v 3} omega
+trailer_step (suc (suc (suc (suc at)))) s x r h = absurd omega
+
+pub body_step : (body body' : List ℕ → Answer) (s : Sums) (w r r' : List ℕ)
+    → body r ≡ prepend w (body' r')
+    → body_from body s r ≡ prepend w (body_from body' (run s w) r')
+unfolding and_then
+body_step body body' s w r r' e =
+    ap (λ p. and_then p λ out l. prepend out (trailer_from 0 (run s out) l)) e ∙ go (body' r')
+  where
+    go : (p : Answer)
+        → and_then (prepend w p) (λ out l. prepend out (trailer_from 0 (run s out) l))
+          ≡ prepend w (and_then p λ out l. prepend out (trailer_from 0 (run (run s w) out) l))
+    go none = refl
+    go (some (o, l)) =
+        ap (λ t. prepend (w ++ o) (trailer_from 0 t l)) (run-append s w o)
+        ∙ sym (prepend_twice w o (trailer_from 0 (run (run s w) o) l))
+
+pub body_ends : (body : List ℕ → Answer) (s : Sums) (r : List ℕ)
+    → body r ≡ some ([], r)
+    → body_from body s r ≡ trailer_from 0 s r
+unfolding and_then
+body_ends body s r e =
+    ap (λ p. and_then p λ out l. prepend out (trailer_from 0 (run s out) l)) e
+    ∙ prepend_none (trailer_from 0 s r)
+
+pub body_fails : (body : List ℕ → Answer) (s : Sums) (r : List ℕ) → body r ≡ none → body_from body s r ≡ none
+unfolding and_then
+body_fails body s r e = ap (λ p. and_then p λ out l. prepend out (trailer_from 0 (run s out) l)) e
