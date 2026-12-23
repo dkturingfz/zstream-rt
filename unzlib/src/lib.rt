@@ -26,24 +26,29 @@ pub enum Mode {
 }
 
 #[derive(Drop)]
-pub struct Unzlib {
+pub struct State {
     mode: Mode,
     /// Of the output so far
     sums: Adler32,
     body: Inflate,
-    ghost fine: { specs.Fine mode sums body },
+}
+
+#[derive(Drop)]
+pub struct Unzlib {
+    state: State,
+    ghost fine: { specs.Fine state },
 }
 
 impl Model for Unzlib {
     ghost Value = { List ℕ → Option (List ℕ × List ℕ) };
-    ghost Unzlib = { λ mode sums body. specs.rest_of mode sums body };
+    ghost Unzlib = { λ state. specs.future state };
 }
 
 impl Unzlib {
     pub fn new() -> Unzlib
         ensures { (input : List ℕ) → result input ≡ stream input }
     {
-        Unzlib { mode: Mode::Cmf, sums: Adler32::new(), body: Inflate::new() }
+        Unzlib { state: State { mode: Mode::Cmf, sums: Adler32::new(), body: Inflate::new() } }
     }
 
     /// Goes on with the next bytes of the stream, until these, the room in `out` or the stream runs out.
@@ -56,6 +61,16 @@ impl Unzlib {
               ≡ specs.prepend (take result.wrote out.new) (self.new (drop result.read input.now ++ rest))
         }
         ensures status { specs.Stops (length input.now) (length out.new) self.new result }
+    {
+        self.state.feed(input, out)
+    }
+}
+
+impl State {
+    fn feed(&mut self, input: &[u8], out: &mut [u8]) -> Progress
+        requires { specs.Fine self.old }
+        ensures fed { specs.Feeds input.now self.old self.new result.read out.new result.wrote }
+        ensures status { specs.Stops (length input.now) (length out.new) (specs.future self.new) result }
     {
         let (mut read, mut wrote) = (0, 0);
         'parts: loop {
@@ -94,8 +109,9 @@ impl Unzlib {
 
     /// Takes one byte of the header or of the checksum.
     fn byte(&mut self, byte: u8)
-        requires { specs.IsByte self.old.mode }
-        ensures { (rest : List ℕ) → self.old (byte ∷ rest) ≡ self.new rest }
+        requires fine { specs.Fine self.old }
+        requires taken { specs.IsByte self.old.mode }
+        ensures { specs.Takes self.old byte self.new }
     {
         self.mode = match self.mode {
             Mode::Cmf => Mode::Flg(byte),
@@ -107,7 +123,7 @@ impl Unzlib {
                 if fits { Mode::Body } else { Mode::Bad }
             }
             Mode::Trailer(at) => {
-                if byte != (self.sums.value() >> (24 - 8 * at)) as u8 {
+                if byte != ((self.sums.value() >> (24 - 8 * at)) % 256) as u8 {
                     Mode::Bad
                 } else if at < 3 {
                     Mode::Trailer(at + 1)

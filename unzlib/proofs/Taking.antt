@@ -1,0 +1,80 @@
+-- The header, the checksum and the whole decoder
+from RattleGenerated.Prelude use ThisTarget
+mod Taking ⦃this_target : ThisTarget⦄ where
+
+from Rattle.unzlib.crate.needs use
+    impl-State-byte-returns-goal, impl-State-byte-overflow_mul-at-goal, impl-State-byte-overflow_sub-at-goal,
+    impl-State-byte-overflow_shr-value-goal, impl-State-byte-overflow_add-mode-goal, impl-Unzlib-new-returns-goal,
+    impl-Unzlib-new-invariant_of-result-goal
+from Rattle.lemmas.specs.Base use ap, inl, inr, subst, sym, ◌∙◌, ◌⊎◌
+from Rattle.unzlib.specs.Rest use byte_of, cmf_is
+from Rattle.unzlib.specs.State use IsByte, Suits
+from Rattle.unzlib.specs.Taking use
+    header_no, header_yes, takes_cmf, takes_header, takes_last, takes_no_header, takes_right, takes_wrong
+
+pub impl-Unzlib-new-invariant_of-result {𝓁} : impl-Unzlib-new-invariant_of-result-goal {𝓁}
+impl-Unzlib-new-invariant_of-result known = record { fine = (known.new.ensures.value, known.new-2.ensures.value); }
+
+pub impl-Unzlib-new-returns {𝓁} : impl-Unzlib-new-returns-goal {𝓁}
+impl-Unzlib-new-returns known = λ input. cmf_is input
+
+pub impl-State-byte-overflow_mul-at {𝓁} : impl-State-byte-overflow_mul-at-goal {𝓁}
+impl-State-byte-overflow_mul-at known =
+    let less = subst (λ m. Suits m known.args.self.old.sums known.args.self.old.body) known.in-Trailer.is known.requires.fine in
+    omega (less, known.wide_words.address_space)
+
+pub impl-State-byte-overflow_sub-at {𝓁} : impl-State-byte-overflow_sub-at-goal {𝓁}
+impl-State-byte-overflow_sub-at known =
+    let less = subst (λ m. Suits m known.args.self.old.sums known.args.self.old.body) known.in-Trailer.is known.requires.fine in
+    omega less
+
+pub impl-State-byte-overflow_shr-value {𝓁} : impl-State-byte-overflow_shr-value-goal {𝓁}
+impl-State-byte-overflow_shr-value known = omega
+
+pub impl-State-byte-overflow_add-mode {𝓁} : impl-State-byte-overflow_add-mode-goal {𝓁}
+impl-State-byte-overflow_add-mode known = omega (known.if-at-lt3.is, known.wide_words.address_space)
+
+pub impl-State-byte-returns {𝓁} : impl-State-byte-returns-goal {𝓁}
+impl-State-byte-returns known =
+    let s = known.args.self.old in
+    let x = known.args.byte in
+    let fine = known.requires.fine in
+    rw known.end-self (elim known.match-mode.branch [
+      | inl way ↦ rw way.value-is (takes_cmf s x way.in-Cmf.is fine)
+      | inr (inl way) ↦ rw way.value-is (elim way.if-fits.branch [
+          | inl good ↦ rw good.value-is (takes_header s x way.in-Flg.field-0 way.in-Flg.is fine
+              (elim way.after-if-cmf-eq8.branch [
+                | inl fits ↦ header_yes way.in-Flg.field-0 x fits.if-cmf-eq8.is fits.if-cmf-le7.is fits.if-cmf-eq0.is
+                    fits.if-byte-eq0.is
+                | inr fits ↦ absurd (cc only (sym good.if-fits.is ∙ fits.fits-is))
+              ]))
+          | inr bad ↦ rw bad.value-is (takes_no_header s x way.in-Flg.field-0 way.in-Flg.is
+              (elim way.after-if-cmf-eq8.branch [
+                | inl fits ↦ absurd (cc only (sym fits.fits-is ∙ bad.if-fits.is))
+                | inr fits ↦ header_no way.in-Flg.field-0 x λ h i j k. elim fits.not-then-cmf-eq8.branch [
+                    | inl no₁ ↦ no₁.if-cmf-eq8.is h
+                    | inr (inl no₂) ↦ omega (no₂.if-cmf-le7.is, i)
+                    | inr (inr (inl no₃)) ↦ no₃.if-cmf-eq0.is j
+                    | inr (inr (inr no₄)) ↦ no₄.if-byte-eq0.is k
+                  ]
+              ]))
+        ])
+      | inr (inr (inl way)) ↦
+          let at = way.in-Trailer.field-0 in
+          let less = subst (λ m. Suits m s.sums s.body) way.in-Trailer.is fine in
+          let digit = ap (λ v. byte_of v at) way.value.ensures.value in
+          rw way.value-is (elim way.if-byte-value.branch [
+            | inl wrong ↦ rw wrong.value-is (takes_wrong s x at way.in-Trailer.is less λ e. wrong.if-byte-value.is (e ∙ sym digit))
+            | inr right ↦ rw right.value-is (elim right.if-at-lt3.branch [
+                | inl more ↦ rw more.value-is
+                    (takes_right s x at way.in-Trailer.is less (right.if-byte-value.is ∙ digit) more.if-at-lt3.is)
+                | inr last ↦ rw last.value-is
+                    (takes_last s x at way.in-Trailer.is less (right.if-byte-value.is ∙ digit) last.if-at-lt3.is)
+              ])
+          ])
+      | inr (inr (inr way)) ↦ absurd (elim way.in_default.is [
+          | inl h ↦ subst IsByte h.is known.requires.taken
+          | inr (inl h) ↦ subst IsByte h.is known.requires.taken
+          | inr (inr h) ↦ subst IsByte h.is known.requires.taken
+        ])
+    ])

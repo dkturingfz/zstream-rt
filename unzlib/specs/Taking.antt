@@ -1,0 +1,113 @@
+-- What each byte outside of the body does to the decoder.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.adler32.specs use start, value
+from Rattle.format.specs.Deflate use inflate
+from Rattle.format.specs.Parser use and_then, expect, next, if◌then◌else◌, ◌==◌
+from Rattle.format.specs.Zlib use is_header
+from Rattle.lemmas.specs.Base use ap, no_eqb, refl, subst, sym, yes_eqb, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.Words use pick_no, pick_yes
+from Rattle.unzlib.specs.Rest use body_from, byte_of, cmf_from, cmf_step, flg_from, flg_step, trailer_from, trailer_step
+from Rattle.unzlib.specs.State use IsByte, Suits, Takes, future, rest_of
+from Rattle.unzlib.types use Mode, State
+from std.Bool use false, true
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+
+-- the state in another mode
+abbrev pub in_mode : Mode → State → State
+in_mode m s = record { mode = m; sums = s.sums; body = s.body; }
+
+mod _ (s : State) (x : ℕ) where
+  at_mode : {m : Mode} → s.mode ≡ m → (rest : List ℕ) → future s rest ≡ rest_of m s.sums s.body rest
+  at_mode is rest = ap (λ m. rest_of m s.sums s.body rest) is
+
+  pub takes_cmf : s.mode ≡ Mode.Cmf → Suits s.mode s.sums s.body → Takes s x (in_mode (Mode.Flg x) s)
+  takes_cmf is fine = record {
+    fine = subst (λ m. Suits m s.sums s.body) is fine;
+    same = λ rest. at_mode is (x ∷ rest) ∙ cmf_step x rest;
+  }
+
+  mod _ (cmf : ℕ) (is : s.mode ≡ Mode.Flg cmf) where
+    pub takes_header : Suits s.mode s.sums s.body → is_header cmf x ≡ true → Takes s x (in_mode Mode.Body s)
+    unfolding if◌then◌else◌
+    takes_header fine good =
+        let begun = subst (λ m. Suits m s.sums s.body) is fine in
+        record {
+          fine = tt;
+          same = λ rest.
+            at_mode is (x ∷ rest)
+            ∙ flg_step cmf x rest
+            ∙ ap (λ c. if c then body_from inflate start rest else none) good
+            ∙ body_same begun.0 rest (begun.1 rest);
+        }
+      where
+        body_same : s.sums ≡ start → (rest : List ℕ) → s.body rest ≡ inflate rest
+            → body_from inflate start rest ≡ body_from s.body s.sums rest
+        body_same e rest f =
+            ap (λ a. body_from (λ _. a) start rest) (sym f)
+            ∙ ap (λ sums. body_from s.body sums rest) (sym e)
+
+    pub takes_no_header : is_header cmf x ≡ false → Takes s x (in_mode Mode.Bad s)
+    unfolding if◌then◌else◌
+    takes_no_header bad = record {
+      fine = tt;
+      same = λ rest.
+        at_mode is (x ∷ rest) ∙ flg_step cmf x rest ∙ ap (λ c. if c then body_from inflate start rest else none) bad;
+    }
+
+  mod _ (at : ℕ) (is : s.mode ≡ Mode.Trailer at) (less : at < 4) where
+    pub takes_wrong : (x ≡ byte_of (value s.sums) at → ⊥) → Takes s x (in_mode Mode.Bad s)
+    takes_wrong wrong = record {
+      fine = tt;
+      same = λ rest.
+        at_mode is (x ∷ rest)
+        ∙ trailer_step at s.sums x rest less
+        ∙ pick_no (x == byte_of (value s.sums) at)
+            (if at == 3 then some ([], rest) else trailer_from (at + 1) s.sums rest) none (no_eqb wrong);
+    }
+
+    pub takes_right : x ≡ byte_of (value s.sums) at → at < 3 → Takes s x (in_mode (Mode.Trailer (at + 1)) s)
+    takes_right right more = record {
+      fine = omega more;
+      same = λ rest.
+        at_mode is (x ∷ rest)
+        ∙ trailer_step at s.sums x rest less
+        ∙ pick_yes (x == byte_of (value s.sums) at)
+            (if at == 3 then some ([], rest) else trailer_from (at + 1) s.sums rest) none (yes_eqb right)
+        ∙ pick_no (at == 3) (some ([], rest)) (trailer_from (at + 1) s.sums rest) (no_eqb omega);
+    }
+
+    pub takes_last : x ≡ byte_of (value s.sums) at → 3 ≤ at → Takes s x (in_mode Mode.Done s)
+    takes_last right last = record {
+      fine = tt;
+      same = λ rest.
+        at_mode is (x ∷ rest)
+        ∙ trailer_step at s.sums x rest less
+        ∙ pick_yes (x == byte_of (value s.sums) at)
+            (if at == 3 then some ([], rest) else trailer_from (at + 1) s.sums rest) none (yes_eqb right)
+        ∙ pick_yes (at == 3) (some ([], rest)) (trailer_from (at + 1) s.sums rest) (yes_eqb omega);
+    }
+
+-- what the code tests of the header's two bytes
+pub header_yes : (c x : ℕ) → c % 16 ≡ 8 → c / 16 ≤ 7 → (c * 256 + x) % 31 ≡ 0 → x / 32 % 2 ≡ 0 → is_header c x ≡ true
+header_yes c x h i j k = grind
+
+pub header_no : (c x : ℕ)
+    → (c % 16 ≡ 8 → c / 16 ≤ 7 → (c * 256 + x) % 31 ≡ 0 → x / 32 % 2 ≡ 0 → ⊥)
+    → is_header c x ≡ false
+header_no c x h = grind
+
+-- Where a byte is wanted, the stream isn't over.
+pub waits_for : (m : Mode) (s : State) → IsByte m → Suits m s.sums s.body → rest_of m s.sums s.body [] ≡ none
+unfolding cmf_from flg_from expect next and_then
+waits_for Mode.Cmf s h fine = refl
+waits_for (Mode.Flg cmf) s h fine = refl
+waits_for Mode.Body s h fine = absurd h
+waits_for (Mode.Trailer zero) s h fine = refl
+waits_for (Mode.Trailer (suc zero)) s h fine = refl
+waits_for (Mode.Trailer (suc (suc zero))) s h fine = refl
+waits_for (Mode.Trailer (suc (suc (suc zero)))) s h fine = refl
+waits_for (Mode.Trailer (suc (suc (suc (suc at))))) s h fine = absurd omega
+waits_for Mode.Done s h fine = absurd h
+waits_for Mode.Bad s h fine = absurd h

@@ -1,0 +1,168 @@
+-- Going through a stream in parts
+from RattleGenerated.Prelude use ThisTarget
+mod Feeding ⦃this_target : ThisTarget⦄ where
+
+from Rattle.unzlib.crate.needs use
+    impl-State-feed-parts-init-goal,
+    impl-State-feed-split_at-requires-goal,
+    impl-State-feed-split_at_mut-requires-goal,
+    impl-State-feed-split_at-in-Body-requires-goal,
+    impl-State-feed-split_at-in-Body-2-requires-goal,
+    impl-State-feed-overflow_add-read-goal,
+    impl-State-feed-overflow_add-wrote-goal,
+    impl-State-feed-parts-preserved-goal,
+    impl-State-feed-parts-smaller-goal,
+    impl-State-feed-in_bounds-input-goal,
+    impl-State-feed-byte-requires-clause-fine-goal,
+    impl-State-feed-byte-requires-clause-taken-goal,
+    impl-State-feed-parts-preserved-2-goal,
+    impl-State-feed-parts-smaller-2-goal,
+    impl-State-feed-returns-clause-fed-goal,
+    impl-State-feed-returns-clause-status-goal
+from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌<◌
+from Rattle.lemmas.specs.Base use [], ap, drop, inl, inr, length, length-append, length-drop, length-take, refl, subst, take, ◌++◌, ◌∙◌, ◌≡◌, ◌⊎◌
+from Rattle.unzlib.specs.Feeding use begins, fails, part_fed
+from Rattle.unzlib.specs.Rest use body_ends, body_fails
+from Rattle.unzlib.specs.State use Fine, future, rank, rank_small
+from Rattle.unzlib.specs.Taking use waits_for
+from Rattle.unzlib.types use Mode
+from Rattle.zinflate.specs.Moves use prepend, prepend_none, prepend_twice
+from Rattle.zinflate.specs.Parts use fed_byte
+from Rattle.zinflate.specs.State use Means
+
+pub impl-State-feed-parts-init {𝓁} : impl-State-feed-parts-init-goal {𝓁}
+impl-State-feed-parts-init known =
+    begins known.args.input.now known.args.self.old known.args.out.old known.requires
+
+pub impl-State-feed-split_at-requires {𝓁} : impl-State-feed-split_at-requires-goal {𝓁}
+impl-State-feed-split_at-requires known =
+    known.parts.invariant.inside.0
+
+pub impl-State-feed-split_at_mut-requires {𝓁} : impl-State-feed-split_at_mut-requires-goal {𝓁}
+impl-State-feed-split_at_mut-requires known =
+    known.parts.invariant.inside.1
+
+pub impl-State-feed-split_at-in-Body-requires {𝓁} : impl-State-feed-split_at-in-Body-requires-goal {𝓁}
+impl-State-feed-split_at-in-Body-requires known =
+    omega (known.parts.invariant.inside, known.borrow-split_at_mut.length)
+
+pub impl-State-feed-split_at-in-Body-2-requires {𝓁} : impl-State-feed-split_at-in-Body-2-requires-goal {𝓁}
+impl-State-feed-split_at-in-Body-2-requires known =
+    let ends = ap length known.split_at_mut.ensures.writes_back ∙ length-append known.split_at_mut.result.0.new known.split_at_mut.result.1.new in
+    let front = ap length (known.end-value.0 ∙ known.split_at_mut.ensures.front) ∙ length-take known.parts.wrote known.parts.out in
+    let back = ap length known.split_at-in-Body.ensures.rest ∙ length-drop known.parts.wrote known.borrow-split_at_mut.new in
+    omega (ends, front, back, ap length known.end-value.1.0, known.feed-part.ensures.wrote, known.borrow-split_at_mut.length, known.parts.invariant.inside)
+
+pub impl-State-feed-overflow_add-read {𝓁} : impl-State-feed-overflow_add-read-goal {𝓁}
+impl-State-feed-overflow_add-read known =
+    omega (known.feed-part.ensures.read, ap length known.split_at.ensures.rest ∙ length-drop known.parts.read known.args.input.now, known.parts.invariant.inside, known.ranges)
+
+pub impl-State-feed-overflow_add-wrote {𝓁} : impl-State-feed-overflow_add-wrote-goal {𝓁}
+impl-State-feed-overflow_add-wrote known =
+    omega (known.feed-part.ensures.wrote, known.borrow-feed.length, ap length known.split_at_mut.ensures.rest ∙ length-drop known.parts.wrote known.parts.out,
+      known.parts.invariant.inside, known.parts.out-keeps_length, known.ranges)
+
+pub impl-State-feed-parts-preserved {𝓁} : impl-State-feed-parts-preserved-goal {𝓁}
+impl-State-feed-parts-preserved known =
+    let ends = subst (Means (length known.split_at.result.1.now) (length known.borrow-feed.new) known.borrow-feed-in-Body.new known.feed-part.result) known.in-Done-status.is known.feed-part.ensures.status in
+    rw (known.read.is, known.wrote.is) (part_fed known.args.input.now known.args.self.old known.parts.self (record { mode = Mode.Trailer 0; sums = known.borrow-update.new; body = known.borrow-feed-in-Body.new; })
+      known.borrow-feed-in-Body.new known.parts.read known.parts.out known.borrow-split_at_mut.new known.parts.wrote
+      known.split_at_mut.result.0.new known.borrow-feed.new known.split_at.result.1.now known.split_at-in-Body-2.result.0.now known.split_at-in-Body.result.1.now
+      known.feed-part.result.read known.feed-part.result.wrote known.borrow-update.new 
+      known.parts.invariant known.in-Body.is
+      (known.split_at_mut.ensures.writes_back ∙ ap (λ l. known.split_at_mut.result.0.new ++ l) known.end-value.1.0, known.borrow-split_at_mut.length)
+      (known.end-value.0 ∙ known.split_at_mut.ensures.front) known.split_at.ensures.rest
+      (known.feed-part.ensures.read, known.feed-part.ensures.wrote) known.feed-part.ensures.same
+      known.update.ensures.value known.split_at-in-Body-2.ensures.front known.split_at-in-Body.ensures.rest 
+      omega
+      (λ more. body_ends known.borrow-feed-in-Body.new known.borrow-update.new (drop known.feed-part.result.read known.split_at.result.1.now ++ more) (ends (drop known.feed-part.result.read known.split_at.result.1.now ++ more))))
+
+pub impl-State-feed-parts-smaller {𝓁} : impl-State-feed-parts-smaller-goal {𝓁}
+impl-State-feed-parts-smaller known =
+    omega (ap rank known.in-Body.is, known.read.is)
+
+pub impl-State-feed-in_bounds-input {𝓁} : impl-State-feed-in_bounds-input-goal {𝓁}
+impl-State-feed-in_bounds-input known =
+    omega (known.if-read-len.is, known.len.ensures.value)
+
+pub impl-State-feed-byte-requires-clause-fine {𝓁} : impl-State-feed-byte-requires-clause-fine-goal {𝓁}
+impl-State-feed-byte-requires-clause-fine known =
+    known.parts.invariant.fine
+
+pub impl-State-feed-byte-requires-clause-taken {𝓁} : impl-State-feed-byte-requires-clause-taken-goal {𝓁}
+impl-State-feed-byte-requires-clause-taken known =
+    elim known.in_default-mode.is [
+      | inl h ↦ rw h.is tt
+      | inr (inl h) ↦ rw h.is tt
+      | inr (inr h) ↦ rw h.is tt
+    ]
+
+pub impl-State-feed-parts-preserved-2 {𝓁} : impl-State-feed-parts-preserved-2-goal {𝓁}
+impl-State-feed-parts-preserved-2 known =
+    rw known.read.is (fed_byte future prepend Fine prepend_none prepend_twice known.args.input.now known.args.self.old known.parts.self known.borrow-byte.new
+      known.parts.read known.parts.out known.parts.wrote known.element-input.value known.parts.invariant known.element-input.is
+      (omega (known.if-read-len.is, known.len.ensures.value)) known.byte.ensures.value.fine known.byte.ensures.value.same)
+
+pub impl-State-feed-parts-smaller-2 {𝓁} : impl-State-feed-parts-smaller-2-goal {𝓁}
+impl-State-feed-parts-smaller-2 known =
+    omega (known.read.is, known.if-read-len.is, known.len.ensures.value, rank_small known.borrow-byte.new.mode)
+
+pub impl-State-feed-returns-clause-fed {𝓁} : impl-State-feed-returns-clause-fed-goal {𝓁}
+impl-State-feed-returns-clause-fed known =
+    rw (known.end-out, known.end-self) (elim known.match-mode.branch [
+      | inl way ↦ rw (way.self-mode-is, way.self-sums-is, way.self-body-is, way.out-is, way.read-is, way.wrote-is) known.parts.invariant
+      | inr (inl way) ↦ rw (way.self-mode-is, way.self-sums-is, way.self-body-is, way.out-is, way.read-is, way.wrote-is) known.parts.invariant
+      | inr (inr (inl way)) ↦ rw (way.self-mode-is, way.self-sums-is, way.self-body-is, way.out-is, way.read-is, way.wrote-is, way.read.is, way.wrote.is) (elim way.match-status.branch [
+          | inl end ↦ rw end.self-mode-is (part_fed known.args.input.now known.args.self.old known.parts.self (record { mode = Mode.Bad; sums = way.borrow-update.new; body = way.borrow-feed-in-Body.new; })
+      way.borrow-feed-in-Body.new known.parts.read known.parts.out way.borrow-split_at_mut.new known.parts.wrote
+      way.split_at_mut.result.0.new way.borrow-feed.new way.split_at.result.1.now way.split_at-in-Body-2.result.0.now way.split_at-in-Body.result.1.now
+      way.feed-part.result.read way.feed-part.result.wrote way.borrow-update.new 
+      known.parts.invariant way.in-Body.is
+      (way.split_at_mut.ensures.writes_back ∙ ap (λ l. way.split_at_mut.result.0.new ++ l) way.end-value.1.0, way.borrow-split_at_mut.length)
+      (way.end-value.0 ∙ way.split_at_mut.ensures.front) way.split_at.ensures.rest
+      (way.feed-part.ensures.read, way.feed-part.ensures.wrote) way.feed-part.ensures.same
+      way.update.ensures.value way.split_at-in-Body-2.ensures.front way.split_at-in-Body.ensures.rest 
+      tt
+      (λ more. body_fails way.borrow-feed-in-Body.new way.borrow-update.new (drop way.feed-part.result.read way.split_at.result.1.now ++ more)
+        (subst (Means (length way.split_at.result.1.now) (length way.borrow-feed.new) way.borrow-feed-in-Body.new way.feed-part.result) end.in-Invalid.is way.feed-part.ensures.status (drop way.feed-part.result.read way.split_at.result.1.now ++ more))))
+          | inr end ↦ rw (end.self-mode-is, way.in-Body.is) (part_fed known.args.input.now known.args.self.old known.parts.self (record { mode = Mode.Body; sums = way.borrow-update.new; body = way.borrow-feed-in-Body.new; })
+      way.borrow-feed-in-Body.new known.parts.read known.parts.out way.borrow-split_at_mut.new known.parts.wrote
+      way.split_at_mut.result.0.new way.borrow-feed.new way.split_at.result.1.now way.split_at-in-Body-2.result.0.now way.split_at-in-Body.result.1.now
+      way.feed-part.result.read way.feed-part.result.wrote way.borrow-update.new 
+      known.parts.invariant way.in-Body.is
+      (way.split_at_mut.ensures.writes_back ∙ ap (λ l. way.split_at_mut.result.0.new ++ l) way.end-value.1.0, way.borrow-split_at_mut.length)
+      (way.end-value.0 ∙ way.split_at_mut.ensures.front) way.split_at.ensures.rest
+      (way.feed-part.ensures.read, way.feed-part.ensures.wrote) way.feed-part.ensures.same
+      way.update.ensures.value way.split_at-in-Body-2.ensures.front way.split_at-in-Body.ensures.rest 
+      tt
+      (λ more. refl))
+        ])
+      | inr (inr (inr way)) ↦ rw (way.self-mode-is, way.self-sums-is, way.self-body-is, way.out-is, way.read-is, way.wrote-is) known.parts.invariant
+    ])
+
+pub impl-State-feed-returns-clause-status {𝓁} : impl-State-feed-returns-clause-status-goal {𝓁}
+impl-State-feed-returns-clause-status known =
+    rw (known.end-out, known.end-self) (elim known.match-mode.branch [
+      | inl way ↦ rw (way.self-mode-is, way.status-is, way.in-Done.is) λ left. refl
+      | inr (inl way) ↦ rw (way.self-mode-is, way.status-is, way.in-Bad.is) λ left. refl
+      | inr (inr (inl way)) ↦ rw (way.self-mode-is, way.out-is, way.read-is, way.wrote-is, way.status-is) (
+          let status = way.feed-part.ensures.status in
+          elim way.match-status.branch [
+            | inl end ↦ rw (end.self-mode-is, end.status-is) λ left. refl
+            | inr end ↦ rw end.status-is (elim end.in_default.is [
+                | inl h ↦ rw (h.is, end.self-mode-is, way.in-Body.is, way.self-body-is) (
+                    let short = subst (Means (length way.split_at.result.1.now) (length way.borrow-feed.new) way.borrow-feed-in-Body.new way.feed-part.result) h.is status in
+                    (omega (short.0, ap length way.split_at.ensures.rest ∙ length-drop known.parts.read known.args.input.now,
+                        known.parts.invariant.inside, way.read.is),
+                      body_fails way.borrow-feed-in-Body.new known.match-mode.self-sums [] short.1))
+                | inr h ↦ rw h.is (omega (subst (Means (length way.split_at.result.1.now) (length way.borrow-feed.new) way.borrow-feed-in-Body.new way.feed-part.result) h.is status, ap length way.split_at_mut.ensures.rest ∙ length-drop known.parts.wrote known.parts.out, way.borrow-feed.length, way.borrow-split_at_mut.length, known.parts.invariant.inside, way.wrote.is))
+              ])
+          ])
+      | inr (inr (inr way)) ↦ rw (way.read-is, way.status-is, way.self-mode-is, way.self-sums-is, way.self-body-is)
+          (omega (way.if-read-len.is, way.len.ensures.value, known.parts.invariant.inside),
+            waits_for known.parts.self.mode known.parts.self (elim way.in_default-mode.is [
+                | inl h ↦ rw h.is tt
+                | inr (inl h) ↦ rw h.is tt
+                | inr (inr h) ↦ rw h.is tt
+              ]) known.parts.invariant.fine)
+    ])

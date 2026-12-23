@@ -1,0 +1,89 @@
+-- How the parts of a call of `feed` make up the call, for a decoder with states `S` that is wrapped around this one.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Rattle.lemmas.specs.Base use
+    List, [], ap, drop, drop-drop, drop_at, get_elem?, length, length-append, length-drop, length-take, some, sym,
+    take, take_at, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌
+from Rattle.zinflate.specs.Feeding use take_two
+from std.Option use none-ne-some, some-injective
+
+drop_next : (l : List ℕ) (n : ℕ) {x : ℕ} → get_elem? l n ≡ some x → drop n l ≡ x ∷ drop (n + 1) l
+drop_next [] n {x} e = absurd (none-ne-some x e)
+drop_next (y ∷ l) zero {x} e = ap (λ z. z ∷ l) (some-injective y x e)
+drop_next (y ∷ l) (suc n) {x} e =
+    drop_next l n e ∙ ap (λ k. x ∷ drop k (y ∷ l)) {x = suc (n + 1)} {y = suc n + 1} omega
+
+-- `before` puts output before what is still to come.
+mod _
+    {S D : Type 0}
+    (future : S → List ℕ → D)
+    (before : List ℕ → D → D)
+    (Fine : S → Type 0)
+  where
+
+  -- From the state `a`, `s` is reached when `at` bytes of `input` are read and `wrote` bytes of `out` are written.
+  pub record Fed (input : List ℕ) (a s : S) (at : ℕ) (out : List ℕ) (wrote : ℕ) : Type 0 where
+    pub fine : Fine s
+    pub inside : at ≤ length input × wrote ≤ length out
+    pub same : (more : List ℕ) → future a (input ++ more) ≡ before (take wrote out) (future s (drop at input ++ more))
+
+  mod _
+      (before_none : (d : D) → before [] d ≡ d)
+      (before_twice : (xs ys : List ℕ) (d : D) → before xs (before ys d) ≡ before (xs ++ ys) d)
+      (input : List ℕ)
+      (a : S)
+    where
+
+    pub fed_none : (out : List ℕ) → Fine a → Fed input a a 0 out 0
+    fed_none out fine = record {
+      fine = fine;
+      inside = (omega, omega);
+      same = λ more. sym (before_none (future a (input ++ more)));
+    }
+
+    pub fed_byte : (s s' : S) (at : ℕ) (out : List ℕ) (wrote x : ℕ)
+        → Fed input a s at out wrote
+        → get_elem? input at ≡ some x
+        → at + 1 ≤ length input
+        → Fine s'
+        → ((rest : List ℕ) → future s (x ∷ rest) ≡ future s' rest)
+        → Fed input a s' (at + 1) out wrote
+    fed_byte s s' at out wrote x f is less fine same = record {
+      fine = fine;
+      inside = (less, f.inside.1);
+      same = λ more.
+        f.same more
+        ∙ ap (λ l. before (take wrote out) (future s (l ++ more))) (drop_next input at is)
+        ∙ ap (before (take wrote out)) (same (drop (at + 1) input ++ more));
+    }
+
+    -- `xs` is the rest of the input, and `back` is what the rest of the output ends as.
+    pub fed_part : (s s' : S) (at : ℕ) (out out' : List ℕ) (wrote : ℕ) (front back xs : List ℕ) (r w : ℕ)
+        → Fed input a s at out wrote
+        → out' ≡ front ++ back × length out' ≡ length out
+        → front ≡ take wrote out
+        → xs ≡ drop at input
+        → r ≤ length xs × w ≤ length back
+        → Fine s'
+        → ((more : List ℕ) → future s (xs ++ more) ≡ before (take w back) (future s' (drop r xs ++ more)))
+        → Fed input a s' (at + r) out' (wrote + w)
+    fed_part s s' at out out' wrote front back xs r w f out_is front_is xs_is fits fine same =
+        let long : length front ≡ wrote = ap length front_is ∙ omega (length-take wrote out, f.inside) in
+        let read : length xs + at ≡ length input = omega (ap length xs_is, length-drop at input, f.inside) in
+        let whole : length out' ≡ wrote + length back = ap length out_is.0 ∙ length-append front back ∙ omega long in
+        let new : take (wrote + w) out' ≡ take wrote out ++ take w back =
+          sym (take_two wrote w out')
+          ∙ ap (λ l. take wrote l ++ take w (drop wrote l)) out_is.0
+          ∙ (λ i. take_at front back wrote long i ++ take w (drop_at front back wrote long i))
+          ∙ ap (λ l. l ++ take w back) front_is in
+        record {
+          fine = fine;
+          inside = (omega (read, fits), omega (out_is.1, whole, fits));
+          same = λ more.
+            f.same more
+            ∙ ap (λ l. before (take wrote out) (future s (l ++ more))) (sym xs_is)
+            ∙ ap (before (take wrote out)) (same more)
+            ∙ before_twice (take wrote out) (take w back) (future s' (drop r xs ++ more))
+            ∙ ap (λ l. before l (future s' (drop r xs ++ more))) (sym new)
+            ∙ ap (λ l. before (take (wrote + w) out') (future s' (l ++ more))) (ap (drop r) xs_is ∙ drop-drop r at input);
+        }

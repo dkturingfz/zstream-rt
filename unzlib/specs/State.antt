@@ -1,11 +1,11 @@
 -- How the decoder's fields stand for what is left to decode.
 
-from Prim.Native.Nat use ℕ, ◌<◌
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.unzlib.specs.Rest use Answer, Sums, body_from, cmf_from, flg_from, trailer_from
 from Rattle.adler32.specs use start
 from Rattle.format.specs.Deflate use inflate
-from Rattle.unzlib.types use Mode
-from std.List use List, []
+from Rattle.unzlib.types use Mode, State
+from std.List use List, [], ◌∷◌
 from std.Option use none, some
 from std.Path use ◌≡◌
 
@@ -17,11 +17,11 @@ rest_of (Mode.Trailer at) s body = trailer_from at s
 rest_of Mode.Done s body = λ rest. some ([], rest)
 rest_of Mode.Bad s body = λ _. none
 
-abbrev pub Fine : Mode → Sums → (body : List ℕ → Answer) → Type 0
-Fine Mode.Cmf s body = s ≡ start × ((rest : List ℕ) → body rest ≡ inflate rest)
-Fine (Mode.Flg cmf) s body = s ≡ start × ((rest : List ℕ) → body rest ≡ inflate rest)
-Fine (Mode.Trailer at) s body = at < 4
-Fine _ s body = Unit {0}
+abbrev pub Suits : Mode → Sums → (body : List ℕ → Answer) → Type 0
+Suits Mode.Cmf s body = s ≡ start × ((rest : List ℕ) → body rest ≡ inflate rest)
+Suits (Mode.Flg cmf) s body = s ≡ start × ((rest : List ℕ) → body rest ≡ inflate rest)
+Suits (Mode.Trailer at) s body = at < 4
+Suits _ s body = Unit {0}
 
 -- One byte at a time is taken in all of these.
 abbrev pub IsByte : Mode → Type 0
@@ -29,3 +29,28 @@ IsByte Mode.Cmf = Unit {0}
 IsByte (Mode.Flg cmf) = Unit {0}
 IsByte (Mode.Trailer at) = Unit {0}
 IsByte _ = ⊥
+
+-- What is still to come, as a function of the bytes that are still to come.
+abbrev pub future : State → List ℕ → Answer
+future s = rest_of s.mode s.sums s.body
+
+abbrev pub Fine : State → Type 0
+Fine s = Suits s.mode s.sums s.body
+
+-- What taking the byte `x` leaves
+pub record Takes (s : State) (x : ℕ) (s' : State) : Type 0 where
+  pub fine : Fine s'
+  pub same : (rest : List ℕ) → future s (x ∷ rest) ≡ future s' rest
+
+-- The body is left without a byte being read.
+abbrev pub rank : Mode → ℕ
+rank Mode.Body = 1
+rank _ = 0
+
+pub rank_small : (m : Mode) → rank m ≤ 1
+rank_small Mode.Cmf = omega
+rank_small (Mode.Flg x) = omega
+rank_small Mode.Body = omega
+rank_small (Mode.Trailer x) = omega
+rank_small Mode.Done = omega
+rank_small Mode.Bad = omega

@@ -5,6 +5,7 @@ pub mod Loading
 pub mod Making
 pub mod Moves
 pub mod Next
+pub mod Parts
 pub mod Resume
 pub mod Shift
 pub mod State

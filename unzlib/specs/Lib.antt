@@ -1,4 +1,7 @@
+pub mod Feeding
 pub mod Rest
 pub mod State
+pub mod Taking
 pub from Rattle.zinflate.specs use Stops, prepend
-pub from State use Fine, IsByte, rest_of
+pub from State use Fine, IsByte, Takes, future
+pub from Feeding use Feeds

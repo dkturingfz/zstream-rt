@@ -71,7 +71,7 @@ pub record Fed (input : List ℕ) (a s : State) (at : ℕ) (out : List ℕ) (wro
   pub inside : at ≤ length input × wrote ≤ length out
   pub same : (more : List ℕ) → future a (input ++ more) ≡ prepend (take wrote out) (future s (drop at input ++ more))
 
-take_two : (m n : ℕ) (l : List ℕ) → take m l ++ take n (drop m l) ≡ take (m + n) l
+pub take_two : (m n : ℕ) (l : List ℕ) → take m l ++ take n (drop m l) ≡ take (m + n) l
 take_two zero n l = ap (λ k. take k l) {x = n} {y = 0 + n} omega
 take_two (suc m) n [] = take_none n ∙ sym (take_none (suc m + n))
   where
