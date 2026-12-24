@@ -2,16 +2,16 @@
 //!
 //! INPUT and OUTPUT are the sizes of the buffers in bytes, at least 1. With a SEED, each call of the decoder is given a
 //! random part of them, which may be empty. It exits with 0, with 1 if the stream is invalid, with 2 if it ends too
-//! early, or with 3 if bytes come after a zlib or raw stream. All that was decoded is written in any case. It panics if
-//! a read or a write fails.
+//! early, with 3 if bytes come after a zlib or raw stream, or with 4 if only the checksum or the length of the output is
+//! wrong. All that was decoded is written in any case. It panics if a read or a write fails.
 
 #![targets("x86_64-linux")]
 
 use gunzip::Gunzip;
 use std::env;
 use std::io::{self, Read, Write};
-use unzlib::Unzlib;
-use zinflate::{Inflate, Status};
+use unzlib::{Status, Unzlib};
+use zinflate::Inflate;
 
 const ROOM: usize = 1 << 16;
 
@@ -31,6 +31,7 @@ impl Decoder {
                     gunzip::Status::NeedInput => Status::NeedInput,
                     gunzip::Status::NeedOutput => Status::NeedOutput,
                     gunzip::Status::Invalid => Status::Invalid,
+                    gunzip::Status::Mismatch => Status::Mismatch,
                 };
                 (part.read, part.wrote, status)
             }
@@ -40,7 +41,13 @@ impl Decoder {
             }
             Decoder::Raw(decoder) => {
                 let part = decoder.feed(input, out);
-                (part.read, part.wrote, part.status)
+                let status = match part.status {
+                    zinflate::Status::NeedInput => Status::NeedInput,
+                    zinflate::Status::NeedOutput => Status::NeedOutput,
+                    zinflate::Status::Done => Status::Done,
+                    zinflate::Status::Invalid => Status::Invalid,
+                };
+                (part.read, part.wrote, status)
             }
         }
     }
@@ -110,6 +117,7 @@ fn main() -> u8 {
                     return if over { 0 } else { 3 };
                 }
                 Status::Invalid => return 1,
+                Status::Mismatch => return 4,
             }
         }
     }

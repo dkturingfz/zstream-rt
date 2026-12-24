@@ -86,6 +86,7 @@ impl Inflate {
         }
         ensures status { specs.Stops (length input.now) (length out.new) self.new result }
         ensures leaves { specs.Leaves self.new }
+        ensures local { specs.Local self.new }
         ensures drains { specs.Drains result.status self.new }
     {
         self.state.feed(&mut self.window, input, out)

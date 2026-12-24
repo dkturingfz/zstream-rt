@@ -126,6 +126,7 @@ nothing_left (Mode.Trailer at) s body o' t h waits all other =
 nothing_left Mode.Done s body o' t h waits all other =
     absurd (omega (ap (λ (x : List ℕ × List ℕ). length x.1) (some-injective _ _ other.1), other.2))
 nothing_left Mode.Bad s body o' t h waits all other = absurd (none-ne-some _ other.1)
+nothing_left Mode.Wrong s body o' t h waits all other = absurd (none-ne-some _ other.1)
 
 pub follows : Follows
 unfolding and_then

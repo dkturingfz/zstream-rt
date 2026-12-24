@@ -57,8 +57,11 @@ unzip = record {
   returns-in-Invalid = λ known.
       let goes = wrote_all known.loop-bytes.invariant known.feed-part.ensures.same known.split_at.ensures.front
           (rw known.in-Ok-write_all.is at known.write_all.ensures.io) in
-      let wrong = rw known.in-Invalid.is at known.feed-part.ensures.status in
-      record { plain = tt; io = inr (inr (refl, is_wrong goes λ rest. wrong _)) };
+      let status = known.feed-part.ensures.status in
+      record { plain = tt; io = inr (inr (refl, is_wrong goes λ rest. elim known.in-Invalid.is [
+          | inl h ↦ (rw h.is at status) _
+          | inr h ↦ (rw h.is at status) _
+        ])) };
   loop-bytes-preserved = λ known.
       let goes = wrote_all known.loop-bytes.invariant known.feed-part.ensures.same known.split_at.ensures.front
           (rw known.in-Ok-write_all.is at known.write_all.ensures.io) in

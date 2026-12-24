@@ -75,7 +75,7 @@ searched (w ∷ ws) bs s v r e = go (follows w bs) refl e (searched ws bs (suc s
         (zero, omega (ap (λ (x : ℕ × List ℕ). x.0) p), omega, was.0,
           was.1 ∙ ap (λ (x : ℕ × List ℕ). w ++ x.1) p)
 
-decode_starts : (ls bs : List ℕ) (v : ℕ) (r : List ℕ) → decode (words ls) bs ≡ some (v, r) → Starts ls v bs r
+pub decode_starts : (ls bs : List ℕ) (v : ℕ) (r : List ℕ) → decode (words ls) bs ≡ some (v, r) → Starts ls v bs r
 unfolding decode Starts
 decode_starts ls bs v r e =
     let f = searched (words ls) bs zero v r e in

@@ -152,6 +152,12 @@ future_leaves s rest out left e = go (resume (place s) (written s) (ahead s.bits
     go (some (o, r)) e =
         omega (ap length (ap (λ p. p.1) (some-injective _ (out, left) e)), length-drop (length rest - length r / 8) rest)
 
+-- Where the stream ends doesn't depend on what comes after it.
+abbrev pub Local : (List ℕ → Decoded) → Type 0
+Local decode =
+    (input after out : List ℕ) → decode (input ++ after) ≡ some (out, after)
+    → (other : List ℕ) → decode (input ++ other) ≡ some (out, other)
+
 abbrev pub Sizes : (literals total : ℕ) → Type 0
 Sizes literals total = 257 ≤ literals × literals ≤ 286 × literals < total × total ≤ literals + 30
 

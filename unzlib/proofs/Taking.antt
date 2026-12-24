@@ -78,6 +78,7 @@ impl-State-byte-returns known =
       | inr (inr (inr way)) ↦ absurd (elim way.in_default.is [
           | inl h ↦ subst IsByte h.is known.requires.taken
           | inr (inl h) ↦ subst IsByte h.is known.requires.taken
-          | inr (inr h) ↦ subst IsByte h.is known.requires.taken
+          | inr (inr (inl h)) ↦ subst IsByte h.is known.requires.taken
+          | inr (inr (inr h)) ↦ subst IsByte h.is known.requires.taken
         ])
     ])

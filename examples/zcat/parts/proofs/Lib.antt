@@ -130,12 +130,14 @@ zlib = record {
                         (ap rest (drop_all read second all_read) ∙ none_left)
                   | inr (inl h) ↦ is_full stream rest input tail (front ++ back) n both
                       (omega (rw h.is at ends, length-append front back))
-                  | inr (inr h) ↦ fails stream rest input tail (front ++ back) n both ((rw h.is at ends) _)
+                  | inr (inr (inl h)) ↦ fails stream rest input tail (front ++ back) n both ((rw h.is at ends) _)
+                  | inr (inr (inr h)) ↦ fails stream rest input tail (front ++ back) n both ((rw h.is at ends) _)
                 ])
             ])
         | inr (inr way) ↦ rw (way.value-is, way.out-is) (elim way.in_default-status.is [
             | inl h ↦ is_full stream middle input left out wrote (starts second) (rw h.is at status)
-            | inr h ↦ fails stream middle input left out wrote (starts second) ((rw h.is at status) _)
+            | inr (inl h) ↦ fails stream middle input left out wrote (starts second) ((rw h.is at status) _)
+            | inr (inr h) ↦ fails stream middle input left out wrote (starts second) ((rw h.is at status) _)
           ])
       ]);
 }

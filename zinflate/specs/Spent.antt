@@ -9,8 +9,8 @@ from Rattle.format.specs.Deflate use copy_back, length_code, place
 from Rattle.format.specs.Parser use and_then
 from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_code_order, length_extra
 from Rattle.lemmas.specs.Base use
-    Bool, List, Option, T, [], add_comm, ap, append_assoc, append_snoc, drop, false, get_or, leb, leb_yes,
-    length, length-append, length-replicate, length_push, lengths, ltb, mul-le-mul_right, mul_comm, none, pow-suc, refl,
+    Bool, List, Option, T, [], add_comm, ap, append_assoc, append_snoc, drop, false, get_or, leb, leb_yes, length,
+    length-append, length-replicate, length_push, lengths, ltb, mul-le-mul_right, mul_comm, none, pow-suc, refl,
     replicate, set, some, subst, sym, take, true, zero-le, ◌&&◌, ◌++◌, ◌==◌, ◌∙◌, ◌∷◌, ◌≡◌
 from Rattle.lemmas.specs.BitLaws use IsBits
 from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_bits, with_number
@@ -291,7 +291,7 @@ place_small n [] (v ∷ values) table a b = b
 place_small n (at ∷ places) (v ∷ values) table a b =
     place_small n places values (set table at v) a.1 (All-set n table at v b a.0)
 
-code_small : (n : ℕ) (given : List ℕ) → AllLe n given → AllLe n (length_code given)
+pub code_small : (n : ℕ) (given : List ℕ) → AllLe n given → AllLe n (length_code given)
 unfolding length_code
 code_small n given a = place_small n length_code_order given (replicate 19 0) a (All-replicate n 19 0 zero-le)
 

@@ -12,9 +12,9 @@ repetitive data of some kinds, and on files below about 1 KiB. See [`bench`](ben
 | `//zinflate` | DEFLATE (RFC 1951). `feed` returns `NeedInput`, `NeedOutput`, `Done` or `Invalid`, and can stop between any two bytes. |
 | `//symbols` | The symbols of a DEFLATE block, by tables. `//zinflate` uses it. |
 | `//crc32` | CRC-32, updated part by part. |
-| `//gunzip` | gzip (RFC 1952): every optional header field, and any number of members. Checks CRC32 and ISIZE. |
+| `//gunzip` | gzip (RFC 1952): every optional header field, and any number of members. Checks CRC32 and ISIZE, and returns `Mismatch` if only these are wrong. |
 | `//adler32` | Adler-32, updated part by part. |
-| `//unzlib` | The zlib format (RFC 1950). Checks the header and Adler-32. What comes after the stream is left to the caller. |
+| `//unzlib` | The zlib format (RFC 1950). Checks the header and Adler-32, and returns `Mismatch` if only that is wrong. What comes after the stream is left to the caller. |
 
 `//unpack` is a program for tests and trials. Its own loop has no contract. [`examples/zcat`](examples/zcat) has one, and
 shows how to use a decoder from another module.
@@ -40,8 +40,16 @@ left are too few for the next step (`Waiting` in each `specs/State.antt`). So wh
 `Follows`, next to it, is for any status. While all input so far is what the sender has flushed, the output is the start
 of its message, and the decoder neither refuses the stream nor takes it for ended.
 
-If no more input can make a stream valid, the contracts don't say when `feed` returns `Invalid`, or how much of the
-output before the fault it gives. Such a stream never gets to `Done`, and `Gunzip::is_complete` never holds for it. But
+`Gunzip` and `Unzlib` tell two faults apart. `Mismatch` means that the data was well formed up to its end, and that only
+the checksum or the length after it isn't that of the output. It doesn't say which of the two was damaged: a changed bit
+often leaves well-formed data with another output. `Blames`, in each `specs/State.antt`, says so by the
+reference: with other bytes from the last one on that was read, 8 at most, or 4 for zlib, the same input would have been
+valid, and its output what `feed` has given. The one exception is a call that reads nothing, on a decoder that no input
+could make valid any more: it may repeat `Mismatch`. A wrong checksum of a gzip header is `Invalid`, as all other faults
+are. The contracts don't say that every wrong checksum is a `Mismatch`, only that every `Mismatch` is one.
+
+If no more input can make a stream valid, the contracts don't say when `feed` returns `Invalid` or `Mismatch`, or how much
+of the output before the fault it gives. Such a stream never gets to `Done`, and `Gunzip::is_complete` never holds for it. But
 this decoder too may first return `NeedInput`: it finds a match that reaches too far back only when it has the whole
 distance.
 
@@ -59,6 +67,8 @@ new decoder for each.
 | Each byte of a gzip file, and one member after another | Proved, of the model |
 | Each byte of a zlib stream's header and checksum | Proved, of the model |
 | The Rattle code of all six libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
+| Where a DEFLATE stream ends, and what it gives, doesn't depend on what comes after it | Proved, of the reference and the model |
+| After a `Mismatch`, another checksum and length would have made the input valid | Proved: it is in the contract of `feed` |
 | The program `//unpack`, against zlib | Tried on random streams with `unpack/differential.py`, and on all of the fixed codes with `unpack/fixed.py` |
 | A flushed message has been handed out in full when `feed` returns `NeedInput` | Proved, from the contracts |
 | Messages that zlib has flushed come out of `//unpack` at once | Tried with `unpack/flush.py` |
@@ -114,15 +124,19 @@ From version 0.1.0 on, these stay as they are, or a new version says what change
 
 | Library | Functions | Names in contracts |
 | --- | --- | --- |
-| `//gunzip` | `Gunzip`: `new`, `reset`, `feed`, `is_complete`. `Status`, `Progress` | `gunzip`, `prepend`, `Stops`, `Drains`, and those of flushing |
-| `//unzlib` | `Unzlib`: `new`, `reset`, `feed` | `prepend`, `Stops`, `Drains`, and those of flushing |
-| `//zinflate` | `Inflate`: `new`, `reset`, `feed`. `Status`, `Progress`, which `//unzlib` uses too | `prepend`, `Moves.prepend_twice`, `Stops`, `Leaves`, `Drains`, and those of flushing |
+| `//gunzip` | `Gunzip`: `new`, `reset`, `feed`, `is_complete`. `Status`, `Progress` | `gunzip`, `prepend`, `Stops`, `Drains`, `Blames`, and those of flushing |
+| `//unzlib` | `Unzlib`: `new`, `reset`, `feed`. `Status`, `Progress` | `prepend`, `Stops`, `Drains`, `Blames`, and those of flushing |
+| `//zinflate` | `Inflate`: `new`, `reset`, `feed`. `Status`, `Progress` | `prepend`, `Moves.prepend_twice`, `Stops`, `Leaves`, `Local`, `Drains`, and those of flushing |
 | `//crc32` | `Crc32`: `new`, `update`, `value` | `ones`, `run`, `run-append`, `crc32` |
 | `//adler32` | `Adler32`: `new`, `update`, `value` | `start`, `run`, `run-append`, `value`, `value_is` |
 
 The names in contracts are those of each library's `specs`. Those of flushing, since version 0.1.1, are `Flushed`, `Arrives`
 and `Follows`, and the proofs of the last two, `arrives` and `follows`. A contract may promise more in a later version, but not less.
 What the functions accept and refuse is part of this too, as [Strictness](#strictness) has it.
+
+Version 0.2.0 has a new `Mismatch` in the `Status` of `//gunzip` and `//unzlib`, for what was `Invalid` before, and
+`//unzlib` has a `Status` and a `Progress` of its own in place of `//zinflate`'s. So a `match` on these needs a new arm, and
+code that names the types for `//unzlib` has to take them from there. What is accepted and what is decoded are the same.
 
 All else may change at any time, even where the language lets you name it:
 

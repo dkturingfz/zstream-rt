@@ -3,7 +3,7 @@ pub mod Flush
 pub mod Rest
 pub mod State
 pub mod Taking
-pub from Rattle.zinflate.specs use Stops, prepend
+pub from Rattle.zinflate.specs use prepend
 pub from Flush use Arrives, Flushed, Follows, arrives, follows
-pub from State use Drains, Fine, IsByte, Settles, Takes, future
+pub from State use Blames, Drains, Fine, IsByte, Settles, Stops, Takes, future
 pub from Feeding use Feeds

@@ -4,12 +4,12 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌
 from Rattle.lemmas.specs.Base use length
 from Rattle.gunzip.crate.given use impl-State-feed-given
-from Rattle.gunzip.specs.Feeding use Feeds
+from Rattle.gunzip.specs.Feeding use Goes
 from Rattle.gunzip.specs.State use rank
 
 -- A turn reads a byte, or it leaves the body.
 abbrev pub impl-State-feed {𝓁} : impl-State-feed-given {𝓁, _}
 impl-State-feed = record {
-  parts = λ now. Feeds now.input.now now.args.self.old now.self.old now.read now.out.old now.wrote;
+  parts = λ now. Goes now.input.now now.args.self.old now.self.old now.read now.out.old now.wrote;
   parts-measure = λ now. 2 * (length now.input - now.read) + rank now.self.mode;
 }

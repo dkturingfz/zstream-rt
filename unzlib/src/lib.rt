@@ -8,9 +8,33 @@
 
 use adler32::Adler32;
 use core::marker::Model;
-use zinflate::{Inflate, Progress, Status};
+use zinflate::{Inflate, Status as Stop};
 
 ghost { from Rattle.format.specs.Zlib use stream };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// All of the input is taken, and all that it decodes to so far is written. The stream isn't over.
+    NeedInput,
+    /// All of `out` is written, and there may be more.
+    NeedOutput,
+    /// The stream is over. The input that wasn't taken comes after it.
+    Done,
+    /// The stream is malformed.
+    Invalid,
+    /// The checksum at the end isn't that of the output.
+    /// All before it was well formed, but may be damaged as well as this.
+    Mismatch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Progress {
+    /// How many bytes of the input it took
+    pub read: usize,
+    /// How many bytes of the output it wrote
+    pub wrote: usize,
+    pub status: Status,
+}
 
 /// What the next byte is.
 #[derive(Clone, Copy)]
@@ -23,6 +47,8 @@ pub enum Mode {
     Trailer(usize),
     Done,
     Bad,
+    /// Bad, and only the output's checksum was wrong
+    Wrong,
 }
 
 #[derive(Drop)]
@@ -71,6 +97,7 @@ impl Unzlib {
         }
         ensures status { specs.Stops (length input.now) (length out.new) self.new result }
         ensures drains { specs.Drains result.status self.new }
+        ensures blames { specs.Blames result.status self.old input.now result.read (take result.wrote out.new) }
     {
         self.state.feed(input, out)
     }
@@ -82,27 +109,32 @@ impl State {
         ensures fed { specs.Feeds input.now self.old self.new result.read out.new result.wrote }
         ensures status { specs.Stops (length input.now) (length out.new) (specs.future self.new) result }
         ensures settled { specs.Settles result.status self.new }
+        ensures blames {
+            specs.Blames result.status (specs.future self.old) input.now result.read (take result.wrote out.new)
+        }
     {
         let (mut read, mut wrote) = (0, 0);
         'parts: loop {
             let status = match self.mode {
                 Mode::Done => Status::Done,
                 Mode::Bad => Status::Invalid,
+                Mode::Wrong => Status::Mismatch,
                 Mode::Body => {
                     let part = self.body.feed(input.split_at(read).1, out.split_at_mut(wrote).1);
                     self.sums.update(out.split_at(wrote).1.split_at(part.wrote).0);
                     read += part.read;
                     wrote += part.wrote;
                     match part.status {
-                        Status::Done => {
+                        Stop::NeedInput => Status::NeedInput,
+                        Stop::NeedOutput => Status::NeedOutput,
+                        Stop::Done => {
                             self.mode = Mode::Trailer(0);
                             continue;
                         }
-                        Status::Invalid => {
+                        Stop::Invalid => {
                             self.mode = Mode::Bad;
                             Status::Invalid
                         }
-                        status => status,
                     }
                 }
                 _ => {
@@ -135,7 +167,7 @@ impl State {
             }
             Mode::Trailer(at) => {
                 if byte != ((self.sums.value() >> (24 - 8 * at)) % 256) as u8 {
-                    Mode::Bad
+                    Mode::Wrong
                 } else if at < 3 {
                     Mode::Trailer(at + 1)
                 } else {

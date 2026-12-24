@@ -7,10 +7,11 @@ from Rattle.gunzip.specs.Rest use
     Answer, body_from, check_from, comment_from, extra_from, extra_high, extra_low, fixed_from, members, name_from,
     trailer_from
 from Rattle.gunzip.types use Mode, Progress, State, Status
-from Rattle.zinflate.specs.State use Leaves, Waiting as Waits_for
-from std.Bool use Bool, ◌&&◌
-from std.List use List, ◌∷◌
-from std.Option use Option, none
+from Rattle.zinflate.specs.State use Leaves, Local, Waiting as Waits_for
+from Rattle.zinflate.specs.Parts use Mends, Mismatched
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 abbrev pub Body : Type 0
@@ -31,6 +32,7 @@ rest_of (Mode.HeaderCrc at) flags c n body = check_from at c
 rest_of Mode.Body flags c n body = body_from body c n
 rest_of (Mode.Trailer at) flags c n body = trailer_from at c n
 rest_of Mode.Bad flags c n body = λ _. none
+rest_of Mode.Wrong flags c n body = λ _. none
 
 abbrev pub Suits : Mode → (c : ℕ) → Body → Type 0
 Suits (Mode.Fixed at any) c body = at < 10 × (at ≡ 0 → c ≡ ones)
@@ -38,13 +40,14 @@ Suits (Mode.ExtraHigh low) c body = low < 256
 Suits (Mode.Extra left) c body = 1 ≤ left × left < 65536
 Suits (Mode.HeaderCrc at) c body = at < 2
 Suits (Mode.Trailer at) c body = at < 8
-Suits Mode.Body c body = Leaves body
+Suits Mode.Body c body = Leaves body × Local body
 Suits _ c body = Unit {0}
 
 -- One byte at a time is taken in all of these.
 abbrev pub IsByte : Mode → Type 0
 IsByte Mode.Body = ⊥
 IsByte Mode.Bad = ⊥
+IsByte Mode.Wrong = ⊥
 IsByte _ = Unit {0}
 
 -- What is still to come, as a function of the bytes that are still to come.
@@ -54,14 +57,23 @@ future s = rest_of s.mode s.flags s.crc s.size s.body
 abbrev pub Fine : State → Type 0
 Fine s = Suits s.mode s.crc s.body
 
+abbrev pub wrong_mode : Mode → Bool
+wrong_mode Mode.Wrong = true
+wrong_mode _ = false
+
+abbrev pub wrong : State → Bool
+wrong s = wrong_mode s.mode
+
 -- What taking the byte `x` leaves
 pub record Takes (s : State) (x : ℕ) (s' : State) : Type 0 where
   pub fine : Fine s'
   pub same : (rest : List ℕ) → future s (x ∷ rest) ≡ future s' rest
+  pub mends : wrong s' ≡ true → Mends 8 (future s) (some [])
 
 -- In the mode `m`, `s'` has to do what `K` says of the flags and the checksum so far.
 pub record Enters (K : (flags c : ℕ) → List ℕ → Answer) (s : State) (m : Mode) (s' : State) : Type 0 where
   pub fine : Suits m s'.crc s'.body
+  pub right : wrong_mode m ≡ false
   pub same : (rest : List ℕ) → K s.flags s.crc rest ≡ rest_of m s'.flags s'.crc s'.size s'.body rest
 
 mod _ (input out : ℕ) (rest : List ℕ → Answer) where
@@ -69,6 +81,7 @@ mod _ (input out : ℕ) (rest : List ℕ → Answer) where
   Means p Status.NeedInput = p.read ≡ input
   Means p Status.NeedOutput = p.wrote ≡ out
   Means p Status.Invalid = (left : List ℕ) → rest left ≡ none
+  Means p Status.Mismatch = (left : List ℕ) → rest left ≡ none
 
   abbrev pub Stops : Progress → Type 0
   Stops p = Means p p.status
@@ -89,6 +102,7 @@ rank_small (Mode.HeaderCrc x) = omega
 rank_small Mode.Body = omega
 rank_small (Mode.Trailer x) = omega
 rank_small Mode.Bad = omega
+rank_small Mode.Wrong = omega
 
 -- Nothing that was decoded is held back. Only the body gives output, and it waits for more bits than there are.
 abbrev pub Settled : Mode → (body : Body) → Type 0
@@ -105,3 +119,9 @@ Waiting rest = (s : State) × Settled s.mode s.body × ((more : List ℕ) → re
 abbrev pub Drains : Status → (rest : List ℕ → Answer) → Type 0
 Drains Status.NeedInput rest = Waiting rest
 Drains _ rest = Unit {0}
+
+-- With other bytes in the place of the last member's checksum and length, from the wrong one on, `input` would have
+-- gone on to end the file, and `out` would have been all that was left of it.
+abbrev pub Blames : Status → (old : List ℕ → Answer) (input : List ℕ) (read : ℕ) (out : List ℕ) → Type 0
+Blames Status.Mismatch old input read out = Mismatched 8 old input read (some out)
+Blames _ old input read out = Unit {0}

@@ -1,24 +1,21 @@
 -- How the parts of a call of `feed` make it up.
 
 from Prim.Native.Nat use ◌+◌, ◌≤◌, ℕ
-from Rattle.unzlib.specs.Rest use body_from, body_step
-from Rattle.unzlib.specs.State use Fine, future, rest_of
+from Rattle.unzlib.specs.Rest use body_ends, body_from, body_step
+from Rattle.unzlib.specs.State use Fine, Suits, future, rest_of, wrong, wrong_mode
 from Rattle.unzlib.types use Mode, State
 from Rattle.adler32.specs use run
-from Rattle.zinflate.specs.Parts use Fed, fed_none, fed_part
+from Rattle.zinflate.specs.Parts use Exact, Fed, exact_none, exact_part, fed_part, over, summed_up
 from Rattle.zinflate.specs.Moves use prepend, prepend_none, prepend_twice
-from std.List use List, ◌++◌
-from Rattle.lemmas.specs.Base use drop, drop_at, length, length-take, take
-from std.Option use Option, none
-from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from std.List use List, [], ◌++◌
+from Rattle.lemmas.specs.Base use drop, length, take
+from std.Bool use true
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- From the state `a`, `s` is reached when `at` bytes of `input` are read and `wrote` bytes of `out` are written.
 abbrev pub Feeds : (input : List ℕ) (a s : State) (at : ℕ) (out : List ℕ) (wrote : ℕ) → Type 0
 Feeds = Fed future prepend Fine
-
-pub begins : (input : List ℕ) (a : State) (out : List ℕ) → Fine a → Feeds input a a 0 out 0
-begins input a out fine = fed_none future prepend Fine prepend_none prepend_twice input a out fine
-
 
 body_mode : (s : State) → s.mode ≡ Mode.Body → (rest : List ℕ) → future s rest ≡ body_from s.body s.sums rest
 body_mode s is rest = ap (λ m. rest_of m s.sums s.body rest) is
@@ -42,12 +39,60 @@ pub part_fed : (input : List ℕ) (a s s' : State) (body' : List ℕ → Option 
 part_fed input a s s' body' at out out' wrote front back xs bytes tail r w c f is out_is front_is xs_is fits same c_run bytes_is tail_is fine after =
     fed_part future prepend Fine prepend_none prepend_twice input a s s' at out out' wrote front back xs r w f out_is front_is xs_is
       fits fine λ more.
-        let long : length front ≡ wrote = ap length front_is ∙ omega (length-take wrote out, f.inside) in
         let c_is : c ≡ run s.sums (take w back) =
-          c_run ∙ ap (run s.sums) (bytes_is ∙ ap (take w) (tail_is ∙ ap (drop wrote) out_is.0 ∙ drop_at front back wrote long)) in
+          c_run ∙ ap (run s.sums) (summed_up out out' wrote front back bytes tail w f.inside.1 out_is.0 front_is bytes_is tail_is) in
         body_mode s is (xs ++ more)
         ∙ body_step s.body body' s.sums (take w back) (xs ++ more) (drop r xs ++ more) (same more)
         ∙ ap (prepend (take w back)) (ap (λ c. body_from body' c (drop r xs ++ more)) (sym c_is) ∙ after more)
 
 pub fails : (s : State) → s.mode ≡ Mode.Bad → (rest : List ℕ) → future s rest ≡ none
 fails s is rest = ap (λ m. rest_of m s.sums s.body rest) is
+
+fails_wrong : (s : State) → wrong s ≡ true → (rest : List ℕ) → future s rest ≡ none
+fails_wrong s = go s.mode
+  where
+    go : (m : Mode) → wrong_mode m ≡ true → (rest : List ℕ) → rest_of m s.sums s.body rest ≡ none
+    go Mode.Cmf e = absurd (cc only e)
+    go (Mode.Flg x) e = absurd (cc only e)
+    go Mode.Body e = absurd (cc only e)
+    go (Mode.Trailer x) e = absurd (cc only e)
+    go Mode.Done e = absurd (cc only e)
+    go Mode.Bad e = absurd (cc only e)
+    go Mode.Wrong e = λ _. refl
+
+-- the same of a call, and why it stops if it stops for a wrong checksum
+abbrev pub Goes : (input : List ℕ) (a s : State) (at : ℕ) (out : List ℕ) (wrote : ℕ) → Type 0
+Goes = Exact future prepend Fine wrong 4 (some ([], []))
+
+pub starts_at : (input : List ℕ) (a : State) (out : List ℕ) → Fine a → Goes input a a 0 out 0
+starts_at input a out fine =
+    exact_none future prepend Fine wrong 4 (some ([], [])) prepend_none prepend_twice input a out fine (fails_wrong a)
+
+-- The body is over, and `c` is the checksum of what it gave.
+pub body_over : (input : List ℕ) (a s : State) (body' : List ℕ → Option (List ℕ × List ℕ))
+    (at : ℕ) (out out' : List ℕ) (wrote : ℕ) (front back xs bytes tail : List ℕ) (r w : ℕ) (c : ℕ × ℕ)
+    → Goes input a s at out wrote
+    → s.mode ≡ Mode.Body
+    → out' ≡ front ++ back × length out' ≡ length out
+    → front ≡ take wrote out
+    → xs ≡ drop at input
+    → r ≤ length xs × w ≤ length back
+    → ((more : List ℕ) → s.body (xs ++ more) ≡ prepend (take w back) (body' (drop r xs ++ more)))
+    → c ≡ run s.sums bytes
+    → bytes ≡ take w tail
+    → tail ≡ drop wrote out'
+    → ((left : List ℕ) → body' left ≡ some ([], left))
+    → Goes input a (record { mode = Mode.Trailer 0; sums = c; body = body'; }) (at + r) out' (wrote + w)
+body_over input a s body' at out out' wrote front back xs bytes tail r w c f is out_is front_is xs_is fits same c_run bytes_is tail_is ends =
+    let s' : State = record { mode = Mode.Trailer 0; sums = c; body = body'; } in
+    let given = take w back in
+    exact_part future prepend Fine wrong 4 (some ([], [])) prepend_none prepend_twice input a s s' at out out' wrote front back xs r w f
+      (part_fed input a s s' body' at out out' wrote front back xs bytes tail r w c f.fed is out_is front_is xs_is fits
+        same c_run bytes_is tail_is omega (λ more. body_ends body' c (drop r xs ++ more) (ends (drop r xs ++ more))))
+      out_is.0 front_is xs_is refl λ more.
+        let c_is : c ≡ run s.sums given =
+          c_run ∙ ap (run s.sums) (summed_up out out' wrote front back bytes tail w f.fed.inside.1 out_is.0 front_is bytes_is tail_is) in
+        let local = subst (λ m. Suits m s.sums s.body) is f.fed.fine in
+        body_mode s is (take r xs ++ more)
+        ∙ body_step s.body (λ l. some ([], l)) s.sums given (take r xs ++ more) more (over s.body body' xs given r local same ends more)
+        ∙ ap (prepend given) (ap (λ c. body_from (λ l. some ([], l)) c more) (sym c_is) ∙ body_ends (λ l. some ([], l)) c more refl)

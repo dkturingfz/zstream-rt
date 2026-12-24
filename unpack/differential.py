@@ -20,7 +20,7 @@ from crafted import crafted
 program, format, seed, seconds = sys.argv[1], sys.argv[2], int(sys.argv[3]), float(sys.argv[4])
 random.seed(seed)
 WINDOW = {"gzip": 31, "zlib": 15, "raw": -15}[format]
-OK, INVALID, SHORT, MORE = range(4)
+OK, INVALID, SHORT, MORE, MISMATCH = range(5)
 
 
 def some_data():
@@ -77,7 +77,8 @@ class Stream(ctypes.Structure):
         ("next_out", ctypes.c_void_p),
         ("avail_out", ctypes.c_uint),
         ("total_out", ctypes.c_ulong),
-        ("rest", ctypes.c_void_p * 5),
+        ("message", ctypes.c_char_p),
+        ("rest", ctypes.c_void_p * 4),
         ("numbers", ctypes.c_ulong * 3),
     ]
 
@@ -89,7 +90,7 @@ room = ctypes.create_string_buffer(1 << 20)
 
 
 def inflate(data):
-    """zlib's last result for one stream, what it wrote, and how many bytes it left"""
+    """zlib's last result for one stream, its message, what it wrote, and how many bytes it left"""
     state, out = Stream(), b""
     assert library.inflateInit2_(ctypes.byref(state), WINDOW, library.zlibVersion(), ctypes.sizeof(Stream)) == 0
     source = ctypes.create_string_buffer(data, len(data) + 1)
@@ -99,20 +100,22 @@ def inflate(data):
         result = library.inflate(ctypes.byref(state), 0)
         out += ctypes.string_at(room, len(room) - state.avail_out)
         if result != 0 or state.avail_out:
+            message = state.message
             library.inflateEnd(ctypes.byref(state))
-            return result, out, state.avail_in
+            return result, message, out, state.avail_in
 
 
 def expected(stream):
     """The status, the output, and how many bytes zlib left"""
     out = b""
     while True:
-        result, part, left = inflate(stream)
+        result, message, part, left = inflate(stream)
         out += part
         if result in (0, -5):
             return SHORT, out, left
         if result != 1:
-            return INVALID, out, left
+            sums = (b"incorrect data check", b"incorrect length check")
+            return (MISMATCH if message in sums else INVALID), out, left
         if format != "gzip":
             return (MORE if left else OK), out, left
         if not left:
@@ -153,11 +156,11 @@ while time.time() < end:
     same = run.stdout == out and (
         run.returncode == status
         # zlib waits for a whole checksum, where `unpack` refuses its first wrong byte.
-        or (run.returncode, status) == (INVALID, SHORT) and (change >= 0.2 or not valid)
+        or run.returncode in (INVALID, MISMATCH) and status == SHORT and (change >= 0.2 or not valid)
         # `unpack` waits for more bits before it says that no symbol has a code.
         or (run.returncode, status) == (SHORT, INVALID) and left <= 2
     )
-    counts[["ok", "invalid", "short", "more"][status]] += 1
+    counts[["ok", "invalid", "short", "more", "mismatch"][status]] += 1
     if not same:
         different += 1
         name = f"{format}-{seed}-{different}.bin"

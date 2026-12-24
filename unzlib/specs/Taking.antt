@@ -2,14 +2,18 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.adler32.specs use start, value
+from Rattle.format.specs.Bytes use big_endian
 from Rattle.format.specs.Deflate use inflate
 from Rattle.format.specs.Parser use and_then, expect, next, if◌then◌else◌, ◌==◌
 from Rattle.format.specs.Zlib use is_header
-from Rattle.lemmas.specs.Base use ap, no_eqb, refl, subst, sym, yes_eqb, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.Base use ap, drop, length-drop, no_eqb, refl, subst, sym, yes_eqb, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.HeaderLaws use All-drop, AllLe
 from Rattle.lemmas.specs.Words use pick_no, pick_yes
 from Rattle.unzlib.specs.Rest use body_from, byte_of, cmf_from, cmf_step, flg_from, flg_step, trailer_from, trailer_step
 from Rattle.unzlib.specs.State use IsByte, Suits, Takes, future, rest_of
 from Rattle.unzlib.types use Mode, State
+from Rattle.zinflate.specs.After use as_inflate
+from Rattle.zinflate.specs.Parts use expects
 from std.Bool use false, true
 from std.List use List, [], ◌∷◌
 from std.Option use none, some
@@ -18,6 +22,9 @@ from std.Option use none, some
 abbrev pub in_mode : Mode → State → State
 in_mode m s = record { mode = m; sums = s.sums; body = s.body; }
 
+sum_bytes : (v : ℕ) → AllLe 255 (big_endian 4 v)
+sum_bytes v = (omega, (omega, (omega, (omega, tt))))
+
 mod _ (s : State) (x : ℕ) where
   at_mode : {m : Mode} → s.mode ≡ m → (rest : List ℕ) → future s rest ≡ rest_of m s.sums s.body rest
   at_mode is rest = ap (λ m. rest_of m s.sums s.body rest) is
@@ -25,6 +32,7 @@ mod _ (s : State) (x : ℕ) where
   pub takes_cmf : s.mode ≡ Mode.Cmf → Suits s.mode s.sums s.body → Takes s x (in_mode (Mode.Flg x) s)
   takes_cmf is fine = record {
     fine = subst (λ m. Suits m s.sums s.body) is fine;
+    mends = λ w. absurd (cc only w);
     same = λ rest. at_mode is (x ∷ rest) ∙ cmf_step x rest;
   }
 
@@ -34,7 +42,8 @@ mod _ (s : State) (x : ℕ) where
     takes_header fine good =
         let begun = subst (λ m. Suits m s.sums s.body) is fine in
         record {
-          fine = tt;
+          fine = as_inflate s.body begun.1;
+          mends = λ w. absurd (cc only w);
           same = λ rest.
             at_mode is (x ∷ rest)
             ∙ flg_step cmf x rest
@@ -52,14 +61,22 @@ mod _ (s : State) (x : ℕ) where
     unfolding if◌then◌else◌
     takes_no_header bad = record {
       fine = tt;
+      mends = λ w. absurd (cc only w);
       same = λ rest.
         at_mode is (x ∷ rest) ∙ flg_step cmf x rest ∙ ap (λ c. if c then body_from inflate start rest else none) bad;
     }
 
   mod _ (at : ℕ) (is : s.mode ≡ Mode.Trailer at) (less : at < 4) where
-    pub takes_wrong : (x ≡ byte_of (value s.sums) at → ⊥) → Takes s x (in_mode Mode.Bad s)
+    -- The right bytes from here on would have ended the stream.
+    pub takes_wrong : (x ≡ byte_of (value s.sums) at → ⊥) → Takes s x (in_mode Mode.Wrong s)
+    unfolding and_then
     takes_wrong wrong = record {
       fine = tt;
+      mends = λ _.
+        let sum = big_endian 4 (value s.sums) in
+        let end = drop at sum in
+        (end, omega (length-drop at sum), All-drop 255 at sum (sum_bytes (value s.sums)),
+          at_mode is end ∙ ap (λ p. and_then p λ _ left. some ([], left)) (expects end));
       same = λ rest.
         at_mode is (x ∷ rest)
         ∙ trailer_step at s.sums x rest less
@@ -70,6 +87,7 @@ mod _ (s : State) (x : ℕ) where
     pub takes_right : x ≡ byte_of (value s.sums) at → at < 3 → Takes s x (in_mode (Mode.Trailer (at + 1)) s)
     takes_right right more = record {
       fine = omega more;
+      mends = λ w. absurd (cc only w);
       same = λ rest.
         at_mode is (x ∷ rest)
         ∙ trailer_step at s.sums x rest less
@@ -81,6 +99,7 @@ mod _ (s : State) (x : ℕ) where
     pub takes_last : x ≡ byte_of (value s.sums) at → 3 ≤ at → Takes s x (in_mode Mode.Done s)
     takes_last right last = record {
       fine = tt;
+      mends = λ w. absurd (cc only w);
       same = λ rest.
         at_mode is (x ∷ rest)
         ∙ trailer_step at s.sums x rest less
@@ -111,3 +130,4 @@ waits_for (Mode.Trailer (suc (suc (suc zero)))) s h fine = refl
 waits_for (Mode.Trailer (suc (suc (suc (suc at))))) s h fine = absurd omega
 waits_for Mode.Done s h fine = absurd h
 waits_for Mode.Bad s h fine = absurd h
+waits_for Mode.Wrong s h fine = absurd h

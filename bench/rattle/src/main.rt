@@ -5,8 +5,7 @@ use std::env;
 use std::fs::File;
 use std::io::Read;
 use std::time::Instant;
-use unzlib::Unzlib;
-use zinflate::Status as Stop;
+use unzlib::{Status as Stop, Unzlib};
 
 const ROOM: usize = 1 << 16;
 
@@ -23,7 +22,7 @@ fn decode(file: &[u8], out: &mut [u8]) -> usize {
             match progress.status {
                 Status::NeedInput => break,
                 Status::NeedOutput => {}
-                Status::Invalid => panic!("invalid"),
+                Status::Invalid | Status::Mismatch => panic!("invalid"),
             }
         }
     }
@@ -45,7 +44,7 @@ fn decode_zlib(file: &[u8], out: &mut [u8]) -> usize {
                 Stop::NeedInput => break,
                 Stop::NeedOutput => {}
                 Stop::Done => return total,
-                Stop::Invalid => panic!("invalid"),
+                Stop::Invalid | Stop::Mismatch => panic!("invalid"),
             }
         }
     }

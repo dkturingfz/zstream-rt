@@ -15,7 +15,8 @@ from Rattle.zinflate.crate.needs use
     stream-impl-State-feed-returns-in-Short-clause-same-goal,
     stream-impl-State-feed-returns-in-Short-clause-status-goal, stream-impl-State-feed-returns-in-Stop-clause-same-goal,
     stream-impl-State-feed-returns-in-Stop-clause-status-goal, stream-impl-State-feed-turns-preserved-goal,
-    stream-impl-Inflate-feed-returns-clause-leaves-goal, stream-impl-State-feed-at-overflow_add-wrote as AtSent
+    stream-impl-Inflate-feed-returns-clause-leaves-goal, stream-impl-Inflate-feed-returns-clause-local-goal,
+    stream-impl-State-feed-at-overflow_add-wrote as AtSent
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
 from RattleGenerated.Prelude use min
 from Rattle.core.specs.Sequences.Slice.Bound use end_index, first_index
@@ -27,6 +28,7 @@ from Rattle.zinflate.specs.Feeding use Fed, drained, ended_ran, ended_sent, ends
 from Rattle.zinflate.specs.Direct use directs, directs_none, directs_stops, entered, enters
 from Rattle.zinflate.specs.Moves use future_starts
 from Rattle.zinflate.specs.Stored use fed_turns
+from Rattle.zinflate.specs.After use future_local
 from Rattle.zinflate.specs.State use Ended, Fine, Less, Runs_to, Sends, Slides, State, future_leaves, join
 from Rattle.zinflate.specs.Stepping use follows_refl, follows_twice
 from Rattle.zinflate.specs.Windows use is_done, moved_front, sends_paste, slides_moved, slides_none, stop_bad
@@ -341,3 +343,7 @@ stream-impl-State-feed-turns-preserved known =
 pub stream-impl-Inflate-feed-returns-clause-leaves {𝓁} : stream-impl-Inflate-feed-returns-clause-leaves-goal {𝓁}
 stream-impl-Inflate-feed-returns-clause-leaves known = rw known.end-self
     (future_leaves (join known.borrow-feed-3.new known.borrow-feed.new))
+
+pub stream-impl-Inflate-feed-returns-clause-local {𝓁} : stream-impl-Inflate-feed-returns-clause-local-goal {𝓁}
+stream-impl-Inflate-feed-returns-clause-local known = rw known.end-self
+    (future_local (join known.borrow-feed-3.new known.borrow-feed.new) known.feed.ensures.fine)

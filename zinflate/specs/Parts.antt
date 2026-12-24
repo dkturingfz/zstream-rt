@@ -1,17 +1,45 @@
 -- How the parts of a call of `feed` make up the call, for a decoder with states `S` that is wrapped around this one.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Rattle.format.specs.Parser use and_then, expect, next, require, if◌then◌else◌
 from Rattle.lemmas.specs.Base use
-    List, [], ap, drop, drop-drop, drop_at, get_elem?, length, length-append, length-drop, length-take, some, sym, take,
-    take_at, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌
+    List, [], ap, append_assoc, append-nil, drop, drop-drop, drop_at, get_elem?, inl, inr, length, length-append,
+    length-drop, length-take, refl, some, sym, take, take-append-drop, take_at, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.lemmas.specs.HeaderLaws use AllLe
 from Rattle.zinflate.specs.Feeding use take_two
-from std.Option use none-ne-some, some-injective
+from Rattle.zinflate.specs.Moves use prepend
+from Rattle.zinflate.specs.State use Local
+from native.Bool use eqb-eq-true_iff
+from std.Bool use Bool, false, true
+from std.Option use Option, none, none-ne-some, some-injective
 
 drop_next : (l : List ℕ) (n : ℕ) {x : ℕ} → get_elem? l n ≡ some x → drop n l ≡ x ∷ drop (n + 1) l
 drop_next [] n {x} e = absurd (none-ne-some x e)
 drop_next (y ∷ l) zero {x} e = ap (λ z. z ∷ l) (some-injective y x e)
 drop_next (y ∷ l) (suc n) {x} e =
     drop_next l n e ∙ ap (λ k. x ∷ drop k (y ∷ l)) {x = suc (n + 1)} {y = suc n + 1} omega
+
+front_long : (out : List ℕ) (wrote : ℕ) (front : List ℕ) → wrote ≤ length out → front ≡ take wrote out → length front ≡ wrote
+front_long out wrote front h is = ap length is ∙ omega (length-take wrote out, h)
+
+-- what is written so far, once the rest `back` of the output has `w` bytes more
+joined : (out out' : List ℕ) (wrote : ℕ) (front back : List ℕ) (w : ℕ)
+    → wrote ≤ length out → out' ≡ front ++ back → front ≡ take wrote out
+    → take (wrote + w) out' ≡ take wrote out ++ take w back
+joined out out' wrote front back w h out_is front_is =
+    let long = front_long out wrote front h front_is in
+    sym (take_two wrote w out')
+    ∙ ap (λ l. take wrote l ++ take w (drop wrote l)) out_is
+    ∙ (λ i. take_at front back wrote long i ++ take w (drop_at front back wrote long i))
+    ∙ ap (λ l. l ++ take w back) front_is
+
+-- `bytes` is what is new of the output.
+pub summed_up : (out out' : List ℕ) (wrote : ℕ) (front back bytes tail : List ℕ) (w : ℕ)
+    → wrote ≤ length out → out' ≡ front ++ back → front ≡ take wrote out → bytes ≡ take w tail → tail ≡ drop wrote out'
+    → bytes ≡ take w back
+summed_up out out' wrote front back bytes tail w h out_is front_is bytes_is tail_is =
+    bytes_is
+    ∙ ap (take w) (tail_is ∙ ap (drop wrote) out_is ∙ drop_at front back wrote (front_long out wrote front h front_is))
 
 -- `before` puts output before what is still to come.
 mod _
@@ -68,14 +96,9 @@ mod _
         → ((more : List ℕ) → future s (xs ++ more) ≡ before (take w back) (future s' (drop r xs ++ more)))
         → Fed input a s' (at + r) out' (wrote + w)
     fed_part s s' at out out' wrote front back xs r w f out_is front_is xs_is fits fine same =
-        let long : length front ≡ wrote = ap length front_is ∙ omega (length-take wrote out, f.inside) in
+        let long = front_long out wrote front f.inside.1 front_is in
         let read : length xs + at ≡ length input = omega (ap length xs_is, length-drop at input, f.inside) in
         let whole : length out' ≡ wrote + length back = ap length out_is.0 ∙ length-append front back ∙ omega long in
-        let new : take (wrote + w) out' ≡ take wrote out ++ take w back =
-          sym (take_two wrote w out')
-          ∙ ap (λ l. take wrote l ++ take w (drop wrote l)) out_is.0
-          ∙ (λ i. take_at front back wrote long i ++ take w (drop_at front back wrote long i))
-          ∙ ap (λ l. l ++ take w back) front_is in
         record {
           fine = fine;
           inside = (omega (read, fits), omega (out_is.1, whole, fits));
@@ -84,6 +107,116 @@ mod _
             ∙ ap (λ l. before (take wrote out) (future s (l ++ more))) (sym xs_is)
             ∙ ap (before (take wrote out)) (same more)
             ∙ before_twice (take wrote out) (take w back) (future s' (drop r xs ++ more))
-            ∙ ap (λ l. before l (future s' (drop r xs ++ more))) (sym new)
+            ∙ ap (λ l. before l (future s' (drop r xs ++ more))) (sym (joined out out' wrote front back w f.inside.1 out_is.0 front_is))
             ∙ ap (λ l. before (take (wrote + w) out') (future s' (l ++ more))) (ap (drop r) xs_is ∙ drop-drop r at input);
         }
+
+-- ---- a wrong checksum
+
+pub expects : (xs : List ℕ) → expect xs xs ≡ some (tt, [])
+unfolding expect next and_then require if◌then◌else◌
+expects [] = refl
+expects (x ∷ xs) =
+    ap (λ p. and_then p λ _. expect xs) (ap (λ c. require c xs) ((eqb-eq-true_iff x x).1 refl)) ∙ expects xs
+
+mod _ {D : Type 0} (most : ℕ) where
+  abbrev pub Mends : (rest : List ℕ → D) (whole : D) → Type 0
+  Mends rest whole = (end : List ℕ) × length end ≤ most × AllLe 255 end × rest end ≡ whole
+
+-- Only what is at the end is wrong: with other bytes, `most` at the most, from the last one on that was read, the input
+-- would have been `whole`. Or nothing was read, as no input was valid any more.
+abbrev pub Mismatched : {X : Type 0} (most : ℕ) (old : List ℕ → Option X) (input : List ℕ) (read : ℕ) (whole : Option X) → Type 0
+Mismatched most old input read whole =
+    (read ≡ 0 × ((more : List ℕ) → old more ≡ none))
+    ⊎ ((n : ℕ) × read ≡ suc n × Mends most (λ end. old (take n input ++ end)) whole)
+
+take_next : (l : List ℕ) (n : ℕ) {x : ℕ} → get_elem? l n ≡ some x → (more : List ℕ) → take (n + 1) l ++ more ≡ take n l ++ (x ∷ more)
+take_next [] n {x} e more = absurd (none-ne-some x e)
+take_next (y ∷ l) zero {x} e more = ap (λ z. z ∷ more) (some-injective y x e)
+take_next (y ∷ l) (suc n) {x} e more =
+    ap (λ k. take k (y ∷ l) ++ more) {x = suc n + 1} {y = suc (n + 1)} omega ∙ ap (λ r. y ∷ r) (take_next l n e more)
+
+mod _
+    {S X : Type 0}
+    (future : S → List ℕ → Option X)
+    (before : List ℕ → Option X → Option X)
+    (Fine : S → Type 0)
+    (wrong : S → Bool)
+    (most : ℕ)
+    (ends : Option X)
+  where
+
+  -- What was read alone led here, whatever comes after it.
+  pub record Exact (input : List ℕ) (a s : S) (at : ℕ) (out : List ℕ) (wrote : ℕ) : Type 0 where
+    pub fed : Fed future before Fine input a s at out wrote
+    pub cut : (more : List ℕ) → future a (take at input ++ more) ≡ before (take wrote out) (future s more)
+    pub blame : wrong s ≡ true → Mismatched most (future a) input at (before (take wrote out) ends)
+
+  mod _
+      (before_none : (d : Option X) → before [] d ≡ d)
+      (before_twice : (xs ys : List ℕ) (d : Option X) → before xs (before ys d) ≡ before (xs ++ ys) d)
+      (input : List ℕ)
+      (a : S)
+    where
+
+    pub exact_none : (out : List ℕ)
+        → Fine a
+        → (wrong a ≡ true → (more : List ℕ) → future a more ≡ none)
+        → Exact input a a 0 out 0
+    exact_none out fine fails = record {
+      fed = fed_none future before Fine before_none before_twice input a out fine;
+      cut = λ more. sym (before_none (future a more));
+      blame = λ e. inl (refl, fails e);
+    }
+
+    pub exact_byte : (s s' : S) (at : ℕ) (out : List ℕ) (wrote x : ℕ)
+        → Exact input a s at out wrote
+        → get_elem? input at ≡ some x
+        → at + 1 ≤ length input
+        → Fine s'
+        → ((rest : List ℕ) → future s (x ∷ rest) ≡ future s' rest)
+        → (wrong s' ≡ true → Mends most (future s) ends)
+        → Exact input a s' (at + 1) out wrote
+    exact_byte s s' at out wrote x f is less fine same mends = record {
+      fed = fed_byte future before Fine before_none before_twice input a s s' at out wrote x f.fed is less fine same;
+      cut = λ more.
+        ap (future a) (take_next input at is more) ∙ f.cut (x ∷ more) ∙ ap (before (take wrote out)) (same more);
+      blame = λ e.
+        let m = mends e in
+        inr (at, omega, (m.0, m.1, m.2, f.cut m.0 ∙ ap (before (take wrote out)) m.3));
+    }
+
+    -- `f'` is what `fed_part` gives.
+    pub exact_part : (s s' : S) (at : ℕ) (out out' : List ℕ) (wrote : ℕ) (front back xs : List ℕ) (r w : ℕ)
+        → Exact input a s at out wrote
+        → (f' : Fed future before Fine input a s' (at + r) out' (wrote + w))
+        → out' ≡ front ++ back
+        → front ≡ take wrote out
+        → xs ≡ drop at input
+        → wrong s' ≡ false
+        → ((more : List ℕ) → future s (take r xs ++ more) ≡ before (take w back) (future s' more))
+        → Exact input a s' (at + r) out' (wrote + w)
+    exact_part s s' at out out' wrote front back xs r w f f' out_is front_is xs_is right same = record {
+      fed = f';
+      cut = λ more.
+        ap (λ l. future a (l ++ more)) (sym (take_two at r input) ∙ ap (λ l. take at input ++ take r l) (sym xs_is))
+        ∙ ap (future a) (append_assoc (take at input) (take r xs) more)
+        ∙ f.cut (take r xs ++ more)
+        ∙ ap (before (take wrote out)) (same more)
+        ∙ before_twice (take wrote out) (take w back) (future s' more)
+        ∙ ap (λ l. before l (future s' more)) (sym (joined out out' wrote front back w f.fed.inside.1 out_is front_is));
+      blame = λ e. absurd (cc only (sym right ∙ e));
+    }
+
+-- Where the inner stream is over, what was read of it alone has led there.
+pub over : (old new : List ℕ → Option (List ℕ × List ℕ)) (xs given : List ℕ) (r : ℕ)
+    → Local old
+    → ((more : List ℕ) → old (xs ++ more) ≡ prepend given (new (drop r xs ++ more)))
+    → ((left : List ℕ) → new left ≡ some ([], left))
+    → (more : List ℕ) → old (take r xs ++ more) ≡ prepend given (some ([], more))
+unfolding and_then
+over old new xs given r local same ends more =
+    let all : take r xs ++ drop r xs ≡ xs ++ [] = take-append-drop r xs ∙ sym (append-nil xs) in
+    local (take r xs) (drop r xs) (given ++ [])
+      (ap old all ∙ same [] ∙ ap (prepend given) (ends (drop r xs ++ []) ∙ ap (λ l. some ([], l)) (append-nil (drop r xs))))
+      more

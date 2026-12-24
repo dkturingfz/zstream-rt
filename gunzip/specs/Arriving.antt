@@ -335,6 +335,7 @@ mod _ (t : List ℕ) (eight : length t ≡ 8) where
   nothing_left Mode.Body flags c n body o' waits ends = body_left body c n o' waits ends
   nothing_left (Mode.Trailer at) flags c n body o' waits ends = trailer_left at c n o' ends.1
   nothing_left Mode.Bad flags c n body o' waits ends = absurd (none-ne-some _ ends.1)
+  nothing_left Mode.Wrong flags c n body o' waits ends = absurd (none-ne-some _ ends.1)
 
 checked : (before out more : List ℕ) → from_block out more ≡ some (out, trailer out)
     → from_here before out more ≡ some (before ++ out)

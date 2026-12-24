@@ -3,7 +3,7 @@
 #![targets("x86_64-linux")]
 #![total]
 
-use unzlib::Unzlib;
+use unzlib::{Status as ZlibStatus, Unzlib};
 use zinflate::{Inflate, Status};
 
 ghost { from Rattle.format.specs.Deflate use inflate };
@@ -32,10 +32,10 @@ pub fn zlib(first: &[u8], second: &[u8], out: &mut [u8]) -> Option<usize>
     let mut decoder = Unzlib::new();
     let start = decoder.feed(first, out);
     match start.status {
-        Status::Done => Some(start.wrote),
-        Status::NeedInput => {
+        ZlibStatus::Done => Some(start.wrote),
+        ZlibStatus::NeedInput => {
             let end = decoder.feed(second, out.split_at_mut(start.wrote).1);
-            if let Status::Done = end.status { Some(start.wrote + end.wrote) } else { None }
+            if let ZlibStatus::Done = end.status { Some(start.wrote + end.wrote) } else { None }
         }
         _ => None,
     }

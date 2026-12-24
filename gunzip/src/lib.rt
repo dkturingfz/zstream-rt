@@ -19,8 +19,11 @@ pub enum Status {
     NeedInput,
     /// All of `out` is written, and there may be more.
     NeedOutput,
-    /// The file is malformed, or a checksum or a length is wrong.
+    /// The file is malformed.
     Invalid,
+    /// The checksum or the length at the end of a member isn't that of its output.
+    /// All before it was well formed, but may be damaged as well as this.
+    Mismatch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +53,8 @@ pub enum Mode {
     /// Byte `.0` of the output's checksum and length
     Trailer(usize),
     Bad,
+    /// Bad, and only the output's checksum or length was wrong
+    Wrong,
 }
 
 const EXTRA: u8 = 4;
@@ -125,6 +130,7 @@ impl Gunzip {
         }
         ensures status { specs.Stops (length input.now) (length out.new) self.new result }
         ensures drains { specs.Drains result.status self.new }
+        ensures blames { specs.Blames result.status self.old input.now result.read (take result.wrote out.new) }
     {
         self.state.feed(input, out)
     }
@@ -136,11 +142,15 @@ impl State {
         ensures fed { specs.Feeds input.now self.old self.new result.read out.new result.wrote }
         ensures status { specs.Stops (length input.now) (length out.new) (specs.future self.new) result }
         ensures settled { specs.Settles result.status self.new }
+        ensures blames {
+            specs.Blames result.status (specs.future self.old) input.now result.read (take result.wrote out.new)
+        }
     {
         let (mut read, mut wrote) = (0, 0);
         'parts: loop {
             let status = match self.mode {
                 Mode::Bad => Status::Invalid,
+                Mode::Wrong => Status::Mismatch,
                 Mode::Body => {
                     let part = self.body.feed(input.split_at(read).1, out.split_at_mut(wrote).1);
                     let written = out.split_at(wrote).1.split_at(part.wrote).0;
@@ -222,7 +232,7 @@ impl State {
             Mode::Trailer(at) => {
                 let number = if at < 4 { self.crc.value() } else { self.size };
                 if byte != ((number >> (8 * (at % 4))) % 256) as u8 {
-                    Mode::Bad
+                    Mode::Wrong
                 } else if at < 7 {
                     Mode::Trailer(at + 1)
                 } else {

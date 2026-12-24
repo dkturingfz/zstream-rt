@@ -1,0 +1,568 @@
+-- What comes after a stream has no say in it: with other bytes there, the decoder gives the same, and leaves those.
+--
+-- `t` is what comes after, and `u` is what stands there instead. Two runs of a reader go side by side, as long as both
+-- are before `t` and `u`. If the first gets into `t`, it leaves less than all of `t`, and the second no longer matters.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.format.specs.Bits use bits, from_lsb, lsb
+from Rattle.format.specs.Deflate use copy_back, fixed_distances, fixed_lengths, inflate, length_code
+from Rattle.format.specs.Huffman use bl_count, count, next_code, word
+from Rattle.format.specs.Parser use and_then, ◌==◌
+from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
+from Rattle.lemmas.specs.Base use
+    Bool, List, Option, T, [], ap, append_assoc, append_snoc, drop, drop_at, false, inl, inr, leb, length,
+    length-append, length-drop, ltb, none, none-ne-some, pow-suc, refl, replicate, some, some-injective, subst, sym,
+    take, true, ◌&&◌, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.lemmas.specs.BitLaws use IsBits, bits-append, drop-IsBits, length-bits, lsb-IsBits
+from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_bits, with_number
+from Rattle.lemmas.specs.Chained.Deflate use
+    Decoded, block, decode_one, distance_of, distances_do, header, lengths_from, literals_do, match_of, read_lengths,
+    run_extra, run_least, run_value, split, stored_block, under_header, value_of, with_distance, with_run, with_triples
+from Rattle.lemmas.specs.Chained.Huffman use bind, codeless, decode, lone, used, whole, with_code, words
+from Rattle.lemmas.specs.Fuel use block_follows
+from Rattle.lemmas.specs.Header use after_triples, triples_after
+from Rattle.lemmas.specs.HeaderLaws use AllLe, All-append, All-drop, All-replicate, All-take, code_of_lem, run_short
+from Rattle.lemmas.specs.HuffmanLaws use Code, Starts, decode_is, decode_takes
+from Rattle.lemmas.specs.Steps use coded, coded_step, copied, if_within, lengths_after, stream, stream_step
+from Rattle.zinflate.specs.Buffer use ahead, ahead-IsBits, decode_starts
+from Rattle.zinflate.specs.Moves use future_starts
+from Rattle.zinflate.specs.Resume use
+    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Place, Raw, RunExtra, Runs, StoredCheck, StoredLen, Symbol,
+    Triples, in_bytes, proceed, resume, stored_check
+from Rattle.zinflate.specs.Shift use IsBits-after
+from Rattle.zinflate.specs.Spent use code_small
+from Rattle.zinflate.specs.State use Fine, Local, State, Suits, future, place, place_of, written
+from Rattle.zinflate.types use decode-Mode as Mode
+
+first : List ℕ → ℕ
+first [] = 0
+first (x ∷ xs) = x
+
+apart : (w r v t : List ℕ) → w ++ r ≡ v ++ t → length w ≤ length v → (x : List ℕ) × (v ≡ w ++ x) × (r ≡ x ++ t)
+unfolding first
+apart [] r v t e h = (v, refl, e)
+apart (a ∷ w) r [] t e h = absurd omega
+apart (a ∷ w) r (b ∷ v) t e h =
+    let rest = apart w r v t (ap (drop 1) e) omega in
+    (rest.0, (λ i. sym (ap first e) i ∷ rest.1 i), rest.2)
+
+drop_front : (k : ℕ) (v t : List ℕ) → k ≤ length v → drop k (v ++ t) ≡ drop k v ++ t
+drop_front zero v t h = refl
+drop_front (suc k) [] t h = absurd omega
+drop_front (suc k) (x ∷ v) t h = drop_front k v t omega
+
+fixed_main : Code fixed_lengths
+unfolding fixed_lengths used next_code bl_count count replicate
+fixed_main =
+    let fills : used fixed_lengths 15 ≡ 32768 = refl in
+    code_of_lem fixed_lengths
+      (All-append 15 (replicate 144 8) (replicate 112 9 ++ (replicate 24 7 ++ replicate 8 8)) (All-replicate 15 144 8 omega)
+        (All-append 15 (replicate 112 9) (replicate 24 7 ++ replicate 8 8) (All-replicate 15 112 9 omega)
+          (All-append 15 (replicate 24 7) (replicate 8 8) (All-replicate 15 24 7 omega) (All-replicate 15 8 8 omega))))
+      omega
+
+fixed_back : Code fixed_distances
+unfolding fixed_distances used next_code bl_count count replicate
+fixed_back =
+    let fills : used fixed_distances 15 ≡ 32768 = refl in
+    code_of_lem fixed_distances (All-replicate 15 32 5 omega) omega
+
+-- what is known of the codes at a place
+abbrev pub Coded : Place → Type 0
+Coded (Triples last literals total count given) = AllLe 15 given
+Coded (Runs last literals total cs acc) = Code cs × AllLe 15 acc
+Coded (RunExtra last literals total cs acc s) = Code cs × AllLe 15 acc
+Coded (Symbol last ls ds) = Code ls × Code ds
+Coded (LenExtra last ls ds k) = Code ls × Code ds
+Coded (Dist last ls ds len) = Code ls × Code ds
+Coded (DistExtra last ls ds len k) = Code ls × Code ds
+Coded _ = Unit {0}
+
+mod _ (t u : List ℕ) where
+  -- ---- two runs
+
+  -- The first is at `r`, and goes on with `F`. The second gives `y`.
+  abbrev On : {X : Type 0} → List ℕ → Option X → (List ℕ → Option X) → Type 0
+  On r y F = IsBits r × (((v : List ℕ) × (r ≡ v ++ t) × (y ≡ F (v ++ u))) ⊎ (length r < length t))
+
+  on_same : {X : Type 0} {r : List ℕ} {y : Option X} {F G : List ℕ → Option X}
+      → ((r : List ℕ) → F r ≡ G r) → On r y F → On r y G
+  on_same is (b, inl (v, at, e)) = (b, inl (v, at, e ∙ is _))
+  on_same is (b, inr past) = (b, inr past)
+
+  -- what the first gives, which leaves `left`, against what the second does. `Good` is what is known of the first's alone.
+  mod _ {X : Type 0} (left : X → List ℕ) (put : X → List ℕ → X) (Good : X → Type 0) where
+    abbrev Agree : Option X → Option X → Type 0
+    Agree none y = Unit {0}
+    Agree (some p) y = Good p × On (left p) y λ r. some (put p r)
+
+    -- `d` is what a part gives, and `F` goes on with that.
+    abbrev Via : {Y : Type 0} → Option Y → (Option X → Option Y) → Option X → Type 0
+    Via y F d = ((d' : Option X) × Agree d d' × (y ≡ F d')) ⊎ Agree d none
+
+    via : {Y : Type 0} {y : Option Y} (F : Option X → Option Y) (G : List ℕ → Option X) (r : List ℕ)
+        → On r y (λ r. F (G r))
+        → ((d' : Option X) → On r d' G → Agree (G r) d')
+        → Via y F (G r)
+    via F G r (b, inl (v, at, e)) h = inl (G (v ++ u), h _ (b, inl (v, at, refl)), e)
+    via F G r (b, inr past) h = inr (h none (b, inr past))
+
+    gone_on : {Y : Type 0} (R : Option Y → Option Y → Type 0) (y : Option Y) (F : Option X → Option Y) (d : Option X)
+        → Via y F d
+        → R (F none) y
+        → ((p : X) → d ≡ some p → Good p → On (left p) y (λ r. F (some (put p r))) → R (F (some p)) y)
+        → R (F d) y
+    gone_on R y F none h n on = n
+    gone_on R y F (some p) (inl (d', (good, (b, inl (v, at, is))), e)) n on =
+        on p refl good (b, inl (v, at, e ∙ ap F is))
+    gone_on R y F (some p) (inl (d', (good, (b, inr past)), e)) n on = on p refl good (b, inr past)
+    gone_on R y F (some p) (inr (good, (b, inl (v, at, is)))) n on = absurd (none-ne-some _ is)
+    gone_on R y F (some p) (inr (good, (b, inr past))) n on = on p refl good (b, inr past)
+
+  -- ---- how the readers keep to that
+
+  mod _ {X : Type 0} (R : Option X → Option X → Type 0) (n : (y : Option X) → R none y) (y : Option X) where
+    pick_on : (c : Bool) (r : List ℕ) (F G : List ℕ → Option X)
+        → On r y (λ r. pick c (F r) (G r))
+        → (T c → On r y F → R (F r) y)
+        → (On r y G → R (G r) y)
+        → R (pick c (F r) (G r)) y
+    unfolding pick
+    pick_on true r F G on a b = a tt on
+    pick_on false r F G on a b = b on
+
+    bits_on : (k : ℕ) (r : List ℕ) (K : List ℕ → List ℕ → Option X)
+        → On r y (λ r. with_bits k r K)
+        → ((xs r₁ : List ℕ) → On r₁ y (K xs) → R (K xs r₁) y)
+        → R (with_bits k r K) y
+    unfolding with_bits IsBits first
+    bits_on zero r K on h = h [] r on
+    bits_on (suc k) [] K on h = n y
+    bits_on (suc k) (b ∷ bs) K (i, on) h = bits_on k bs (λ xs. K (b ∷ xs)) (i.1, go on) λ xs. h (b ∷ xs)
+      where
+        go : ((v : List ℕ) × (b ∷ bs ≡ v ++ t) × (y ≡ with_bits (suc k) (v ++ u) K)) ⊎ (length (b ∷ bs) < length t)
+            → ((v : List ℕ) × (bs ≡ v ++ t) × (y ≡ with_bits k (v ++ u) λ xs. K (b ∷ xs))) ⊎ (length bs < length t)
+        go (inl ([], at, e)) = inr (omega (ap length at))
+        go (inl (c ∷ v, at, e)) =
+            inl (v, ap (drop 1) at, e ∙ ap (λ c. with_bits k (v ++ u) λ xs. K (c ∷ xs)) (sym (ap first at)))
+        go (inr past) = inr omega
+
+    number_on : (k : ℕ) (r : List ℕ) (K : ℕ → List ℕ → Option X)
+        → On r y (λ r. with_number k r K)
+        → ((e : ℕ) (r₁ : List ℕ) → e < 2 ^ k → length r₁ + k ≤ length r → On r₁ y (K e) → R (K e r₁) y)
+        → R (with_number k r K) y
+    unfolding with_number with_bits from_lsb IsBits first
+    number_on zero r K on h = h 0 r omega omega on
+    number_on (suc k) [] K on h = n y
+    number_on (suc k) (b ∷ bs) K (i, on) h =
+        number_on k bs (λ e. K (e * 2 + b)) (i.1, go on) λ e r₁ small l.
+          h (e * 2 + b) r₁ (omega (small, i.0, pow-suc 2 k)) omega
+      where
+        go : ((v : List ℕ) × (b ∷ bs ≡ v ++ t) × (y ≡ with_number (suc k) (v ++ u) K)) ⊎ (length (b ∷ bs) < length t)
+            → ((v : List ℕ) × (bs ≡ v ++ t) × (y ≡ with_number k (v ++ u) λ e. K (e * 2 + b)))
+              ⊎ (length bs < length t)
+        go (inl ([], at, e)) = inr (omega (ap length at))
+        go (inl (c ∷ v, at, e)) =
+            inl (v, ap (drop 1) at, e ∙ ap (λ c. with_number k (v ++ u) λ e. K (e * 2 + c)) (sym (ap first at)))
+        go (inr past) = inr omega
+
+    -- No word of a code is the start of another, so the second finds the same one.
+    code_on : (ls : List ℕ) (r : List ℕ) (K : ℕ → List ℕ → Option X)
+        → Code ls
+        → On r y (λ r. with_code (words ls) r K)
+        → ((v : ℕ) (r₁ : List ℕ) → length r₁ < length r → On r₁ y (K v) → R (K v r₁) y)
+        → R (with_code (words ls) r K) y
+    unfolding with_code bind Starts
+    code_on ls r K code (i, on) h = go (decode (words ls) r) refl
+      where
+        go : (d : Option (ℕ × List ℕ)) → decode (words ls) r ≡ d → R (bind d K) y
+        go none e = n y
+        go (some (s, r₁)) e = h s r₁ (decode_takes (words ls) r s r₁ e) (after, still on)
+          where
+            starts : Starts ls s r r₁
+            starts = decode_starts ls r s r₁ e
+            w : List ℕ
+            w = word ls s
+            after : IsBits r₁
+            after = IsBits-after w r₁ (subst IsBits starts.2 i)
+            still : ((v : List ℕ) × (r ≡ v ++ t) × (y ≡ with_code (words ls) (v ++ u) K)) ⊎ (length r < length t)
+                → ((v : List ℕ) × (r₁ ≡ v ++ t) × (y ≡ K s (v ++ u))) ⊎ (length r₁ < length t)
+            still (inr past) = inr (omega (past, decode_takes (words ls) r s r₁ e))
+            still (inl (v, at, is)) =
+                let cases : (length w ≤ length v) ⊎ (length v < length w) = omega in
+                let long = ap length (sym starts.2 ∙ at) in
+                elim cases [
+                  | inr h ↦ inr (omega (long, h, length-append w r₁, length-append v t))
+                  | inl h ↦
+                      let both = apart w r₁ v t (sym starts.2 ∙ at) h in
+                      inl (both.0, both.2,
+                        is ∙ ap (λ d. bind d K) (decode_is code (v ++ u) s (both.0 ++ u)
+                          (starts.0, starts.1, ap (λ l. l ++ u) both.1 ∙ append_assoc w both.0 u)))
+                ]
+
+  -- ---- a block's data
+
+  abbrev Outs : Option (List ℕ × List ℕ) → Option (List ℕ × List ℕ) → Type 0
+  Outs = Agree (λ p. p.1) (λ p r. (p.0, r)) λ p. Unit {0}
+
+  outs_none : (y : Decoded) → Outs none y
+  outs_none y = tt
+
+  gives : (y : Decoded) (out r : List ℕ) → On r y (λ r. some (out, r)) → Outs (some (out, r)) y
+  gives y out r on = (tt, on)
+
+  mod _ (ls ds : List ℕ) (main : Code ls) (back : Code ds) (y : Decoded) where
+    abbrev data_from : List ℕ → List ℕ → Decoded
+    data_from = coded (words ls) (words ds)
+
+    -- a match, whose distance is still to come
+    mod _ (len : ℕ) (out r : List ℕ)
+        (next : (r₁ out₁ : List ℕ) → length r₁ ≤ length r → On r₁ y (λ r. data_from r out₁) → Outs (data_from r₁ out₁) y)
+      where
+      back_on : (k : ℕ) (r₁ : List ℕ)
+          → length r₁ ≤ length r
+          → let F : List ℕ → Decoded = λ r. with_number (distance_extra k) r λ e r.
+              pick (leb (distance_base k + e) (length out)) (data_from r (copy_back len (distance_base k + e) out)) none in
+            On r₁ y F → Outs (F r₁) y
+      back_on k r₁ l on = number_on Outs outs_none y (distance_extra k) r₁ _ on λ e r₂ small l₂ on₂.
+          pick_on Outs outs_none y (leb (distance_base k + e) (length out)) r₂
+            (λ r. data_from r (copy_back len (distance_base k + e) out)) (λ _. none) on₂
+            (λ _. next r₂ (copy_back len (distance_base k + e) out) omega) λ _. tt
+
+      match_on : On r y (λ r. copied (words ls) (words ds) len r out) → Outs (copied (words ls) (words ds) len r out) y
+      unfolding with_distance distance_of
+      match_on on = code_on Outs outs_none y ds r _ back on λ k r₁ l on₁.
+          pick_on Outs outs_none y (leb k 29) r₁
+            (λ r. with_number (distance_extra k) r λ e r.
+              pick (leb (distance_base k + e) (length out)) (data_from r (copy_back len (distance_base k + e) out)) none)
+            (λ _. none) on₁ (λ _. back_on k r₁ omega) λ _. tt
+
+    data_on : (n : ℕ) (r out : List ℕ) → length r < n → On r y (λ r. data_from r out) → Outs (data_from r out) y
+    unfolding decode_one value_of match_of
+    data_on zero r out h on = absurd omega
+    data_on (suc n) r out h on =
+        rw (coded_step (words ls) (words ds) r out)
+          (code_on Outs outs_none y ls r _ main (on_same (λ r. coded_step (words ls) (words ds) r out) on)
+            λ v r₁ l on₁.
+              let run : List ℕ → Decoded = λ r. pick (leb (v - 257) 28)
+                (with_number (length_extra (v - 257)) r λ e r. copied (words ls) (words ds) (length_base (v - 257) + e) r out)
+                none in
+              pick_on Outs outs_none y (ltb v 256) r₁ (λ r. data_from r (out ++ [ v ]))
+                (λ r. pick (v == 256) (some (out, r)) (run r)) on₁ (λ _. data_on n r₁ (out ++ [ v ]) omega) λ on₁.
+                pick_on Outs outs_none y (v == 256) r₁ (λ r. some (out, r)) run on₁ (λ _. gives y out r₁) λ on₁.
+                  pick_on Outs outs_none y (leb (v - 257) 28) r₁
+                    (λ r. with_number (length_extra (v - 257)) r λ e r.
+                      copied (words ls) (words ds) (length_base (v - 257) + e) r out)
+                    (λ _. none) on₁
+                    (λ _ on₁. number_on Outs outs_none y (length_extra (v - 257)) r₁ _ on₁ λ e r₂ small l₂ on₂.
+                      match_on (length_base (v - 257) + e) out r₂ (λ r₃ out₃ l₃. data_on n r₃ out₃ omega) on₂)
+                    λ _. tt)
+
+    all_data : (r out : List ℕ) → On r y (λ r. data_from r out) → Outs (data_from r out) y
+    all_data r out = data_on (suc (length r)) r out omega
+
+  -- ---- a stored block
+
+  mod _ (y : Decoded) where
+    raw_on : (n : ℕ) (r out : List ℕ)
+        → let F : List ℕ → Decoded = λ r. with_bits (n * 8) r λ xs r. some (out ++ bytes_of n xs, r) in
+          On r y F → Outs (F r) y
+    raw_on n r out on = bits_on Outs outs_none y (n * 8) r _ on λ xs r₁. gives y (out ++ bytes_of n xs) r₁
+
+    check_on : (len nlen : ℕ) (r out : List ℕ) → On r y (stored_check len nlen out) → Outs (stored_check len nlen out r) y
+    check_on len nlen r out on =
+        pick_on Outs outs_none y (len + nlen == 2 ^ 16 - 1) r
+          (λ r. with_bits (len * 8) r λ xs r. some (out ++ bytes_of len xs, r)) (λ _. none) on
+          (λ _. raw_on len r out) λ _. tt
+
+    sizes_on : (r out : List ℕ)
+        → let F : List ℕ → Decoded = λ r.
+            with_number 16 r λ len r. with_number 16 r λ nlen. stored_check len nlen out in
+          On r y F → Outs (F r) y
+    sizes_on r out on = number_on Outs outs_none y 16 r _ on λ len r₁ _ _ on₁.
+        number_on Outs outs_none y 16 r₁ _ on₁ λ nlen r₂ _ _. check_on len nlen r₂ out
+
+  -- ---- a header
+
+  abbrev Lengths : Decoded → Decoded → Type 0
+  Lengths = Agree (λ p. p.1) (λ p r. (p.0, r)) λ p. AllLe 15 p.0
+
+  abbrev Header : Type 0
+  Header = Option (List ℕ × List ℕ × List ℕ)
+
+  abbrev Heads : Header → Header → Type 0
+  Heads = Agree (λ h. h.2) (λ h r. (h.0, h.1, r)) λ h. Code h.0 × Code h.1
+
+  mod _ (cs : List ℕ) (total : ℕ) (code : Code cs) (y : Decoded) where
+    run_on : (go : List ℕ → List ℕ → Decoded) (s : ℕ) (acc r : List ℕ)
+        → AllLe 15 acc
+        → ((acc₁ r₁ : List ℕ) → AllLe 15 acc₁ → On r₁ y (go acc₁) → Lengths (go acc₁ r₁) y)
+        → let F : List ℕ → Decoded = λ r. with_run s acc r λ acc r. pick (leb (length acc) total) (go acc r) none in
+          On r y F → Lengths (F r) y
+    unfolding with_run
+    run_on go s acc r a h on = number_on Lengths (λ _. tt) y (run_extra s) r _ on λ e r₁ _ _ on₁.
+        let acc₁ = acc ++ replicate (run_least s + e) (run_value s acc) in
+        pick_on Lengths (λ _. tt) y (s == 16 && length acc == 0) r₁ (λ _. none)
+          (λ r. pick (leb (length acc₁) total) (go acc₁ r) none) on₁ (λ _ _. tt) λ on₁.
+          pick_on Lengths (λ _. tt) y (leb (length acc₁) total) r₁ (go acc₁) (λ _. none) on₁
+            (λ _. h acc₁ r₁ (run_short s (run_least s + e) acc a)) λ _. tt
+
+    lengths_on : (f : ℕ) (acc r : List ℕ)
+        → AllLe 15 acc
+        → On r y (lengths_from f (words cs) total acc)
+        → Lengths (lengths_from f (words cs) total acc r) y
+    unfolding lengths_from
+    lengths_on zero acc r a on = tt
+    lengths_on (suc f) acc r a on =
+        pick_on Lengths (λ _. tt) y (ltb (length acc) total) r
+          (λ r. with_code (words cs) r λ s r. with_run s acc r λ acc r.
+            pick (leb (length acc) total) (lengths_from f (words cs) total acc r) none)
+          (λ r. some (acc, r)) on
+          (λ _ on. code_on Lengths (λ _. tt) y cs r _ code on λ s r₁ _.
+            run_on (lengths_from f (words cs) total) s acc r₁ a (lengths_on f))
+          λ on. (a, on)
+
+  codes_are : (ls ds : List ℕ) → AllLe 15 ls → AllLe 15 ds → T (literals_do ls && distances_do ds) → Code ls × Code ds
+  unfolding literals_do distances_do whole lone codeless
+  codes_are ls ds a b h = (code_of_lem ls a grind_qf, code_of_lem ds b grind_qf)
+
+  whole_code : (ls : List ℕ) → AllLe 15 ls → T (whole ls) → Code ls
+  unfolding whole
+  whole_code ls a h = code_of_lem ls a grind_qf
+
+  mod _ (y : Header) where
+    split_on : (literals : ℕ) (G : List ℕ → Decoded) (r : List ℕ)
+        → On r y (λ r. split literals (G r))
+        → ((y : Decoded) → On r y G → Lengths (G r) y)
+        → Heads (split literals (G r)) y
+    unfolding split
+    split_on literals G r on h =
+        gone_on (λ p. p.1) (λ p r. (p.0, r)) (λ p. AllLe 15 p.0) Heads y (split literals) (G r)
+          (via (λ p. p.1) (λ p r. (p.0, r)) (λ p. AllLe 15 p.0) (split literals) G r on h) tt
+          λ p _ a on.
+            let ls = take literals p.0 in
+            let ds = drop literals p.0 in
+            pick_on Heads (λ _. tt) y (literals_do ls && distances_do ds) p.1 (λ r. some (ls, ds, r)) (λ _. none) on
+              (λ good on. (codes_are ls ds (All-take 15 literals p.0 a) (All-drop 15 literals p.0 a) good, on)) λ _. tt
+
+    -- the lengths of the two codes, once the code for them is there
+    after_on : (literals total : ℕ) (ts r : List ℕ)
+        → AllLe 15 ts
+        → On r y (after_triples literals total ts)
+        → Heads (after_triples literals total ts r) y
+    after_on literals total ts r a on =
+        let cs = length_code ts in
+        pick_on Heads (λ _. tt) y (whole cs) r (λ r. split literals (lengths_after (words cs) total [] r)) (λ _. none) on
+          (λ good on. split_on literals (lengths_after (words cs) total []) r on λ y.
+            lengths_on cs total (whole_code cs (code_small 15 ts a) good) y (suc total) [] r tt)
+          λ _. tt
+
+    triples_on : (literals total count : ℕ) (given r : List ℕ)
+        → AllLe 15 given
+        → let F : List ℕ → Header = triples_after (after_triples literals total) given count in
+          On r y F → Heads (F r) y
+    unfolding with_triples
+    triples_on literals total zero given r a on = after_on literals total (given ++ []) r (All-append 15 given [] a tt) on
+    triples_on literals total (suc count) given r a on =
+        number_on Heads (λ _. tt) y 3 r _ on λ e r₁ small _ on₁.
+          let is : (ts r : List ℕ) → after_triples literals total ((given ++ [ e ]) ++ ts) r
+              ≡ after_triples literals total (given ++ e ∷ ts) r =
+            λ ts r. ap (λ ts. after_triples literals total ts r) (append_snoc given e ts) in
+          subst (λ (K : List ℕ → List ℕ → Header). Heads (with_triples count r₁ K) y) (λ i ts r. is ts r i)
+            (triples_on literals total count (given ++ [ e ]) r₁ (All-append 15 given [ e ] a (omega, tt))
+              (on_same (λ r. ap (with_triples count r) (λ i ts r. sym (is ts r) i)) on₁))
+
+    header_on : (r : List ℕ) → On r y header → Heads (header r) y
+    unfolding header read_lengths
+    header_on r on = number_on Heads (λ _. tt) y 5 r _ on λ hlit r₁ _ _ on₁.
+        number_on Heads (λ _. tt) y 5 r₁ _ on₁ λ hdist r₂ _ _ on₂.
+          number_on Heads (λ _. tt) y 4 r₂ _ on₂ λ hclen r₃ _ _ on₃.
+            pick_on Heads (λ _. tt) y (leb (hlit + 257) 286 && leb (hdist + 1) 30) r₃
+              (triples_after (after_triples (hlit + 257) (hlit + 257 + (hdist + 1))) [] (hclen + 4)) (λ _. none) on₃
+              (λ _. triples_on (hlit + 257) (hlit + 257 + (hdist + 1)) (hclen + 4) [] r₃ tt) λ _. tt
+
+  -- ---- blocks
+
+  mod _ (even : length t % 8 ≡ 0) (even' : length u % 8 ≡ 0) where
+    under_on : (y : Decoded) (G : List ℕ → Header) (r out : List ℕ)
+        → On r y (λ r. under_header (G r) out)
+        → ((y : Header) → On r y G → Heads (G r) y)
+        → Outs (under_header (G r) out) y
+    unfolding under_header
+    under_on y G r out on h =
+        gone_on (λ h. h.2) (λ h r. (h.0, h.1, r)) (λ h. Code h.0 × Code h.1) Outs y (λ h. under_header h out) (G r)
+          (via (λ h. h.2) (λ h r. (h.0, h.1, r)) (λ h. Code h.0 × Code h.1) (λ h. under_header h out) G r on h) tt
+          λ h _ good. all_data h.0 h.1 good.0 good.1 y h.2 out
+
+    -- The bits left of a byte are as many in both.
+    whole_on : (y : Decoded) (F : List ℕ → Decoded) (r : List ℕ)
+        → On r y (λ r. F (drop (length r % 8) r))
+        → On (drop (length r % 8) r) y F
+    whole_on y F r (b, inr past) = (drop-IsBits (length r % 8) r b, inr (omega (past, length-drop (length r % 8) r)))
+    whole_on y F r (b, inl (v, at, e)) =
+        let k = length r % 8 in
+        let as_far : k ≤ length v = omega (ap length at, length-append v t, even) in
+        let same : k ≡ length (v ++ u) % 8 = omega (ap length at, length-append v t, length-append v u, even, even') in
+        (drop-IsBits k r b,
+          inl (drop k v, ap (drop k) at ∙ drop_front k v t as_far,
+            e ∙ ap F (ap (λ n. drop n (v ++ u)) (sym same) ∙ drop_front k v u as_far)))
+
+    block_on : (y : Decoded) (kind : ℕ) (r out : List ℕ)
+        → On r y (λ r. block kind r out) → Outs (block kind r out) y
+    unfolding block stored_block
+    block_on y zero r out on = sizes_on y (drop (length r % 8) r) out
+        (whole_on y (λ r. with_number 16 r λ len r. with_number 16 r λ nlen. stored_check len nlen out) r on)
+    block_on y (suc zero) r out on = all_data fixed_lengths fixed_distances fixed_main fixed_back y r out on
+    block_on y (suc (suc zero)) r out on = under_on y header r out on λ y. header_on y r
+    block_on y (suc (suc (suc k))) r out on = tt
+
+    -- a block, or the rest of one, and what follows it
+    then_on : (y : Decoded) (last : Bool) (G : List ℕ → Decoded) (r : List ℕ)
+        → On r y (λ r. proceed last (G r))
+        → ((y : Decoded) → On r y G → Outs (G r) y)
+        → ((r₁ out₁ : List ℕ) → G r ≡ some (out₁, r₁) → On r₁ y (λ r. stream r out₁) → Outs (stream r₁ out₁) y)
+        → Outs (proceed last (G r)) y
+    unfolding and_then
+    then_on y last G r on h next =
+        gone_on (λ p. p.1) (λ p r. (p.0, r)) (λ p. Unit {0}) Outs y (proceed last) (G r)
+          (via (λ p. p.1) (λ p r. (p.0, r)) (λ p. Unit {0}) (proceed last) G r on h) tt
+          λ p is _ on.
+            pick_on Outs outs_none y last p.1 (λ r. some (p.0, r)) (λ r. stream r p.0) on (λ _. gives y p.0 p.1)
+              (next p.1 p.0 is)
+
+    stream_on : (y : Decoded) (n : ℕ) (r out : List ℕ) → length r < n
+        → On r y (λ r. stream r out) → Outs (stream r out) y
+    stream_on y zero r out h on = absurd omega
+    stream_on y (suc n) r out h on =
+        rw (stream_step r out)
+          (number_on Outs outs_none y 1 r _ (on_same (λ r. stream_step r out) on) λ final r₁ _ l₁ on₁.
+            number_on Outs outs_none y 2 r₁ _ on₁ λ kind r₂ _ l₂ on₂.
+              then_on y (final == 1) (λ r. block kind r out) r₂ on₂ (λ y. block_on y kind r₂ out)
+                λ r₃ out₃ is. stream_on y n r₃ out₃ (omega (h, l₁, l₂, block_follows kind r₂ out (out₃, r₃) is)))
+
+    goes_on : (y : Decoded) (last : Bool) (G : List ℕ → Decoded) (r : List ℕ)
+        → On r y (λ r. proceed last (G r))
+        → ((y : Decoded) → On r y G → Outs (G r) y)
+        → Outs (proceed last (G r)) y
+    goes_on y last G r on h = then_on y last G r on h λ r₁ out₁ _. stream_on y (suc (length r₁)) r₁ out₁ omega
+
+    resume_on : (p : Place) → Coded p → (out r : List ℕ) (y : Decoded)
+        → On r y (resume p out) → Outs (resume p out r) y
+    resume_on Head c out r y on = stream_on y (suc (length r)) r out omega on
+    resume_on (StoredLen last) c out r y on =
+        goes_on y last (λ r. with_number 16 r λ len r. with_number 16 r λ nlen. stored_check len nlen out) r on
+          λ y. sizes_on y r out
+    resume_on (StoredCheck last len) c out r y on =
+        goes_on y last (λ r. with_number 16 r λ nlen. stored_check len nlen out) r on
+          λ y on. number_on Outs outs_none y 16 r _ on λ nlen r₁ _ _. check_on y len nlen r₁ out
+    resume_on (Raw last left) c out r y on =
+        goes_on y last (λ r. with_bits (left * 8) r λ xs r. some (out ++ bytes_of left xs, r)) r on
+          λ y. raw_on y left r out
+    resume_on (Counts last) c out r y on = goes_on y last (λ r. block 2 r out) r on λ y. block_on y 2 r out
+    resume_on (Triples last literals total count given) c out r y on =
+        let G : List ℕ → Header = triples_after (after_triples literals total) given (count - length given) in
+        goes_on y last (λ r. under_header (G r) out) r on λ y on.
+          under_on y G r out on λ y. triples_on y literals total (count - length given) given r c
+    resume_on (Runs last literals total cs acc) c out r y on =
+        let G : List ℕ → Header = λ r. split literals (lengths_after (words cs) total acc r) in
+        goes_on y last (λ r. under_header (G r) out) r on λ y on.
+          under_on y G r out on λ y on.
+            split_on y literals (lengths_after (words cs) total acc) r on λ y. lengths_on cs total c.0 y (suc total) acc r c.1
+    resume_on (RunExtra last literals total cs acc s) c out r y on =
+        let L : List ℕ → Decoded = λ r. with_run s acc r (if_within (words cs) total) in
+        goes_on y last (λ r. under_header (split literals (L r)) out) r on λ y on.
+          under_on y (λ r. split literals (L r)) r out on λ y on.
+            split_on y literals L r on λ y.
+              run_on cs total c.0 y (lengths_after (words cs) total) s acc r c.1 (lengths_on cs total c.0 y (suc total))
+    resume_on (Symbol last ls ds) c out r y on =
+        goes_on y last (λ r. coded (words ls) (words ds) r out) r on λ y. all_data ls ds c.0 c.1 y r out
+    resume_on (LenExtra last ls ds k) c out r y on =
+        goes_on y last (λ r. with_number (length_extra k) r λ e r.
+            copied (words ls) (words ds) (length_base k + e) r out) r on
+          λ y on. number_on Outs outs_none y (length_extra k) r _ on λ e r₁ _ _.
+            match_on ls ds c.0 c.1 y (length_base k + e) out r₁ λ r₂ out₂ _. all_data ls ds c.0 c.1 y r₂ out₂
+    resume_on (Dist last ls ds len) c out r y on =
+        goes_on y last (λ r. copied (words ls) (words ds) len r out) r on
+          λ y. match_on ls ds c.0 c.1 y len out r λ r₂ out₂ _. all_data ls ds c.0 c.1 y r₂ out₂
+    resume_on (DistExtra last ls ds len k) c out r y on =
+        goes_on y last (λ r. with_number (distance_extra k) r λ e r. pick (leb (distance_base k + e) (length out))
+            (coded (words ls) (words ds) r (copy_back len (distance_base k + e) out)) none) r on
+          λ y. back_on ls ds c.0 c.1 y len out r (λ r₂ out₂ _. all_data ls ds c.0 c.1 y r₂ out₂) k r omega
+    resume_on Done c out r y on = gives y out r on
+    resume_on Bad c out r y on = tt
+
+-- ---- for bytes
+
+place_local : (p : Place) (out : List ℕ) (sent w c : ℕ) → IsBits (lsb c w) → Coded p
+    → Local λ more. in_bytes sent more (resume p out (ahead w c more))
+unfolding and_then
+place_local p out sent w c b coded input after o e other =
+    let t = bits after in
+    let u = bits other in
+    let before = lsb c w ++ bits input in
+    let one : ahead w c (input ++ after) ≡ before ++ t =
+      ap (λ l. lsb c w ++ l) (bits-append input after) ∙ sym (append_assoc (lsb c w) (bits input) t) in
+    let two : ahead w c (input ++ other) ≡ before ++ u =
+      ap (λ l. lsb c w ++ l) (bits-append input other) ∙ sym (append_assoc (lsb c w) (bits input) u) in
+    go (resume p out (ahead w c (input ++ after)))
+      (resume_on t u (omega (length-bits after)) (omega (length-bits other)) p coded out _
+        (resume p out (ahead w c (input ++ other)))
+        (ahead-IsBits w c (input ++ after), inl (before, one, ap (resume p out) two)))
+      e
+  where
+    go : (d : Decoded)
+        → Outs (bits after) (bits other) d (resume p out (ahead w c (input ++ other)))
+        → in_bytes sent (input ++ after) d ≡ some (o, after)
+        → in_bytes sent (input ++ other) (resume p out (ahead w c (input ++ other))) ≡ some (o, other)
+    go none a e = absurd (none-ne-some _ e)
+    go (some (o₁, r)) (g, (i, inl (v, at, is))) e =
+        let both = some-injective _ _ e in
+        let long = ap (λ (x : List ℕ × List ℕ). length x.1) both in
+        let here : length (input ++ other) - length (v ++ bits other) / 8 ≡ length input = omega (
+          long, ap length at, length-drop (length (input ++ after) - length r / 8) (input ++ after),
+          length-append input after, length-append input other, length-append v (bits after), length-append v (bits other),
+          length-bits after, length-bits other) in
+        ap (in_bytes sent (input ++ other)) is
+        ∙ ap (λ n. some (drop sent o₁, drop n (input ++ other))) here
+        ∙ (λ i. some (ap (λ (x : List ℕ × List ℕ). x.0) both i, drop_at input other (length input) refl i))
+    go (some (o₁, r)) (g, (i, inr past)) e =
+        let long = ap (λ (x : List ℕ × List ℕ). length x.1) (some-injective _ _ e) in
+        absurd (omega (long, past, length-bits after,
+          length-drop (length (input ++ after) - length r / 8) (input ++ after)))
+
+below_15 : (xs : List ℕ) → AllLe 7 xs → AllLe 15 xs
+below_15 [] a = tt
+below_15 (x ∷ xs) a = (omega a.0, below_15 xs a.1)
+
+place_coded : (s : State) → Fine s → Coded (place s)
+place_coded s f = go s.mode f.suits
+  where
+    go : (m : Mode) → Suits m s → Coded (place_of m s)
+    go Mode.Head h = tt
+    go Mode.StoredLen h = tt
+    go (Mode.StoredCheck len) h = tt
+    go (Mode.Raw left) h = tt
+    go Mode.Counts h = tt
+    go (Mode.Triples literals total got count) h = below_15 _ h.3
+    go (Mode.Runs literals total filled) h = (h.3.code, h.2)
+    go (Mode.RunExtra literals total filled symbol) h = (h.3.code, h.2)
+    go Mode.Symbol h = (h.main.canonical.code, h.back.canonical.code)
+    go (Mode.LenExtra k) h = (h.0.main.canonical.code, h.0.back.canonical.code)
+    go (Mode.Dist len) h = (h.0.main.canonical.code, h.0.back.canonical.code)
+    go (Mode.DistExtra len k) h = (h.0.main.canonical.code, h.0.back.canonical.code)
+    go Mode.Done h = tt
+    go Mode.Bad h = tt
+
+pub future_local : (s : State) → Fine s → Local (future s)
+future_local s f =
+    place_local (place s) (written s) s.sent s.bits.word s.bits.count (lsb-IsBits s.bits.count s.bits.word)
+      (place_coded s f)
+
+inflate_local : Local inflate
+inflate_local input after o e other =
+    sym (future_starts (input ++ other))
+    ∙ place_local Head [] 0 0 0 (lsb-IsBits 0 0) tt input after o (future_starts (input ++ after) ∙ e) other
+
+pub as_inflate : (body : List ℕ → Decoded) → ((rest : List ℕ) → body rest ≡ inflate rest) → Local body
+as_inflate body is input after o e other =
+    is (input ++ other) ∙ inflate_local input after o (sym (is (input ++ after)) ∙ e) other

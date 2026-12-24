@@ -39,7 +39,7 @@ fn unzip() -> u8
             match part.status {
                 Status::NeedInput => break,
                 Status::NeedOutput => {}
-                Status::Invalid => return 2,
+                Status::Invalid | Status::Mismatch => return 2,
             }
         }
     }
