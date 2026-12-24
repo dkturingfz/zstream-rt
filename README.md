@@ -35,6 +35,11 @@ When `feed` returns `NeedInput`, it holds nothing back: it has handed out all th
 left are too few for the next step (`Waiting` in each `specs/State.antt`). So what a sender has flushed should come out
 without more input. That is tried and not proved: the contract speaks of the decoder's steps, not of the sender.
 
+If no more input can make a stream valid, the contracts don't say when `feed` returns `Invalid`, or how much of the
+output before the fault it gives. Such a stream never gets to `Done`, and `Gunzip::is_complete` never holds for it. But
+this decoder too may first return `NeedInput`: it finds a match that reaches too far back only when it has the whole
+distance.
+
 `reset` makes a decoder stand for its reference again, in the memory it has. For many small files that is faster than a
 new decoder for each.
 
@@ -77,7 +82,7 @@ In that folder:
 
 ## What is public
 
-No version is out yet. From the first one on, these stay as they are, or a new version says what changed:
+From version 0.1.0 on, these stay as they are, or a new version says what changed:
 
 | Library | Functions | Names in contracts |
 | --- | --- | --- |

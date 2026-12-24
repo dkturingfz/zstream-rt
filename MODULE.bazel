@@ -1,6 +1,9 @@
 """A verified, resumable gzip, zlib and DEFLATE decoder in Rattle."""
 
-module(name = "zstream")
+module(
+    name = "zstream",
+    version = "0.1.0",
+)
 
 # The compiler, the library and the reference decoder. README.md says how to get and build them.
 bazel_dep(name = "rattle")
@@ -9,29 +12,29 @@ local_path_override(
     path = "third_party/rattle/rattle",
 )
 
-# Pinned versions. Most only fix what other modules load, and no target here uses them.
-bazel_dep(name = "rules_rust", version = "0.76.2")
-bazel_dep(name = "protobuf", version = "37.1")
-bazel_dep(name = "zlib", version = "1.4")
-bazel_dep(name = "abseil-cpp", version = "20260817.0")
-bazel_dep(name = "gazelle", version = "2.0.0-beta.3")
-bazel_dep(name = "bazel_skylib_gazelle_plugin", version = "1.9.2")
-bazel_dep(name = "cgrindel_bazel_starlib", version = "0.30.0")
-bazel_dep(name = "bazel_worker_api", version = "0.0.11")
-bazel_dep(name = "bazel_worker_java", version = "0.0.11")
-bazel_dep(name = "bazel_features", version = "1.59.0")
-bazel_dep(name = "google_benchmark", version = "1.10.0")
-bazel_dep(name = "buildifier_prebuilt", version = "10.3.0.2")
-bazel_dep(name = "rules_bazel_integration_test", version = "0.37.1")
-bazel_dep(name = "rules_jvm_external", version = "7.3")
-bazel_dep(name = "rules_kotlin", version = "2.5.0")
-bazel_dep(name = "rules_pkg", version = "1.4.0")
-bazel_dep(name = "rules_proto", version = "7.1.0")
-bazel_dep(name = "rules_license", version = "1.0.0")
-bazel_dep(name = "stardoc", version = "0.8.1")
+# Pinned versions, for builds of this module itself. Most only fix what other modules load, and no target here uses them.
+bazel_dep(name = "rules_rust", version = "0.76.2", dev_dependency = True)
+bazel_dep(name = "protobuf", version = "37.1", dev_dependency = True)
+bazel_dep(name = "zlib", version = "1.4", dev_dependency = True)
+bazel_dep(name = "abseil-cpp", version = "20260817.0", dev_dependency = True)
+bazel_dep(name = "gazelle", version = "2.0.0-beta.3", dev_dependency = True)
+bazel_dep(name = "bazel_skylib_gazelle_plugin", version = "1.9.2", dev_dependency = True)
+bazel_dep(name = "cgrindel_bazel_starlib", version = "0.30.0", dev_dependency = True)
+bazel_dep(name = "bazel_worker_api", version = "0.0.11", dev_dependency = True)
+bazel_dep(name = "bazel_worker_java", version = "0.0.11", dev_dependency = True)
+bazel_dep(name = "bazel_features", version = "1.59.0", dev_dependency = True)
+bazel_dep(name = "google_benchmark", version = "1.10.0", dev_dependency = True)
+bazel_dep(name = "buildifier_prebuilt", version = "10.3.0.2", dev_dependency = True)
+bazel_dep(name = "rules_bazel_integration_test", version = "0.37.1", dev_dependency = True)
+bazel_dep(name = "rules_jvm_external", version = "7.3", dev_dependency = True)
+bazel_dep(name = "rules_kotlin", version = "2.5.0", dev_dependency = True)
+bazel_dep(name = "rules_pkg", version = "1.4.0", dev_dependency = True)
+bazel_dep(name = "rules_proto", version = "7.1.0", dev_dependency = True)
+bazel_dep(name = "rules_license", version = "1.0.0", dev_dependency = True)
+bazel_dep(name = "stardoc", version = "0.8.1", dev_dependency = True)
 
 # The compiler that antt's rust-toolchain.toml names.
-rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust", dev_dependency = True)
 rust.toolchain(
     edition = "2024",
     # Bazel may pick gold, which the toolchain warns against.
@@ -62,4 +65,7 @@ rust.toolchain(
 )
 use_repo(rust, "rust_toolchains")
 
-register_toolchains("@rust_toolchains//:all")
+register_toolchains(
+    "@rust_toolchains//:all",
+    dev_dependency = True,
+)

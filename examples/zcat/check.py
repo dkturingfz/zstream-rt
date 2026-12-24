@@ -60,4 +60,5 @@ with open("/dev/full", "wb") as full:
     assert subprocess.run([program], input=several, stdout=full).returncode == 1
 folder = os.open("/", os.O_RDONLY)
 assert subprocess.run([program], stdin=folder, stdout=subprocess.DEVNULL).returncode == 1
+os.close(folder)
 print(f"zcat agrees with gzip: 6 whole files, {tried} damaged ones, 2 failures")
