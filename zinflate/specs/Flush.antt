@@ -1,0 +1,85 @@
+-- What a sender that flushes may count on: the receiver has the whole message, before any more is sent.
+--
+-- `Arrives` is a statement, and not proved yet.
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.format.specs.Bits use bits, from_lsb, on_bits
+from Rattle.format.specs.Deflate use inflate, next_block
+from Rattle.format.specs.Parser use and_then, loop, ◌==◌
+from Rattle.lemmas.specs.Base use append-nil, append_assoc
+from Rattle.lemmas.specs.BitLaws use length-bits
+from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_bits, with_number
+from Rattle.lemmas.specs.Chained.Deflate use Decoded, block, stored_block
+from Rattle.lemmas.specs.Same use blocks_same
+from Rattle.lemmas.specs.Steps use stream, stream_head, unless_final
+from Rattle.zinflate.specs.Moves use future, future_reads, prepend
+from Rattle.zinflate.specs.Resume use Head
+from Rattle.zinflate.specs.State use Waiting
+from native.List use drop, length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The reference, about to read the head of a block at the start of a byte, with `out` written so far. A match in what
+-- follows may reach back into `out`.
+abbrev pub from_block : (out : List ℕ) → List ℕ → Decoded
+from_block out = on_bits (loop next_block out)
+
+pub starts : (input : List ℕ) → inflate input ≡ from_block [] input
+unfolding inflate
+starts input = refl
+
+-- `input` says all of `out` in whole blocks, none of them the last, and ends with a byte. zlib's Z_SYNC_FLUSH and
+-- Z_FULL_FLUSH end so, with an empty stored block. Z_PARTIAL_FLUSH may keep back the last bits of an empty block, and
+-- isn't meant here.
+abbrev pub Flushed : (input out : List ℕ) → Type 0
+Flushed input out = (more : List ℕ) → inflate (input ++ more) ≡ from_block out more
+
+-- `input` was read, in any parts, `sent` was handed out for it, and the decoder, which stands for `rest` now, has
+-- returned `NeedInput`.
+abbrev pub Arrives : Type 0
+Arrives =
+    (input sent : List ℕ) (rest : List ℕ → Decoded)
+    → ((more : List ℕ) → inflate (input ++ more) ≡ prepend sent (rest more))
+    → Waiting rest
+    → (out : List ℕ) → Flushed input out → sent ≡ out
+
+-- ---- that these say what they should
+
+-- The same as a place of ours: at the head of a block, with no bits loaded
+pub from_head : (out more : List ℕ) → from_block out more ≡ future Head out 0 0 0 more
+unfolding and_then
+from_head out more = ap (λ d. and_then d λ o r. some (o, drop (length more - length r / 8) more))
+    (blocks_same (suc (length (bits more))) out (bits more))
+
+pub nothing_flushed : Flushed [] []
+nothing_flushed = starts
+
+-- the empty stored block, at the start of a byte
+abbrev pub marker : List ℕ
+marker = [ 0, 0, 0, 255, 255 ]
+
+-- It says nothing.
+empty_block : (out bs : List ℕ) → length bs % 8 ≡ 0 → stream (bits marker ++ bs) out ≡ stream bs out
+unfolding and_then block stored_block with_number with_bits from_lsb bytes_of pick
+empty_block out bs whole =
+    let r = drop 3 (bits marker ++ bs) in
+    stream_head 0 r out omega
+    ∙ ap (λ n. and_then (with_number 16 (drop n r) λ len r. with_number 16 r λ nlen r'.
+          pick (len + nlen == 2 ^ 16 - 1)
+            (with_bits {X = List ℕ × List ℕ} (len * 8) r' λ xs r''. some (out ++ bytes_of len xs, r''))
+            none) (unless_final 0))
+        {x = length r % 8} {y = 5} omega
+    ∙ ap (stream bs) (append-nil out)
+
+past_marker : (out more : List ℕ) → from_block out (marker ++ more) ≡ from_block out more
+past_marker out more =
+    from_head out (marker ++ more)
+    ∙ future_reads Head Head out out 0 0 0 0 0 5 (marker ++ more) tt tt (inl omega) omega
+        (empty_block out (bits more) (omega (length-bits more)))
+    ∙ sym (from_head out more)
+
+pub marker_flushed : (input out : List ℕ) → Flushed input out → Flushed (input ++ marker) out
+marker_flushed input out h more =
+    ap inflate (append_assoc input marker more) ∙ h (marker ++ more) ∙ past_marker out more

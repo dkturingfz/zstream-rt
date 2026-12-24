@@ -3,6 +3,7 @@ pub mod Buffer
 pub mod Burst
 pub mod Direct
 pub mod Feeding
+pub mod Flush
 pub mod Lengths
 pub mod Loading
 pub mod Making
