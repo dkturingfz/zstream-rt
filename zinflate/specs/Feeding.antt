@@ -11,9 +11,10 @@ from Rattle.zinflate.specs.Moves use
 from Rattle.zinflate.specs.Moves use future as future_of
 from Rattle.zinflate.specs.Resume use resume
 from Rattle.zinflate.specs.Shift use Resumable
-from Rattle.zinflate.specs.State use Fine, Follows, Sends, Slides, Suits, coming, future, place, place_of, written
+from Rattle.zinflate.specs.State use
+    State, Ended, Fine, Follows, Runs_to, Sends, Slides, Suits, coming, future, idle, place, place_of, written
 from Rattle.zinflate.specs.Waits use Valid, Waits
-from Rattle.zinflate.types use bits-Bits as Bits, decode-Mode as Mode, decode-State as State
+from Rattle.zinflate.types use bits-Bits as Bits, decode-Flow as Flow, decode-Mode as Mode
 from native.List use drop-append_of_le, drop-take, take-take
 from native.Nat use min-eq_left
 
@@ -180,6 +181,7 @@ sends s out wrote out' n fine inside less all before now = record {
   inside = inside;
   sent = (refl, refl);
   all = all;
+  place = (refl, sym (same_place s.mode (s.sent + n) s), refl);
   before = before;
   same = λ rest.
     future_sends (place s) (written s) s.sent n s.bits.word s.bits.count rest
@@ -257,6 +259,33 @@ starts s head clear empty rest =
 pub waits : (s : State) → Fine s → Waits (place s) s.bits.word s.bits.count → future s [] ≡ none
 waits s fine h = future_waits (place s) (written s) s.sent s.bits.word s.bits.count
     (suits_valid s.mode s fine.suits) h
+
+pub ended_sent : (input : List ℕ) (s s' : State) (at : ℕ) (out out' : List ℕ) (wrote n : ℕ) (f : Flow)
+    → Sends s s' out wrote out' n → Ended input s at f → Ended input s' at f
+ended_sent input s s' at out out' wrote n Flow.Go g h = tt
+ended_sent input s s' at out out' wrote n Flow.Full g h = tt
+ended_sent input s s' at out out' wrote n Flow.Stop g h = elim h [
+  | inl e ↦ inl (g.place.0 ∙ e)
+  | inr e ↦ inr (g.place.0 ∙ e)
+]
+ended_sent input s s' at out out' wrote n Flow.Short g h =
+    (h.0, subst (λ p. Waits p s'.bits.word s'.bits.count) (sym g.place.1)
+      (subst (λ (b : Bits). Waits (place s) b.word b.count) (sym g.place.2) h.1))
+
+pub ended_ran : (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) (f : Flow)
+    → Runs_to input s at s' at' f → Ended input s' at' f
+ended_ran input s at s' at' Flow.Go r = tt
+ended_ran input s at s' at' Flow.Full r = tt
+ended_ran input s at s' at' Flow.Stop r = r.ends
+ended_ran input s at s' at' Flow.Short r = r.ends
+
+-- With room for a match, a run that ends for want of anything but input writes something.
+pub idle_ran : (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) (f : Flow)
+    → Runs_to input s at s' at' f → s.end + 258 ≤ length s.window → s.sent ≡ s.end → idle f (s'.end - s'.sent) ≡ 0
+idle_ran input s at s' at' Flow.Go r room sent = omega r.stops
+idle_ran input s at s' at' Flow.Full r room sent = omega (r.ends, r.follows.size, r.follows.sent, room, sent)
+idle_ran input s at s' at' Flow.Stop r room sent = refl
+idle_ran input s at s' at' Flow.Short r room sent = refl
 
 pub ends_done : (s : State) → Fine s → s.mode ≡ Mode.Done → s.sent ≡ s.end
     → (rest : List ℕ) → future s rest ≡ some ([], rest)

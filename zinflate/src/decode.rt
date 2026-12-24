@@ -1,11 +1,12 @@
-//! One step of the decoder: a number, a symbol or a run of stored bytes. It writes only to the window.
+//! One step of the decoder: a number, a symbol or a run of stored bytes. It writes only to the
+//! window, which is an argument, so that it can be the caller's buffer.
 
 use bytes::put;
 use common::{
     Code, SLACK, copy_exact, distance_base, distance_extra, length_base, length_extra, order,
 };
 use crate::bits::{Bits, Found, split};
-use symbols::{Tables, symbols};
+use symbols::{Tables, header, symbols};
 
 /// What the next bits are.
 #[derive(Clone, Copy)]
@@ -73,7 +74,6 @@ pub struct State {
     /// The lengths of the code length code, in the order of the header
     pub given: [u8; 19],
     pub lengths: [u8; 316],
-    pub window: Vec<u8>,
     /// How much of the window is written
     pub end: usize,
     /// How much of the window has been handed out
@@ -81,13 +81,15 @@ pub struct State {
 }
 
 impl State {
-    pub fn step(&mut self, input: &[u8], at: &mut usize) -> Flow
-        requires fine { specs.Fine self.old }
+    pub fn step(&mut self, window: &mut [u8], input: &[u8], at: &mut usize) -> Flow
+        requires fine { specs.Fine (specs.join self.old window.old) }
         requires at { at.old ≤ length input.now }
-        ensures { specs.Steps input.now self.old at.old self.new at.new result }
+        ensures {
+            specs.Steps input.now (specs.join self.old window.old) at.old (specs.join self.new window.new) at.new result
+        }
     {
         match self.mode {
-            Mode::Head => self.head(input, at),
+            Mode::Head => self.head(window, input, at),
             Mode::StoredLen => {
                 let Some(len) = self.bits.number(16, input, at) else { return Flow::Short };
                 self.mode = Mode::StoredCheck(len);
@@ -98,7 +100,7 @@ impl State {
                 self.mode = if len + check == 0xffff { Mode::Raw(len) } else { Mode::Bad };
                 return Flow::Go;
             }
-            Mode::Raw(left) => self.raw(left, input, at),
+            Mode::Raw(left) => self.raw(window, left, input, at),
             Mode::Counts => {
                 let Some(counts) = self.bits.number(14, input, at) else { return Flow::Short };
                 let literals = counts % 32 + 257;
@@ -134,9 +136,9 @@ impl State {
                 return Flow::Go;
             }
             Mode::RunExtra(literals, total, filled, symbol) => {
-                self.repeat(literals, total, filled, symbol, input, at)
+                self.repeat(window, literals, total, filled, symbol, input, at)
             }
-            Mode::Symbol => self.symbol(input, at),
+            Mode::Symbol => self.symbol(window, input, at),
             Mode::LenExtra(symbol) => {
                 let Some(extra) = self.bits.number(length_extra(symbol), input, at) else {
                     return Flow::Short
@@ -163,7 +165,7 @@ impl State {
                 };
                 let distance = distance_base(symbol) + extra;
                 self.mode = if distance <= self.end {
-                    self.end = copy_exact(&mut self.window, self.end, len, distance);
+                    self.end = copy_exact(window, self.end, len, distance);
                     Mode::Symbol
                 } else {
                     Mode::Bad
@@ -174,26 +176,49 @@ impl State {
         }
     }
 
-    /// Takes literals and whole matches for as long as eight bytes of the input are left, or until there is a part to
-    /// hand out. `step` can do all this too.
-    pub fn burst(&mut self, input: &[u8], at: &mut usize)
-        requires fine { specs.Fine self.old }
+    /// Takes many steps at once, if it can.
+    pub fn bursts(&mut self, window: &mut [u8], part: usize, input: &[u8], at: &mut usize)
+        requires fine { specs.Fine (specs.join self.old window.old) }
         requires at { at.old ≤ length input.now }
-        ensures { specs.Bursts input.now self.old at.old self.new at.new }
+        ensures {
+            specs.Bursts input.now (specs.join self.old window.old) at.old (specs.join self.new window.new) at.new
+        }
+    {
+        self.burst_header(window, input, at);
+        self.burst(window, part, input, at);
+        self.burst_lengths(window, input, at);
+    }
+
+    /// The place in the input, for `symbols` and `header`. These count from the input's start, so the bits that are
+    /// left must be those of the byte before `at`. After a cut they may be of an earlier input.
+    fn here(&self, input: &[u8], at: usize) -> Option<common::Bits>
+        requires clean { specs.IsClean self.now.bits }
+        requires at { at ≤ length input.now }
+        ensures { specs.IsHere input.now self.now.bits at result }
+    {
+        let Bits { word, count } = self.bits;
+        if count >= 8 || count > 0 && (at == 0 || word != input[at - 1] as u64 >> (8 - count)) {
+            return None;
+        }
+        Some(common::Bits { word, count: count as u64, next: at })
+    }
+
+    /// Takes literals and whole matches for as long as eight bytes of the input are left, or until there are `part`
+    /// bytes to hand out. `step` can do all this too.
+    fn burst(&mut self, window: &mut [u8], part: usize, input: &[u8], at: &mut usize)
+        requires fine { specs.Fine (specs.join self.old window.old) }
+        requires at { at.old ≤ length input.now }
+        ensures {
+            specs.Bursts input.now (specs.join self.old window.old) at.old (specs.join self.new window.new) at.new
+        }
     {
         let Mode::Symbol = self.mode else { return };
-        let Bits { word, count } = self.bits;
-        // `symbols` counts from the input's start, so the bits that are left must be those of the byte before `at`. After a
-        // cut they may be of an earlier input.
-        if count >= 8 || count > 0 && (*at == 0 || word != input[*at - 1] as u64 >> (8 - count)) {
-            return;
-        }
-        let room = self.window.len().min(self.sent + PART + SLACK);
+        let Some(bits) = self.here(input, *at) else { return };
+        let room = window.len().min(self.sent.saturating_add(part).saturating_add(SLACK));
         if room < self.end {
             return;
         }
-        let bits = common::Bits { word, count: count as u64, next: *at };
-        let (bits, end) = symbols(&self.tables, input, bits, self.window.split_at_mut(room).0, self.end);
+        let (bits, end) = symbols(&self.tables, input, bits, window.split_at_mut(room).0, self.end);
         self.end = end;
         // The whole bytes that are left go back.
         let left = bits.count as usize;
@@ -201,12 +226,33 @@ impl State {
         *at = bits.next - left / 8;
     }
 
+    /// Takes the header of a block's codes, if the input has it and eight bytes more. `step` can do this too.
+    fn burst_header(&mut self, window: &[u8], input: &[u8], at: &mut usize)
+        requires fine { specs.Fine (specs.join self.old window.now) }
+        requires at { at.old ≤ length input.now }
+        ensures {
+            specs.Bursts input.now (specs.join self.old window.now) at.old (specs.join self.new window.now) at.new
+        }
+    {
+        let Mode::Counts = self.mode else { return };
+        let Some(bits) = self.here(input, *at) else { return };
+        // Much input or output is a sign of a long block, which repays larger tables.
+        self.tables.grow(self.end.max(input.len() - *at));
+        let Some(bits) = header(input, bits, &mut self.tables) else { return };
+        self.mode = Mode::Symbol;
+        let left = bits.count as usize;
+        self.bits = Bits { word: split(bits.word, left % 8).0, count: left % 8 };
+        *at = bits.next - left / 8;
+    }
+
     /// Takes the lengths of codes that stand for themselves, for as long as eight bytes of the input are left, but not the
     /// last one. `step` can do all this too.
-    pub fn burst_lengths(&mut self, input: &[u8], at: &mut usize)
-        requires fine { specs.Fine self.old }
+    fn burst_lengths(&mut self, window: &[u8], input: &[u8], at: &mut usize)
+        requires fine { specs.Fine (specs.join self.old window.now) }
         requires at { at.old ≤ length input.now }
-        ensures { specs.Bursts input.now self.old at.old self.new at.new }
+        ensures {
+            specs.Bursts input.now (specs.join self.old window.now) at.old (specs.join self.new window.now) at.new
+        }
     {
         let Mode::Runs(literals, total, mut filled) = self.mode else { return };
         let (mut word, mut left) = (self.bits.word, self.bits.count);
@@ -236,17 +282,21 @@ impl State {
 
     /// What follows the end of a block
     fn next_block(&self) -> Mode
-        ensures { specs.place_of result self.now ≡ specs.after_block self.now.last }
-        ensures easy { specs.Suits result self.now }
+        ensures {
+            (window : List ℕ) → specs.place_of result (specs.join self.now window) ≡ specs.after_block self.now.last
+        }
+        ensures easy { (window : List ℕ) → specs.Suits result (specs.join self.now window) }
         ensures free { specs.rank result ≡ 0 }
     {
         if self.last { Mode::Done } else { Mode::Head }
     }
 
-    fn head(&mut self, input: &[u8], at: &mut usize) -> Flow
-        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Mode.Head) }
+    fn head(&mut self, window: &mut [u8], input: &[u8], at: &mut usize) -> Flow
+        requires fine { specs.Fine (specs.join self.old window.old) × (self.old.mode ≡ types.decode-Mode.Head) }
         requires at { at.old ≤ length input.now }
-        ensures { specs.Steps input.now self.old at.old self.new at.new result }
+        ensures {
+            specs.Steps input.now (specs.join self.old window.old) at.old (specs.join self.new window.new) at.new result
+        }
     {
         let Some(head) = self.bits.number(3, input, at) else { return Flow::Short };
         self.last = head % 2 == 1;
@@ -257,9 +307,6 @@ impl State {
                 Mode::StoredLen
             }
             1 => {
-                if self.window.len() > SMALL {
-                    self.tables.grow();
-                }
                 self.tables.set_fixed();
                 Mode::Symbol
             }
@@ -269,10 +316,12 @@ impl State {
         Flow::Go
     }
 
-    fn raw(&mut self, left: usize, input: &[u8], at: &mut usize) -> Flow
-        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Mode.Raw left) }
+    fn raw(&mut self, window: &mut [u8], left: usize, input: &[u8], at: &mut usize) -> Flow
+        requires fine { specs.Fine (specs.join self.old window.old) × (self.old.mode ≡ types.decode-Mode.Raw left) }
         requires at { at.old ≤ length input.now }
-        ensures { specs.Steps input.now self.old at.old self.new at.new result }
+        ensures {
+            specs.Steps input.now (specs.join self.old window.old) at.old (specs.join self.new window.new) at.new result
+        }
     {
         if left == 0 {
             self.mode = self.next_block();
@@ -281,29 +330,31 @@ impl State {
         if *at == input.len() {
             return Flow::Short;
         }
-        if self.end == self.window.len() {
+        if self.end == window.len() {
             return Flow::Full;
         }
-        let n = left.min(input.len() - *at).min(self.window.len() - self.end).min(PART);
-        put(&mut self.window, self.end, input.split_at(*at).1.split_at(n).0);
+        let n = left.min(input.len() - *at).min(window.len() - self.end).min(PART);
+        put(window, self.end, input.split_at(*at).1.split_at(n).0);
         *at += n;
         self.end += n;
         self.mode = Mode::Raw(left - n);
         Flow::Go
     }
 
-    fn symbol(&mut self, input: &[u8], at: &mut usize) -> Flow
-        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Mode.Symbol) }
+    fn symbol(&mut self, window: &mut [u8], input: &[u8], at: &mut usize) -> Flow
+        requires fine { specs.Fine (specs.join self.old window.old) × (self.old.mode ≡ types.decode-Mode.Symbol) }
         requires at { at.old ≤ length input.now }
-        ensures { specs.Steps input.now self.old at.old self.new at.new result }
+        ensures {
+            specs.Steps input.now (specs.join self.old window.old) at.old (specs.join self.new window.new) at.new result
+        }
     {
-        if self.window.len() - self.end < MOST {
+        if window.len() - self.end < MOST {
             return Flow::Full;
         }
         match self.bits.symbol(&self.tables.main.code, input, at) {
             Found::Symbol(symbol) => {
                 if symbol < 256 {
-                    self.window[self.end] = symbol as u8;
+                    window[self.end] = symbol as u8;
                     self.end += 1;
                 } else if symbol == 256 {
                     self.mode = self.next_block();
@@ -347,6 +398,7 @@ impl State {
     /// Writes the lengths that a code length symbol stands for.
     fn repeat(
         &mut self,
+        window: &[u8],
         literals: usize,
         total: usize,
         filled: usize,
@@ -354,9 +406,14 @@ impl State {
         input: &[u8],
         at: &mut usize,
     ) -> Flow
-        requires fine { specs.Fine self.old × (self.old.mode ≡ types.decode-Mode.RunExtra literals total filled symbol) }
+        requires fine {
+            specs.Fine (specs.join self.old window.now) ×
+                (self.old.mode ≡ types.decode-Mode.RunExtra literals total filled symbol)
+        }
         requires at { at.old ≤ length input.now }
-        ensures { specs.Steps input.now self.old at.old self.new at.new result }
+        ensures {
+            specs.Steps input.now (specs.join self.old window.now) at.old (specs.join self.new window.now) at.new result
+        }
     {
         let (least, bits) = match symbol {
             0..=15 => (1, 0),
@@ -403,13 +460,10 @@ impl State {
         ensures codes {
             result ≡ true
             → specs.Ready self.new.tables
-              × (specs.literals_of self.new ≡ take literals (take total self.old.lengths))
-              × (specs.distances_of self.new ≡ drop literals (take total self.old.lengths))
+              × (specs.lengths_of self.new.tables.main.code ≡ take literals (take total self.old.lengths))
+              × (specs.lengths_of self.new.tables.back.code ≡ drop literals (take total self.old.lengths))
         }
     {
-        if self.window.len() > SMALL {
-            self.tables.grow();
-        }
         let (main, back) = self.lengths.split_at(total).0.split_at(literals);
         // The end of the block comes once, so the length of its code tells how large a table the block repays.
         self.tables.set(main, back, (main[256] as usize).saturating_sub(1))

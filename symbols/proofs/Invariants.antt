@@ -3,8 +3,10 @@
 pub mod Table
 pub mod Fill
 pub mod Tables
+pub mod Header
 pub mod Symbols
 pub from Fill use *
+pub from Header use *
 pub from Symbols use *
 pub from Table use *
 pub from Tables use *

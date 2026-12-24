@@ -15,11 +15,10 @@ from Rattle.zinflate.specs.Next use
     with_head
 from Rattle.zinflate.specs.Resume use Head, Raw, StoredLen, resume
 from Rattle.zinflate.specs.State use
-    Exhausts, Fine, Follows, IsClean, Reads, Steps, Suits, Takes, TakesSymbol, coming, place, place_of, rank, rest_of,
-    work, written
+    State, Exhausts, Fine, Follows, IsClean, Reads, Steps, Suits, Takes, TakesSymbol, coming, place, place_of, rank,
+    rest_of, work, written
 from Rattle.zinflate.specs.Waits use Waits
-from Rattle.zinflate.types use
-    bits-Bits as Bits, bits-Found as Found, decode-Flow as Flow, decode-Mode as Mode, decode-State as State
+from Rattle.zinflate.types use bits-Bits as Bits, bits-Found as Found, decode-Flow as Flow, decode-Mode as Mode
 
 -- what stays the same, or is known anew, in every step
 pub record Kept (s s' : State) : Type 0 where
@@ -260,11 +259,10 @@ follows_trans input a b c i j k f g = record {
 }
 
 -- three times more
-pub follows_thrice : (input : List ℕ) (a b c d e : State) (i j k l m : ℕ)
+pub follows_twice : (input : List ℕ) (a b c d : State) (i j k l : ℕ)
     → Follows input a i b j
     → Follows input b j c k
     → Follows input c k d l
-    → Follows input d l e m
-    → Follows input a i e m
-follows_thrice input a b c d e i j k l m one two three four =
-    follows_trans input a c e i k m (follows_trans input a b c i j k one two) (follows_trans input c d e k l m three four)
+    → Follows input a i d l
+follows_twice input a b c d i j k l one two three =
+    follows_trans input a c d i k l (follows_trans input a b c i j k one two) three

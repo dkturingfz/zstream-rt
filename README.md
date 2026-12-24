@@ -3,9 +3,9 @@
 A gzip, zlib and DEFLATE decoder in [Rattle](https://github.com/anthropics/rattle) that takes its input and gives its
 output in parts, with at most about 265 KiB of memory. It is a general library: it knows nothing of what the data is.
 
-Every library here meets its contracts, by proof. On ordinary files it is about four times as fast as zlib, and 1.8 to
-2.8 times as fast as zlib-rs built for the same processor. It is slower than that build on stored blocks, on very
-repetitive data of some kinds, and on files below about 4 KiB. See [`bench`](bench/README.md).
+Every library here meets its contracts, by proof. On ordinary files it is four to five times as fast as zlib, and 1.9 to
+2.9 times as fast as zlib-rs built for the same processor. It is slower than that build on stored blocks, on very
+repetitive data of some kinds, and on files below about 1 KiB. See [`bench`](bench/README.md).
 
 | Library | What it does |
 | --- | --- |
@@ -29,6 +29,9 @@ that output, and leaves a decoder that stands for the rest:
 So the parts together are what the reference gives for the whole input, however it was cut. `Gunzip` is the same, with
 `gunzip/specs/Reference.antt` as its reference. `Gunzip::is_complete` says whether the file may end where the decoder
 stands. `Unzlib`'s reference is `Zlib.stream`, of Rattle's `examples/zlib`.
+
+`reset` makes a decoder stand for its reference again, in the memory it has. For many small files that is faster than a
+new decoder for each.
 
 ## What is checked
 
@@ -58,8 +61,9 @@ reserved flags and a wrong header CRC. `gzip` itself is more lenient about paddi
 
 ## Building
 
-It runs on x86-64 Linux, on a processor with AVX2 and BMI2. There is no check for these: on an older one it stops with an
-illegal instruction.
+It runs on x86-64 Linux, on a processor with AVX2 and BMI2 (x86-64-v3). That is Rattle's own requirement, the only
+target its compiler has; nothing in this repository asks for more. There is no check for it: on an older processor a
+program stops with an illegal instruction.
 
 It needs a checkout of Rattle at `third_party/rattle`, whose compiler has been built with its `bootstrap.sh`. The proofs
 use lemmas of its examples, so another commit may not do. This one was used:

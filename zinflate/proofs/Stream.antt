@@ -6,33 +6,28 @@ from Rattle.zinflate.crate.needs use
     stream-impl-Inflate-new-returns-goal, stream-impl-Inflate-reset-returns-goal, stream-impl-State-send-returns-goal,
     stream-impl-State-slide-returns-goal, stream-impl-State-run-steps-init-goal,
     stream-impl-State-run-step-flow-requires-clause-fine-goal, stream-impl-State-run-step-flow-requires-clause-at-goal,
-    stream-impl-State-run-returns-else-flow-goal, stream-impl-State-run-returns-then-end-ge16384-goal,
-    stream-impl-State-run-burst_lengths-requires-clause-fine-goal,
-    stream-impl-State-run-burst_lengths-requires-clause-at-goal, stream-impl-State-run-steps-preserved-goal,
-    stream-impl-State-run-steps-smaller-goal, stream-impl-State-feed-turns-init-goal,
-    stream-impl-State-feed-send-requires-clause-fine-goal, stream-impl-State-feed-send-requires-clause-wrote-goal,
-    stream-impl-State-feed-overflow_add-wrote-goal, stream-impl-State-feed-returns-then-sent-end-clause-fine-goal,
-    stream-impl-State-feed-returns-then-sent-end-clause-read-goal,
-    stream-impl-State-feed-returns-then-sent-end-clause-wrote-goal,
-    stream-impl-State-feed-returns-then-sent-end-clause-same-goal,
-    stream-impl-State-feed-returns-then-sent-end-clause-status-goal,
-    stream-impl-State-feed-slide-requires-clause-fine-goal, stream-impl-State-feed-slide-requires-clause-sent-goal,
-    stream-impl-State-feed-run-flow-requires-clause-fine-goal, stream-impl-State-feed-run-flow-requires-clause-at-goal,
-    stream-impl-State-feed-turns-preserved-goal, stream-impl-State-feed-turns-smaller-goal,
-    stream-impl-State-feed-returns-clause-fine-goal, stream-impl-State-feed-returns-clause-read-goal,
-    stream-impl-State-feed-returns-clause-wrote-goal, stream-impl-State-feed-returns-clause-same-goal,
-    stream-impl-State-feed-returns-clause-status-goal, stream-impl-Inflate-feed-returns-clause-leaves-goal
-from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+    stream-impl-State-run-returns-else-flow-goal, stream-impl-State-run-returns-then-end-part-goal,
+    stream-impl-State-run-steps-preserved-goal, stream-impl-State-run-steps-smaller-goal,
+    stream-impl-State-direct-returns-then-len-lt258-goal, stream-impl-State-direct-run-flow-requires-clause-fine-goal,
+    stream-impl-State-direct-returns-in-Stop-goal, stream-impl-State-direct-returns-goal,
+    stream-impl-State-feed-turns-init-goal, stream-impl-State-feed-returns-then-sent-end-clause-same-goal,
+    stream-impl-State-feed-returns-in-Short-clause-same-goal,
+    stream-impl-State-feed-returns-in-Short-clause-status-goal, stream-impl-State-feed-returns-in-Stop-clause-same-goal,
+    stream-impl-State-feed-returns-in-Stop-clause-status-goal, stream-impl-State-feed-turns-preserved-goal,
+    stream-impl-Inflate-feed-returns-clause-leaves-goal, stream-impl-State-feed-at-overflow_add-wrote as AtSent
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
 from RattleGenerated.Prelude use min
 from Rattle.core.specs.Sequences.Slice.Bound use end_index, first_index
-from Rattle.lemmas.specs.Base use ap, drop, inl, inr, length, length-drop, length-take, subst, sym, take, ◌∙◌, ◌≡◌, ◌⊎◌
+from Rattle.lemmas.specs.Base use
+    List, ap, drop, inl, inr, length, length-drop, length-take, subst, sym, take, ◌∙◌, ◌≡◌, ◌⊎◌
 from Rattle.lemmas.specs.Paste use paste, take-paste
 from Rattle.zinflate.specs.Buffer use length-paste
-from Rattle.zinflate.specs.Feeding use Fed, ends_bad, ends_done, fed_none, fed_sends, waits
+from Rattle.zinflate.specs.Feeding use Fed, ended_ran, ended_sent, ends_bad, ends_done, fed_sends, waits
+from Rattle.zinflate.specs.Direct use directs, directs_none, directs_stops, entered, enters
 from Rattle.zinflate.specs.Moves use future_starts
 from Rattle.zinflate.specs.Stored use fed_turns
-from Rattle.zinflate.specs.State use Ends, Less, Stopped, future_leaves
-from Rattle.zinflate.specs.Stepping use follows_refl, follows_thrice
+from Rattle.zinflate.specs.State use Ended, Fine, Less, Runs_to, Sends, Slides, State, future_leaves, join
+from Rattle.zinflate.specs.Stepping use follows_refl, follows_twice
 from Rattle.zinflate.specs.Windows use is_done, moved_front, sends_paste, slides_moved, slides_none, stop_bad
 
 pub stream-impl-Inflate-new-returns {𝓁} : stream-impl-Inflate-new-returns-goal {𝓁}
@@ -49,52 +44,53 @@ stream-impl-State-send-returns known =
     let n_is : n ≡ min (known.args.self.old.end - known.args.self.old.sent) (length known.args.out.old - known.args.wrote) =
       known.min-n.ensures.value
       ∙ ap (λ l. min (known.args.self.old.end - known.args.self.old.sent) (l - known.args.wrote)) known.len.ensures.value in
-    let same : known.args.out.new ≡ paste known.args.wrote known.args.out.old (take n (drop known.args.self.old.sent known.args.self.old.window)) =
+    let same : known.args.out.new ≡ paste known.args.wrote known.args.out.old
+        (take n (drop known.args.self.old.sent known.args.window.now)) =
       known.end-out ∙ known.put.ensures.value
       ∙ ap (paste known.args.wrote known.args.out.old)
-          (known.split_at-2.ensures.front ∙ ap (take n) (known.split_at.ensures.rest
-            ∙ ap (drop known.args.self.old.sent) known.deref.ensures.value)) in
+          (known.split_at-2.ensures.front ∙ ap (take n) known.split_at.ensures.rest) in
     rw (known.end-self, same)
-      (sends_paste known.args.self.old known.args.out.old known.args.wrote n known.requires.fine
+      (sends_paste (join known.args.self.old known.args.window.now) known.args.out.old known.args.wrote n
+          known.requires.fine
         (omega (n_is, known.requires.wrote)) (omega (n_is, known.requires.fine.inside)) (omega n_is))
 
 pub stream-impl-State-slide-returns {𝓁} : stream-impl-State-slide-returns-goal {𝓁}
 stream-impl-State-slide-returns known =
     rw known.end-self (elim known.if-len-count.branch [
-      | inl way ↦ rw (way.self-window-is, way.self-end-is, way.self-sent-is) (
-          let s = known.args.self.old in
+      | inl way ↦ rw (way.self-end-is, way.self-sent-is) (
+          let s = (join known.args.self.old known.args.window.old) in
           let k = way.min-kept.result in
           let far : k ≤ s.end × ((32768 ≤ k) ⊎ (k ≡ s.end)) = grind (way.min-kept.ensures.value) in
           elim way.if-len-lt163840.branch [
-            | inl grown ↦ rw grown.self-window-is (
+            | inl grown ↦ rw grown.end-window (
                 let part = take k (drop way.from.result s.window) in
                 let long : length part ≡ k =
                   omega (length-take k (drop way.from.result s.window), length-drop way.from.result s.window, way.from.is, far.0,
                     known.requires.fine.inside) in
-                let is : grown.borrow-deref_mut.new ≡ paste 0 grown.zeroed-window.result part =
+                let is : grown.borrow-deref_mut.new ≡ paste 0 grown.zeroed-wider.result part =
                   sym grown.deref_mut.ensures.after ∙ grown.put.ensures.value
                   ∙ (λ i. paste 0 (grown.deref_mut.ensures.before i) (grown.split_at-then-len-lt163840.ensures.front i))
-                  ∙ ap (λ l. paste 0 grown.zeroed-window.result (take k l))
+                  ∙ ap (λ l. paste 0 grown.zeroed-wider.result (take k l))
                       (grown.split_at.ensures.rest ∙ ap (drop way.from.result) grown.deref.ensures.value) in
-                let size : k + known.args.count ≤ length grown.zeroed-window.result = elim grown.after-if-len-lt32768.branch [
-                    | inl small ↦ omega (grown.zeroed-window.ensures.len, small.size-is, small.if-kept-le32768.is)
-                    | inr big ↦ omega (grown.zeroed-window.ensures.len, big.size-is, way.min-kept.ensures.value, known.requires.count)
-                  ] in
-                let fits : 0 + length part ≤ length grown.zeroed-window.result = omega (long, size, way.min-kept.ensures.value) in
+                let size : k + known.args.count ≤ length grown.zeroed-wider.result =
+                  omega (grown.zeroed-wider.ensures.len, grown.size_for.ensures.value) in
+                let fits : 0 + length part ≤ length grown.zeroed-wider.result = omega
+                    (long, size, way.min-kept.ensures.value) in
                 slides_moved s grown.borrow-deref_mut.new k known.args.count known.requires.fine known.requires.sent far
-                  (omega (ap length is, length-paste 0 grown.zeroed-window.result part fits, size, way.min-kept.ensures.value,
+                  (omega (ap length is, length-paste 0 grown.zeroed-wider.result part fits, size,
+                      way.min-kept.ensures.value,
                     known.requires.count), known.requires.count.0)
-                  (ap (take k) is ∙ take-paste 0 grown.zeroed-window.result part fits k (omega long)
+                  (ap (take k) is ∙ take-paste 0 grown.zeroed-wider.result part fits k (omega long)
                     ∙ ap (λ n. take k (drop n s.window)) way.from.is))
-            | inr moves ↦ rw moves.self-window-is (
+            | inr moves ↦ (
                 let moved = moves.copy_within.ensures.value in
                 let old = moves.deref_mut-else-len-lt163840.result.old in
-                let long : length moves.borrow-deref_mut-else-len-lt163840.new ≡ length s.window =
+                let long : length known.args.window.new ≡ length s.window =
                   ap length (sym moves.deref_mut-else-len-lt163840.ensures.after) ∙ moves.deref_mut-else-len-lt163840.range-last_length
                   ∙ ap length moves.deref_mut-else-len-lt163840.ensures.before in
                 let a : first_index moved.0 ≡ s.end - k = ap first_index moved.2 ∙ way.from.is in
                 let b : end_index (length old) moved.1 ≡ s.end = ap (end_index (length old)) moved.3 in
-                slides_moved s moves.borrow-deref_mut-else-len-lt163840.new k known.args.count known.requires.fine known.requires.sent far
+                slides_moved s known.args.window.new k known.args.count known.requires.fine known.requires.sent far
                   (omega (long, way.len-then-len-count.ensures.value, moves.if-len-lt163840.is, way.min-kept.ensures.value,
                     known.requires.count), known.requires.count.0)
                   (ap (take k) (sym moves.deref_mut-else-len-lt163840.ensures.after)
@@ -102,35 +98,34 @@ stream-impl-State-slide-returns known =
                         (omega (a, b, far.0)) moved.5 moved.6.1
                     ∙ λ i. take k (drop (a i) (moves.deref_mut-else-len-lt163840.ensures.before i))))
           ])
-      | inr way ↦ rw (way.self-window-is, way.self-end-is, way.self-sent-is)
-          (slides_none known.args.self.old known.args.count known.requires.fine known.requires.sent
+      | inr way ↦ rw (way.end-window, way.self-end-is, way.self-sent-is)
+          (slides_none (join known.args.self.old known.args.window.old) known.args.count known.requires.fine
+              known.requires.sent
             (omega (way.if-len-count.is, known.len.ensures.value, known.requires.fine.inside)))
     ])
 
 pub stream-impl-State-run-steps-init {𝓁} : stream-impl-State-run-steps-init-goal {𝓁}
 stream-impl-State-run-steps-init known =
-    follows_refl known.args.input.now known.args.self.old known.args.at.old known.requires.fine known.requires.at
-
-pub stream-impl-State-run-burst_lengths-requires-clause-fine {𝓁} : stream-impl-State-run-burst_lengths-requires-clause-fine-goal {𝓁}
-stream-impl-State-run-burst_lengths-requires-clause-fine known = known.burst.ensures.value.follows.fine
-
-pub stream-impl-State-run-burst_lengths-requires-clause-at {𝓁} : stream-impl-State-run-burst_lengths-requires-clause-at-goal {𝓁}
-stream-impl-State-run-burst_lengths-requires-clause-at known = known.burst.ensures.value.follows.range.1
+    follows_refl known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old
+        known.requires.fine known.requires.at
 
 pub stream-impl-State-run-step-flow-requires-clause-fine {𝓁} : stream-impl-State-run-step-flow-requires-clause-fine-goal {𝓁}
-stream-impl-State-run-step-flow-requires-clause-fine known = known.burst_lengths.ensures.value.follows.fine
+stream-impl-State-run-step-flow-requires-clause-fine known = known.bursts.ensures.value.follows.fine
 
 pub stream-impl-State-run-step-flow-requires-clause-at {𝓁} : stream-impl-State-run-step-flow-requires-clause-at-goal {𝓁}
-stream-impl-State-run-step-flow-requires-clause-at known = known.burst_lengths.ensures.value.follows.range.1
+stream-impl-State-run-step-flow-requires-clause-at known = known.bursts.ensures.value.follows.range.1
 
 pub stream-impl-State-run-returns-else-flow {𝓁} : stream-impl-State-run-returns-else-flow-goal {𝓁}
 stream-impl-State-run-returns-else-flow known =
     let input = known.args.input.now in
-    rw (known.end-self, known.end-at) (record {
-      follows = follows_thrice input known.args.self.old known.steps.self known.borrow-burst-2.new
-        known.borrow-burst_lengths-2.new known.borrow-step-2.new known.args.at.old known.steps.at known.borrow-burst.new
-        known.borrow-burst_lengths.new known.borrow-step.new known.steps.invariant known.burst.ensures.value.follows
-        known.burst_lengths.ensures.value.follows known.step-flow.ensures.value.follows;
+    rw (known.end-self, known.end-window, known.end-at) (record {
+      follows = follows_twice input (join known.args.self.old known.args.window.old)
+          (join known.steps.self known.steps.window)
+        (join known.borrow-bursts-2.new known.borrow-bursts-3.new)
+            (join known.borrow-step-2.new known.borrow-step-3.new) known.args.at.old known.steps.at
+                known.borrow-bursts.new
+        known.borrow-step.new known.steps.invariant known.bursts.ensures.value.follows
+            known.step-flow.ensures.value.follows;
       ends = known.step-flow.ensures.value.ends;
       stops = elim known.in_default.is [
         | inl h ↦ rw h.is tt
@@ -139,157 +134,199 @@ stream-impl-State-run-returns-else-flow known =
       ];
     })
 
-pub stream-impl-State-run-returns-then-end-ge16384 {𝓁} : stream-impl-State-run-returns-then-end-ge16384-goal {𝓁}
-stream-impl-State-run-returns-then-end-ge16384 known =
+pub stream-impl-State-run-returns-then-end-part {𝓁} : stream-impl-State-run-returns-then-end-part-goal {𝓁}
+stream-impl-State-run-returns-then-end-part known =
     let input = known.args.input.now in
-    rw (known.end-self, known.end-at) (record {
-      follows = follows_thrice input known.args.self.old known.steps.self known.borrow-burst-2.new
-        known.borrow-burst_lengths-2.new known.borrow-step-2.new known.args.at.old known.steps.at known.borrow-burst.new
-        known.borrow-burst_lengths.new known.borrow-step.new known.steps.invariant known.burst.ensures.value.follows
-        known.burst_lengths.ensures.value.follows known.step-flow.ensures.value.follows;
+    rw (known.end-self, known.end-window, known.end-at) (record {
+      follows = follows_twice input (join known.args.self.old known.args.window.old)
+          (join known.steps.self known.steps.window)
+        (join known.borrow-bursts-2.new known.borrow-bursts-3.new)
+            (join known.borrow-step-2.new known.borrow-step-3.new) known.args.at.old known.steps.at
+                known.borrow-bursts.new
+        known.borrow-step.new known.steps.invariant known.bursts.ensures.value.follows
+            known.step-flow.ensures.value.follows;
       ends = tt;
-      stops = omega known.if-end-ge16384.is;
+      stops = omega known.if-end-part.is;
     })
 
 pub stream-impl-State-run-steps-preserved {𝓁} : stream-impl-State-run-steps-preserved-goal {𝓁}
 stream-impl-State-run-steps-preserved known =
-    follows_thrice known.args.input.now known.args.self.old known.steps.self known.borrow-burst-2.new
-      known.borrow-burst_lengths-2.new known.borrow-step-2.new known.args.at.old known.steps.at known.borrow-burst.new
-      known.borrow-burst_lengths.new known.borrow-step.new known.steps.invariant known.burst.ensures.value.follows
-      known.burst_lengths.ensures.value.follows known.step-flow.ensures.value.follows
+    follows_twice known.args.input.now (join known.args.self.old known.args.window.old)
+        (join known.steps.self known.steps.window)
+        (join known.borrow-bursts-2.new known.borrow-bursts-3.new)
+            (join known.borrow-step-2.new known.borrow-step-3.new) known.args.at.old known.steps.at
+                known.borrow-bursts.new
+        known.borrow-step.new known.steps.invariant known.bursts.ensures.value.follows
+            known.step-flow.ensures.value.follows
 
 pub stream-impl-State-run-steps-smaller {𝓁} : stream-impl-State-run-steps-smaller-goal {𝓁}
 stream-impl-State-run-steps-smaller known =
     let less = subst
-      (λ f. Less known.args.input.now known.borrow-burst_lengths-2.new known.borrow-burst_lengths.new
-        known.borrow-step-2.new known.borrow-step.new f)
+      (λ f. Less known.args.input.now (join known.borrow-bursts-2.new known.borrow-bursts-3.new) known.borrow-bursts.new
+        (join known.borrow-step-2.new known.borrow-step-3.new) known.borrow-step.new f)
       known.in-Go.is known.step-flow.ensures.value.less in
-    omega (less, known.burst.ensures.value.less, known.burst_lengths.ensures.value.less)
+    omega (less, known.bursts.ensures.value.less)
+
+-- ---- decoding straight into the output
+
+pub stream-impl-State-direct-returns-then-len-lt258 {𝓁} : stream-impl-State-direct-returns-then-len-lt258-goal {𝓁}
+stream-impl-State-direct-returns-then-len-lt258 known =
+    rw (known.end-self, known.end-window, known.end-at, known.end-out)
+      (directs_none known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old
+          known.args.out.old
+        known.requires.fine known.requires.at)
+
+-- what `run` starts from
+start : (s : State) (out : List ℕ) → Fine s → s.end ≤ 0 → 258 ≤ length out
+    → Slides s
+        (record { bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = s.tables; given = s.given;
+          lengths = s.lengths; window = out; end = s.end; sent = s.sent }) 258
+start s out fine none room =
+    let zero : s.end ≡ 0 = omega none in
+    subst (λ u. Slides s u 258) (entered s out fine zero) (enters s out fine zero room)
+
+pub stream-impl-State-direct-run-flow-requires-clause-fine {𝓁} :
+    stream-impl-State-direct-run-flow-requires-clause-fine-goal {𝓁}
+stream-impl-State-direct-run-flow-requires-clause-fine known =
+    (start (join known.args.self.old known.args.window.old) known.args.out.old known.requires.fine known.if-end-gt0.is
+      (omega (known.if-len-lt258.is, known.len.ensures.value))).fine
+
+pub stream-impl-State-direct-returns-in-Stop {𝓁} : stream-impl-State-direct-returns-in-Stop-goal {𝓁}
+stream-impl-State-direct-returns-in-Stop known =
+    let s = join known.args.self.old known.args.window.old in
+    let from = start s known.args.out.old known.requires.fine known.if-end-gt0.is
+      (omega (known.if-len-lt258.is, known.len.ensures.value)) in
+    rw (known.end-self, known.end-window, known.end-out)
+      (directs_stops known.args.input.now s known.args.at.old (join known.args.self.old known.args.out.old)
+        (join known.borrow-run-2.new known.borrow-run-3.new) known.args.at.new known.run-flow.result known.requires.at
+            from
+        (omega (known.requires.fine.inside, known.if-end-gt0.is)) known.run-flow.ensures.value known.args.window.old
+        known.in-Stop.is)
+
+pub stream-impl-State-direct-returns {𝓁} : stream-impl-State-direct-returns-goal {𝓁}
+stream-impl-State-direct-returns known =
+    let s = join known.args.self.old known.args.window.old in
+    let t = join known.borrow-run-2.new known.borrow-run-3.new in
+    let from = start s known.args.out.old known.requires.fine known.if-end-gt0.is
+      (omega (known.if-len-lt258.is, known.len.ensures.value)) in
+    let k = known.min-kept.result in
+    let far : k ≤ t.end × ((32768 ≤ k) ⊎ (k ≡ t.end)) = grind (known.min-kept.ensures.value) in
+    let room : k + 258 ≤ length known.if-len-kept.window = elim known.if-len-kept.branch [
+        | inl way ↦ rw way.window-is (omega (way.zeroed-window.ensures.len, way.size_for.ensures.value))
+        | inr way ↦ rw way.window-is (omega (way.if-len-kept.is, known.len-2.ensures.value))
+      ] in
+    let part = take k (drop (t.end - k) t.window) in
+    let long : length part ≡ k =
+      omega (length-take k (drop (t.end - k) t.window), length-drop (t.end - k) t.window, far.0,
+        known.run-flow.ensures.value.follows.fine.inside) in
+    let is : known.args.window.new ≡ paste 0 known.if-len-kept.window part =
+      sym known.deref_mut.ensures.after ∙ known.put.ensures.value
+      ∙ (λ i. paste 0 (known.deref_mut.ensures.before i) (known.split_at-2.ensures.front i))
+      ∙ ap (λ l. paste 0 known.if-len-kept.window (take k l)) known.split_at.ensures.rest in
+    let fits : 0 + length part ≤ length known.if-len-kept.window = omega (long, room) in
+    rw (known.end-self, known.end-out)
+      (directs known.args.input.now s known.args.at.old (join known.args.self.old known.args.out.old) t
+          known.args.at.new
+        known.run-flow.result known.requires.at from (omega (known.requires.fine.inside, known.if-end-gt0.is))
+        known.run-flow.ensures.value known.args.window.new k far
+        (omega (ap length is, length-paste 0 known.if-len-kept.window part fits, room))
+        (ap (take k) is ∙ take-paste 0 known.if-len-kept.window part fits k (omega long)))
+
+-- ---- `feed`
 
 pub stream-impl-State-feed-turns-init {𝓁} : stream-impl-State-feed-turns-init-goal {𝓁}
 stream-impl-State-feed-turns-init known =
-    fed_none known.args.input.now known.args.self.old known.args.out.old known.requires
+    let first = known.direct-flow.ensures.value in
+    (record { fine = first.fine; inside = first.range; same = first.same; }, first.ends)
 
-pub stream-impl-State-feed-send-requires-clause-fine {𝓁} : stream-impl-State-feed-send-requires-clause-fine-goal {𝓁}
-stream-impl-State-feed-send-requires-clause-fine known =
-    known.turns.invariant.fine
+mod _ {𝓁} (known : AtSent {𝓁}) where
+  sends : Sends (join known.turns.self known.turns.window) (join known.borrow-send-2.new known.turns.window)
+      known.turns.out known.turns.wrote known.borrow-send.new known.send.result
+  sends = rw known.deref.ensures.value at known.send.ensures.value
 
-pub stream-impl-State-feed-send-requires-clause-wrote {𝓁} : stream-impl-State-feed-send-requires-clause-wrote-goal {𝓁}
-stream-impl-State-feed-send-requires-clause-wrote known =
-    known.turns.invariant.inside.1
+  after_send : Fed known.args.input.now (join known.args.self.old known.args.window.old)
+      (join known.borrow-send-2.new known.turns.window) known.turns.at known.borrow-send.new
+      (known.turns.wrote + known.send.result)
+  after_send =
+      fed_sends known.args.input.now (join known.args.self.old known.args.window.old)
+        (join known.turns.self known.turns.window) (join known.borrow-send-2.new known.turns.window) known.turns.at
+        known.turns.out known.borrow-send.new known.turns.wrote known.send.result known.turns.invariant.0
+        sends known.borrow-send.length
 
-pub stream-impl-State-feed-overflow_add-wrote {𝓁} : stream-impl-State-feed-overflow_add-wrote-goal {𝓁}
-stream-impl-State-feed-overflow_add-wrote known =
-    omega (known.send.ensures.value.inside, known.ranges)
-
-pub stream-impl-State-feed-returns-then-sent-end-clause-fine {𝓁} : stream-impl-State-feed-returns-then-sent-end-clause-fine-goal {𝓁}
-stream-impl-State-feed-returns-then-sent-end-clause-fine known =
-    rw known.end-self known.send.ensures.value.fine
-
-pub stream-impl-State-feed-returns-then-sent-end-clause-read {𝓁} : stream-impl-State-feed-returns-then-sent-end-clause-read-goal {𝓁}
-stream-impl-State-feed-returns-then-sent-end-clause-read known =
-    known.turns.invariant.inside.0
-
-pub stream-impl-State-feed-returns-then-sent-end-clause-wrote {𝓁} : stream-impl-State-feed-returns-then-sent-end-clause-wrote-goal {𝓁}
-stream-impl-State-feed-returns-then-sent-end-clause-wrote known =
-    rw (known.end-out, known.wrote.is) (omega (known.send.ensures.value.inside, known.borrow-send.length))
+  still : Ended known.args.input.now (join known.borrow-send-2.new known.turns.window) known.turns.at known.turns.flow
+  still =
+      ended_sent known.args.input.now (join known.turns.self known.turns.window)
+        (join known.borrow-send-2.new known.turns.window) known.turns.at known.turns.out known.borrow-send.new
+        known.turns.wrote known.send.result known.turns.flow sends known.turns.invariant.1
 
 pub stream-impl-State-feed-returns-then-sent-end-clause-same {𝓁} : stream-impl-State-feed-returns-then-sent-end-clause-same-goal {𝓁}
 stream-impl-State-feed-returns-then-sent-end-clause-same known =
-    let sent : Fed known.args.input.now known.args.self.old known.borrow-send-2.new known.turns.at known.borrow-send.new (known.turns.wrote + known.send.result) =
-      fed_sends known.args.input.now known.args.self.old known.turns.self known.borrow-send-2.new known.turns.at known.turns.out known.borrow-send.new known.turns.wrote known.send.result
-      known.turns.invariant known.send.ensures.value known.borrow-send.length in
-    rw (known.end-out, known.end-self, known.wrote.is) sent.same
+    rw (known.end-out, known.end-window, known.end-self, known.wrote.is) (after_send known.at-overflow_add-wrote).same
 
-pub stream-impl-State-feed-returns-then-sent-end-clause-status {𝓁} : stream-impl-State-feed-returns-then-sent-end-clause-status-goal {𝓁}
-stream-impl-State-feed-returns-then-sent-end-clause-status known =
-    rw (known.end-out, known.wrote.is) (known.send.ensures.value.all (omega (known.if-sent-end.is, known.send.ensures.value.sent)) ∙ sym known.borrow-send.length)
+pub stream-impl-State-feed-returns-in-Short-clause-same {𝓁} :
+    stream-impl-State-feed-returns-in-Short-clause-same-goal {𝓁}
+stream-impl-State-feed-returns-in-Short-clause-same known =
+    rw (known.end-out, known.end-window, known.end-self, known.wrote.is) (after_send known.at-overflow_add-wrote).same
 
-pub stream-impl-State-feed-slide-requires-clause-fine {𝓁} : stream-impl-State-feed-slide-requires-clause-fine-goal {𝓁}
-stream-impl-State-feed-slide-requires-clause-fine known =
-    known.pass.ensures.value.fine
+pub stream-impl-State-feed-returns-in-Short-clause-status {𝓁} :
+    stream-impl-State-feed-returns-in-Short-clause-status-goal {𝓁}
+stream-impl-State-feed-returns-in-Short-clause-status known =
+    let short = subst (Ended known.args.input.now (join known.borrow-send-2.new known.turns.window) known.turns.at)
+      known.in-Short.is (still known.at-overflow_add-wrote) in
+    rw (known.end-window, known.end-self) (short.0,
+      waits (join known.borrow-send-2.new known.turns.window) (after_send known.at-overflow_add-wrote).fine short.1)
 
-pub stream-impl-State-feed-slide-requires-clause-sent {𝓁} : stream-impl-State-feed-slide-requires-clause-sent-goal {𝓁}
-stream-impl-State-feed-slide-requires-clause-sent known =
-    known.pass.ensures.value.sent
+pub stream-impl-State-feed-returns-in-Stop-clause-same {𝓁} : stream-impl-State-feed-returns-in-Stop-clause-same-goal {𝓁}
+stream-impl-State-feed-returns-in-Stop-clause-same known =
+    rw (known.end-out, known.end-window, known.end-self, known.wrote.is) (after_send known.at-overflow_add-wrote).same
 
-pub stream-impl-State-feed-run-flow-requires-clause-fine {𝓁} : stream-impl-State-feed-run-flow-requires-clause-fine-goal {𝓁}
-stream-impl-State-feed-run-flow-requires-clause-fine known =
-    known.slide.ensures.value.fine
-
-pub stream-impl-State-feed-run-flow-requires-clause-at {𝓁} : stream-impl-State-feed-run-flow-requires-clause-at-goal {𝓁}
-stream-impl-State-feed-run-flow-requires-clause-at known =
-    known.pass.ensures.value.range.1
+pub stream-impl-State-feed-returns-in-Stop-clause-status {𝓁} :
+    stream-impl-State-feed-returns-in-Stop-clause-status-goal {𝓁}
+stream-impl-State-feed-returns-in-Stop-clause-status known =
+    let s = join known.borrow-send-2.new known.turns.window in
+    let stop = subst (Ended known.args.input.now s known.turns.at) known.in-Stop.is
+        (still known.at-overflow_add-wrote) in
+    let fine = (after_send known.at-overflow_add-wrote).fine in
+    let all_sent : s.sent ≡ s.end = omega (fine.inside, known.if-sent-end.is) in
+    rw (known.end-window, known.end-self) (elim known.match-mode.branch [
+      | inl one ↦ rw one.status-is (ends_done s fine one.in-Done.is all_sent)
+      | inr one ↦ rw one.status-is (ends_bad s (stop_bad s.mode stop (elim one.in_default.is [
+          | inl h ↦ ap is_done h.is
+          | inr (inl h) ↦ ap is_done h.is
+          | inr (inr (inl h)) ↦ ap is_done h.is
+          | inr (inr (inr (inl h))) ↦ ap is_done h.is
+          | inr (inr (inr (inr (inl h)))) ↦ ap is_done h.is
+          | inr (inr (inr (inr (inr (inl h))))) ↦ ap is_done h.is
+          | inr (inr (inr (inr (inr (inr (inl h)))))) ↦ ap is_done h.is
+          | inr (inr (inr (inr (inr (inr (inr (inl h))))))) ↦ ap is_done h.is
+          | inr (inr (inr (inr (inr (inr (inr (inr (inl h)))))))) ↦ ap is_done h.is
+          | inr (inr (inr (inr (inr (inr (inr (inr (inr (inl h))))))))) ↦ ap is_done h.is
+          | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl h)))))))))) ↦ ap is_done h.is
+          | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl h))))))))))) ↦ ap is_done h.is
+          | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr h))))))))))) ↦ ap is_done h.is
+        ])))
+    ])
 
 pub stream-impl-State-feed-turns-preserved {𝓁} : stream-impl-State-feed-turns-preserved-goal {𝓁}
 stream-impl-State-feed-turns-preserved known =
-    let ran = fed_turns known.args.input.now known.args.self.old known.turns.self known.borrow-send-2.new known.borrow-pass-3.new
-      known.borrow-slide.new known.borrow-run-2.new known.turns.at known.borrow-pass.new known.borrow-run.new known.turns.out
+    let before = known.at-overflow_add-wrote in
+    let slid = join known.borrow-slide.new known.borrow-slide-2.new in
+    let window : known.borrow-as_mut_slice.new ≡ known.borrow.new =
+      known.as_mut_slice.ensures.after ∙ known.end-value in
+    let ran : Runs_to known.args.input.now slid known.borrow-pass.new (join known.borrow-run-2.new known.borrow.new)
+        known.borrow-run.new known.run-flow.result =
+      rw known.as_mut_slice.ensures.before at known.run-flow.ensures.value in
+    let fed = fed_turns known.args.input.now (join known.args.self.old known.args.window.old)
+      (join known.turns.self known.turns.window) (join known.borrow-send-2.new known.turns.window)
+      (join known.borrow-pass-3.new known.borrow-pass-4.new) slid (join known.borrow-run-2.new known.borrow.new)
+      known.turns.at known.borrow-pass.new known.borrow-run.new known.turns.out
       known.borrow-send.new known.borrow-pass-2.new known.turns.wrote known.send.result known.wrote.result known.pass.result
-      known.turns.invariant known.send.ensures.value known.borrow-send.length known.wrote.is known.pass.ensures.value
-      known.slide.ensures.value known.run-flow.ensures.value.follows in
-    rw known.wrote-2.is ran
-
-pub stream-impl-State-feed-turns-smaller {𝓁} : stream-impl-State-feed-turns-smaller-goal {𝓁}
-stream-impl-State-feed-turns-smaller known =
-    let sent = known.send.ensures.value in
-    omega (sent.sent, sent.inside, sent.all, known.wrote.is, known.borrow-send.length, known.if-sent-end.is, known.if-sent-end-2.is,
-      known.turns.invariant.fine.inside)
-
-pub stream-impl-State-feed-returns-clause-fine {𝓁} : stream-impl-State-feed-returns-clause-fine-goal {𝓁}
-stream-impl-State-feed-returns-clause-fine known =
-    rw known.end-self known.run-flow.ensures.value.follows.fine
-
-pub stream-impl-State-feed-returns-clause-read {𝓁} : stream-impl-State-feed-returns-clause-read-goal {𝓁}
-stream-impl-State-feed-returns-clause-read known =
-    known.run-flow.ensures.value.follows.range.1
-
-pub stream-impl-State-feed-returns-clause-wrote {𝓁} : stream-impl-State-feed-returns-clause-wrote-goal {𝓁}
-stream-impl-State-feed-returns-clause-wrote known =
-    rw (known.end-out, known.wrote-2.is) known.pass.ensures.value.range.2
-
-pub stream-impl-State-feed-returns-clause-same {𝓁} : stream-impl-State-feed-returns-clause-same-goal {𝓁}
-stream-impl-State-feed-returns-clause-same known =
-    let ran = fed_turns known.args.input.now known.args.self.old known.turns.self known.borrow-send-2.new known.borrow-pass-3.new
-      known.borrow-slide.new known.borrow-run-2.new known.turns.at known.borrow-pass.new known.borrow-run.new known.turns.out
-      known.borrow-send.new known.borrow-pass-2.new known.turns.wrote known.send.result known.wrote.result known.pass.result
-      known.turns.invariant known.send.ensures.value known.borrow-send.length known.wrote.is known.pass.ensures.value
-      known.slide.ensures.value known.run-flow.ensures.value.follows in
-    rw (known.end-out, known.end-self, known.wrote-2.is) ran.same
-
-pub stream-impl-State-feed-returns-clause-status {𝓁} : stream-impl-State-feed-returns-clause-status-goal {𝓁}
-stream-impl-State-feed-returns-clause-status known =
-    let run = known.run-flow.ensures.value in
-    let fine = run.follows.fine in
-    let all_sent : known.borrow-run-2.new.sent ≡ known.borrow-run-2.new.end = omega (fine.inside, known.if-sent-end-2.is) in
-    rw known.end-self (elim known.match-flow.branch [
-      | inl way ↦ rw way.status-is (
-          let short = subst (Ends known.args.input.now known.borrow-slide.new known.turns.at known.borrow-run-2.new known.borrow-run.new)
-            way.in-Short.is run.ends in
-          (short.0, waits known.borrow-run-2.new fine short.1))
-      | inr way ↦ rw way.status-is (elim way.match-mode.branch [
-          | inl one ↦ rw one.status-is (ends_done known.borrow-run-2.new fine one.in-Done.is all_sent)
-          | inr one ↦ rw one.status-is (ends_bad known.borrow-run-2.new (stop_bad known.borrow-run-2.new.mode (elim way.in_default.is [
-              | inl h ↦ absurd (omega (subst (Stopped known.borrow-run-2.new) h.is run.stops, all_sent))
-              | inr (inl h) ↦ absurd (omega (subst (Ends known.args.input.now known.borrow-slide.new known.turns.at known.borrow-run-2.new known.borrow-run.new) h.is run.ends, known.slide.ensures.value.room, known.slide.ensures.value.sent, run.follows.sent, run.follows.size, all_sent))
-              | inr (inr h) ↦ subst (Ends known.args.input.now known.borrow-slide.new known.turns.at known.borrow-run-2.new known.borrow-run.new) h.is run.ends
-            ]) (elim one.in_default-mode.is [
-            | inl h ↦ ap is_done h.is
-            | inr (inl h) ↦ ap is_done h.is
-            | inr (inr (inl h)) ↦ ap is_done h.is
-            | inr (inr (inr (inl h))) ↦ ap is_done h.is
-            | inr (inr (inr (inr (inl h)))) ↦ ap is_done h.is
-            | inr (inr (inr (inr (inr (inl h))))) ↦ ap is_done h.is
-            | inr (inr (inr (inr (inr (inr (inl h)))))) ↦ ap is_done h.is
-            | inr (inr (inr (inr (inr (inr (inr (inl h))))))) ↦ ap is_done h.is
-            | inr (inr (inr (inr (inr (inr (inr (inr (inl h)))))))) ↦ ap is_done h.is
-            | inr (inr (inr (inr (inr (inr (inr (inr (inr (inl h))))))))) ↦ ap is_done h.is
-            | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl h)))))))))) ↦ ap is_done h.is
-            | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inl h))))))))))) ↦ ap is_done h.is
-            | inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr (inr h))))))))))) ↦ ap is_done h.is
-          ])))
-        ])
-    ])
+      known.turns.invariant.0 (sends before) known.borrow-send.length known.wrote.is known.pass.ensures.value
+      known.slide.ensures.value ran.follows in
+    rw (known.wrote-2.is, window)
+      (fed, ended_ran known.args.input.now slid known.borrow-pass.new (join known.borrow-run-2.new known.borrow.new)
+        known.borrow-run.new known.run-flow.result ran)
 
 pub stream-impl-Inflate-feed-returns-clause-leaves {𝓁} : stream-impl-Inflate-feed-returns-clause-leaves-goal {𝓁}
-stream-impl-Inflate-feed-returns-clause-leaves known = rw known.end-self (future_leaves known.borrow-feed-2.new)
+stream-impl-Inflate-feed-returns-clause-leaves known = rw known.end-self
+    (future_leaves (join known.borrow-feed-3.new known.borrow-feed.new))

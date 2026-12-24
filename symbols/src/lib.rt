@@ -6,9 +6,11 @@
 #![targets("x86_64-linux")]
 #![total]
 
+mod header;
 mod symbols;
 mod table;
 mod tables;
 
+pub use header::header;
 pub use symbols::symbols;
 pub use tables::Tables;

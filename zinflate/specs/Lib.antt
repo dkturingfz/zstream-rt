@@ -1,6 +1,7 @@
 pub mod Arms
 pub mod Buffer
 pub mod Burst
+pub mod Direct
 pub mod Feeding
 pub mod Lengths
 pub mod Loading
@@ -15,7 +16,7 @@ pub mod Stored
 pub mod Stepping
 pub mod Waits
 pub mod Windows
-pub from Burst use Bursts
+pub from Burst use Bursts, IsHere
 pub from Loading use Near
 pub from Moves use prepend
 pub from Next use after_block, codes_do
@@ -28,5 +29,6 @@ pub from Rattle.symbols.specs.Entries use Kept, Ready
 pub from native.List use get_or
 pub from Stored use Opens, Passes
 pub from State use
-    Fine, IsClean, Leaves, Runs_to, SameButFirst, SameButCodes, Sends, Slides, Steps, Stops, Suits, TakesNumber, TakesSymbol, rank,
-    distances_of, future, literals_of, place_of
+    Directs, Fine, IsClean, Leaves, Runs_to, SameButFirst, SameButCodes, Sends, Slides, Steps, Stops, Suits,
+        TakesNumber, TakesSymbol, rank,
+    distances_of, future, join, literals_of, place_of

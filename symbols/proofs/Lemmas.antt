@@ -2,5 +2,6 @@
 
 pub mod Table
 pub mod Fill
+pub mod Header
 pub mod Entries
 pub mod Symbols

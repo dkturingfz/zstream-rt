@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.adler32.crate.given use impl-Adler32-update-given, rows-given
 from Rattle.adler32.specs use Small, run
-from Rattle.adler32.specs.Rows use Left, Taken
+from Rattle.adler32.specs.Rows use Taken
 from RattleGenerated.Prelude use length, ◌-◌, ◌≡◌
 
 abbrev pub impl-Adler32-update {𝓁} : impl-Adler32-update-given {𝓁, _}
@@ -16,9 +16,6 @@ impl-Adler32-update = record {
 
 abbrev pub rows {𝓁} : rows-given {𝓁, _}
 rows = record {
-  rows = λ now. Taken now.bytes.now now.sums now.before now.at;
-  rows-measure = λ now. length now.bytes - now.at;
-  columns = λ now.
-    Left now.args.low now.args.high now.bytes.now now.sums now.before now.low_sum now.high_sum now.column;
-  columns-measure = λ now. 32 - now.column;
+  columns = λ now. Taken now.width now.bytes.now now.all now.above now.left now.i;
+  columns-measure = λ now. now.width - now.i;
 }

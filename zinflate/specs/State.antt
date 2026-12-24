@@ -14,13 +14,16 @@ from Rattle.zinflate.specs.Moves use Loaded, prepend
 from Rattle.zinflate.specs.Moves use future as future_of
 from Rattle.zinflate.specs.Resume use Place, in_bytes, resume
 from native.List use length-drop
+from Rattle.common.types use code-Code as Code
+from Rattle.symbols.types use tables-Tables as Tables
+from std.Bool use Bool
 from std.Option use none-ne-some, some-injective
 from std.Path use ap
 from Rattle.zinflate.specs.Resume use
     Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Raw, RunExtra, Runs, StoredCheck, StoredLen, Symbol, Triples
 from Rattle.zinflate.specs.Waits use Waits
 from Rattle.zinflate.types use
-    bits-Bits as Bits, bits-Found as Found, decode-Flow as Flow, decode-Mode as Mode, decode-State as State,
+    bits-Bits as Bits, bits-Found as Found, decode-Flow as Flow, decode-Mode as Mode, decode-State as Core,
     stream-Progress as Progress, stream-Status as Status
 from native.List use drop, length, take
 from std.List use List, [], ◌++◌
@@ -78,6 +81,25 @@ mod _ (input : List ℕ) (b : Bits) (at : ℕ) (b' : Bits) (at' : ℕ) where
   TakesSymbol ls (Found.Symbol v) = Reads ls v
 
 -- ---- the state
+
+-- the decoder's fields, and the window that it writes to
+pub record State : Type 0 where
+  pub bits : Bits
+  pub mode : Mode
+  pub last : Bool
+  pub first : Code
+  pub tables : Tables
+  pub given : List ℕ
+  pub lengths : List ℕ
+  pub window : List ℕ
+  pub end : ℕ
+  pub sent : ℕ
+
+abbrev pub join : Core → List ℕ → State
+join s window = record {
+  bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = s.tables; given = s.given;
+  lengths = s.lengths; window = window; end = s.end; sent = s.sent;
+}
 
 -- the lengths of a block's two codes
 abbrev pub literals_of : State → List ℕ
@@ -216,25 +238,23 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) where
 -- ---- making codes
 
 -- All but the code length code is the same.
-pub record SameButFirst (s s' : State) : Type 0 where
+pub record SameButFirst (s s' : Core) : Type 0 where
   pub bits : s'.bits ≡ s.bits
   pub mode : s'.mode ≡ s.mode
   pub last : s'.last ≡ s.last
   pub tables : s'.tables ≡ s.tables
   pub given : s'.given ≡ s.given
   pub lengths : s'.lengths ≡ s.lengths
-  pub window : s'.window ≡ s.window
   pub ends : s'.end ≡ s.end × s'.sent ≡ s.sent
 
 -- All but the two codes is the same.
-pub record SameButCodes (s s' : State) : Type 0 where
+pub record SameButCodes (s s' : Core) : Type 0 where
   pub bits : s'.bits ≡ s.bits
   pub mode : s'.mode ≡ s.mode
   pub last : s'.last ≡ s.last
   pub first : s'.first ≡ s.first
   pub given : s'.given ≡ s.given
   pub lengths : s'.lengths ≡ s.lengths
-  pub window : s'.window ≡ s.window
   pub ends : s'.end ≡ s.end × s'.sent ≡ s.sent
 
 -- ---- output
@@ -244,6 +264,7 @@ pub record Sends (s s' : State) (out : List ℕ) (wrote : ℕ) (out' : List ℕ)
   pub inside : wrote + n ≤ length out
   pub sent : s'.sent ≡ s.sent + n × s'.end ≡ s.end
   pub all : s'.sent < s.end → wrote + n ≡ length out
+  pub place : s'.mode ≡ s.mode × place s' ≡ place s × s'.bits ≡ s.bits
   pub before : take wrote out' ≡ take wrote out
   pub same : (rest : List ℕ) → future s rest ≡ prepend (take n (drop wrote out')) (future s' rest)
 
@@ -253,6 +274,27 @@ pub record Slides (s s' : State) (count : ℕ) : Type 0 where
   pub room : s'.end + count ≤ length s'.window
   pub sent : s'.sent ≡ s'.end
   pub same : (rest : List ℕ) → future s rest ≡ future s' rest
+
+-- How `direct` ends. The state has written nothing before it, and has handed out all that is written after it.
+abbrev pub Ended : (input : List ℕ) → State → (at : ℕ) → Flow → Type 0
+Ended input s at Flow.Short = at ≡ length input × Waits (place s) s.bits.word s.bits.count
+Ended input s at Flow.Stop = (s.mode ≡ Mode.Done) ⊎ (s.mode ≡ Mode.Bad)
+Ended input s at _ = Unit {0}
+
+-- whether the next turn of `feed` may write nothing, for so much that is to be handed out
+abbrev pub idle : Flow → ℕ → ℕ
+idle Flow.Short n = 0
+idle Flow.Stop n = 0
+idle _ n = 1 - n
+
+pub record Directs (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) (out : List ℕ) (f : Flow) (n : ℕ) : Type
+    0
+  where
+  pub fine : Fine s'
+  pub range : at' ≤ length input × n ≤ length out
+  pub ends : Ended input s' at' f
+  pub same : (more : List ℕ) → future s (drop at input ++ more) ≡ prepend (take n out)
+      (future s' (drop at' input ++ more))
 
 -- ---- how `feed` ends
 

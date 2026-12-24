@@ -19,9 +19,9 @@ from Rattle.zinflate.specs.Moves use future as future_of
 from Rattle.zinflate.specs.Next use number_go, with_head
 from Rattle.zinflate.specs.Resume use Bad, Done, Head, Raw, StoredCheck, StoredLen, resume
 from Rattle.zinflate.specs.State use
-    Fine, Follows, Sends, Slides, Suits, coming, future, place, place_of, rest_of, written
+    State, Fine, Follows, Sends, Slides, Suits, coming, future, place, place_of, rest_of, written
 from Rattle.zinflate.specs.Stepping use elem_drop, elem_take, zero_word
-from Rattle.zinflate.types use decode-Mode as Mode, decode-State as State
+from Rattle.zinflate.types use decode-Mode as Mode
 
 abbrev pub Opens : (bytes : List ℕ) → Option (Bool × ℕ) → Type 0
 Opens bytes none = Unit {0}

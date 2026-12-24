@@ -93,6 +93,15 @@ impl Gunzip {
         }
     }
 
+    /// Starts a new file, in the same memory.
+    pub fn reset(&mut self)
+        ensures { (file : List ℕ) → self.new file ≡ specs.gunzip file }
+    {
+        self.state.mode = Mode::Fixed(0, false);
+        self.state.flags = 0;
+        self.state.crc = Crc32::new();
+    }
+
     /// Whether the file may end here.
     pub fn is_complete(&self) -> bool
         ensures yes { result ≡ true → self.now [] ≡ some [] }

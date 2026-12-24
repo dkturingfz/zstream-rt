@@ -276,13 +276,19 @@ impl Tables {
         }
     }
 
-    /// Makes them as large as a long output repays. They may forget their codes.
-    pub fn grow(&mut self)
+    /// Makes them as large as an input of `size` bytes repays. They may forget their codes.
+    pub fn grow(&mut self, size: usize)
         requires { specs.Kept self.old }
         ensures { specs.Kept self.new }
     {
-        if self.most < 12 {
-            *self = Tables::with(12);
+        let most = match size {
+            0..500 => 9,
+            500..1500 => 10,
+            1500..4000 => 11,
+            _ => 12,
+        };
+        if self.most < most {
+            *self = Tables::with(most);
         }
     }
 

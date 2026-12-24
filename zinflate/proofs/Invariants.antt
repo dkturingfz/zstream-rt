@@ -14,7 +14,7 @@ from native.List use replicate, take
 from Rattle.zinflate.specs.Loading use Near
 from Rattle.zinflate.specs.Feeding use Fed
 from Rattle.zinflate.specs.Stored use Passing
-from Rattle.zinflate.specs.State use Follows, Loads, work, written
+from Rattle.zinflate.specs.State use Ended, Follows, Loads, idle, join, work, written
 from RattleGenerated.Prelude use length, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 
 abbrev pub bits-impl-Bits-number {𝓁} : bits-impl-Bits-number-given {𝓁, _}
@@ -48,29 +48,34 @@ decode-impl-State-repeat = record {
 
 abbrev pub stream-impl-State-run {𝓁} : stream-impl-State-run-given {𝓁, _}
 stream-impl-State-run = record {
-  steps = λ now. Follows now.input.now now.args.self.old now.args.at.old now.self.old now.at.old;
-  steps-measure = λ now. work (length now.input) now.self now.at;
+  steps = λ now. Follows now.input.now (join now.args.self.old now.args.window.old) now.args.at.old
+      (join now.self.old now.window.old) now.at.old;
+  steps-measure = λ now. work (length now.input) (join now.self now.window) now.at;
 }
 
 abbrev pub stream-impl-State-pass {𝓁} : stream-impl-State-pass-given {𝓁, _}
 stream-impl-State-pass = record {
-  blocks = λ now. Passing now.input.now now.self.old now.args.at.old now.at.old now.last now.left now.args.out.old now.args.start
+  blocks = λ now. Passing now.input.now (join now.self.old now.window.old) now.args.at.old now.at.old now.last now.left
+      now.args.out.old now.args.start
     now.out.old now.wrote;
   blocks-measure = λ now. length now.input - now.at;
 }
 
--- A turn writes something, or it began with nothing to write and ends with some.
+-- A turn writes something, or it began with nothing to write and ends with some, or it is the last but one.
 abbrev pub stream-impl-State-feed {𝓁} : stream-impl-State-feed-given {𝓁, _}
 stream-impl-State-feed = record {
-  turns = λ now. Fed now.input.now now.args.self.old now.self.old now.at now.out.old now.wrote;
-  turns-measure = λ now. 2 * (length now.out - now.wrote) + (1 - (now.self.end - now.self.sent));
+  turns = λ now.
+    Fed now.input.now (join now.args.self.old now.args.window.old) (join now.self.old now.window.old) now.at now.out.old
+        now.wrote
+    × Ended now.input.now (join now.self.old now.window.old) now.at now.flow;
+  turns-measure = λ now. 2 * (length now.out - now.wrote) + idle now.flow (now.self.end - now.self.sent);
 }
 
 abbrev pub decode-impl-State-burst_lengths {𝓁} : decode-impl-State-burst_lengths-given {𝓁, _}
 decode-impl-State-burst_lengths = record {
-  lengths = λ now. Held now.input.now now.args.self.old now.args.at.old
+  lengths = λ now. Held now.input.now (join now.args.self.old now.window.now) now.args.at.old
       (Runs now.self.old.last now.literals now.total (lengths_of now.self.old.first) (take now.filled now.self.old.lengths))
-      (written now.self.old) now.word now.left now.at.old
+      (written (join now.self.old now.window.now)) now.word now.left now.at.old
     × AllLe 15 (take now.filled now.self.old.lengths) × length now.self.old.lengths ≡ 316
     × now.filled < now.total;
   lengths-measure = λ now. now.total - now.filled;

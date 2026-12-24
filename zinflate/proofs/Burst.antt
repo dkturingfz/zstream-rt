@@ -4,9 +4,13 @@ mod Burst ⦃this_target : ThisTarget⦄ where
 
 from Rattle.zinflate.crate.needs use
     bits-split-overflow_sub-result-goal, bits-split-returns-goal, decode-impl-State-burst-returns-goal,
-    decode-impl-State-burst-symbols-bits-requires-clause-reads-goal, decode-impl-State-burst-at-split_at_mut-requires,
-    decode-impl-State-burst_lengths-lengths-init-goal, decode-impl-State-burst_lengths-lengths-preserved-goal,
-    decode-impl-State-burst_lengths-returns-goal
+    decode-impl-State-burst-symbols-bits-requires-clause-reads-goal, decode-impl-State-here-returns-goal,
+    decode-impl-State-bursts-burst-requires-clause-fine-goal, decode-impl-State-bursts-burst-requires-clause-at-goal,
+    decode-impl-State-bursts-burst_lengths-requires-clause-fine-goal,
+    decode-impl-State-bursts-burst_lengths-requires-clause-at-goal, decode-impl-State-bursts-returns-goal,
+    decode-impl-State-burst_header-header-bits-requires-clause-reads-goal, decode-impl-State-burst_header-returns-goal,
+    decode-impl-State-burst_header-overflow_sub-at-goal, decode-impl-State-burst_lengths-lengths-init-goal,
+    decode-impl-State-burst_lengths-lengths-preserved-goal, decode-impl-State-burst_lengths-returns-goal
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌≤◌
 from RattleGenerated.Prelude use bit_and, bit_or
 from Rattle.core.specs.Numbers.Bits use little_endian
@@ -19,13 +23,14 @@ from Rattle.lemmas.specs.Ops use read
 from Rattle.lemmas.specs.Look use At, At-short
 from Rattle.zinflate.specs.Arms use set_take
 from Rattle.zinflate.specs.Burst use
-    Begun, Held, burst_ends, held_ends, held_load, held_starts, held_step, one_shifted, reads_here
+    Begun, Held, burst_ends, held_ends, held_load, held_starts, held_step, one_shifted, header_ends, bursts_trans,
+    starts_reading
 from Rattle.zinflate.specs.Lengths use length_taken
 from Rattle.zinflate.specs.Resume use Place, Runs, resume
 from Rattle.zinflate.specs.Buffer use ahead
-from Rattle.zinflate.specs.State use Suits, place_of, rank, written
+from Rattle.zinflate.specs.State use State, join, Suits, place_of, rank, written
 from Rattle.common.specs.Codes use lengths_of
-from Rattle.zinflate.types use decode-Mode as Mode, decode-State as State
+from Rattle.zinflate.types use decode-Mode as Mode
 from native.Bits use bit_and-two-pow-sub-one
 from native.List use length-set
 
@@ -52,44 +57,98 @@ mod _ (input : List ℕ) (start : State) (at0 at w c : ℕ) (p : Place) (out : L
   loaded = held_load input start at0 p out w c at held x (bytes ∙ gets.1 ∙ ap (take 8) is)
     (omega (gets.0, ap length is, length-drop at input, held.place))
 
+-- ---- many steps
+
+pub decode-impl-State-bursts-burst-requires-clause-fine {𝓁} :
+    decode-impl-State-bursts-burst-requires-clause-fine-goal {𝓁}
+decode-impl-State-bursts-burst-requires-clause-fine known = known.burst_header.ensures.value.follows.fine
+
+pub decode-impl-State-bursts-burst-requires-clause-at {𝓁} : decode-impl-State-bursts-burst-requires-clause-at-goal {𝓁}
+decode-impl-State-bursts-burst-requires-clause-at known = known.burst_header.ensures.value.follows.range.1
+
+pub decode-impl-State-bursts-burst_lengths-requires-clause-fine {𝓁} :
+    decode-impl-State-bursts-burst_lengths-requires-clause-fine-goal {𝓁}
+decode-impl-State-bursts-burst_lengths-requires-clause-fine known = known.burst.ensures.value.follows.fine
+
+pub decode-impl-State-bursts-burst_lengths-requires-clause-at {𝓁} :
+    decode-impl-State-bursts-burst_lengths-requires-clause-at-goal {𝓁}
+decode-impl-State-bursts-burst_lengths-requires-clause-at known = known.burst.ensures.value.follows.range.1
+
+pub decode-impl-State-bursts-returns {𝓁} : decode-impl-State-bursts-returns-goal {𝓁}
+decode-impl-State-bursts-returns known =
+    let input = known.args.input.now in
+    rw known.end-window
+    (bursts_trans input (join known.args.self.old known.args.window.old)
+        (join known.borrow-burst-2.new known.borrow-burst-3.new)
+        (join known.args.self.new known.borrow-burst-3.new) known.args.at.old
+        known.borrow-burst.new known.args.at.new
+        (bursts_trans input (join known.args.self.old known.args.window.old)
+            (join known.borrow-burst_header-2.new known.args.window.old)
+          (join known.borrow-burst-2.new known.borrow-burst-3.new) known.args.at.old
+          known.borrow-burst_header.new known.borrow-burst.new known.burst_header.ensures.value
+              known.burst.ensures.value)
+        known.burst_lengths.ensures.value)
+
+pub decode-impl-State-here-returns {𝓁} : decode-impl-State-here-returns-goal {𝓁}
+decode-impl-State-here-returns known =
+    let input = known.args.input.now in
+    let b = known.args.self.now.bits in
+    let begun : b.count ≢ 0 → Begun input b.word b.count known.args.at = λ some. elim known.not-then-count-gt0.branch [
+      | inl way ↦ absurd (some (omega way.if-count-gt0.is))
+      | inr way ↦
+          let got = (read input (known.args.at - 1) way.element-input.value way.element-input.is).1 in
+          (omega way.if-at-eq0.is, known.requires.at, omega (got, way.ranges-input.value),
+            way.if-word-input.is ∙ ap (λ x. x / 2 ^ (8 - b.count)) (sym got))
+    ] in
+    (refl, known.if-count-ge8.is, λ more.
+      starts_reading input more b.word b.count known.args.at known.if-count-ge8.is known.requires.clean
+          known.requires.at begun)
+
 -- ---- burst
 
-begun {𝓁} : (known : decode-impl-State-burst-at-split_at_mut-requires {𝓁})
-    → known.args.self.old.bits.count ≢ 0
-    → Begun known.args.input.now known.args.self.old.bits.word known.args.self.old.bits.count known.args.at.old
-begun known some = elim known.not-then-count-gt0.branch [
-    | inl way ↦ absurd (some (omega way.if-count-gt0.is))
-    | inr way ↦
-        let got = (read known.args.input.now (known.args.at.old - 1) way.element-input.value way.element-input.is).1 in
-        (omega way.if-at-eq0.is, known.requires.at, omega (got, way.ranges-input.value),
-          way.if-word-input.is ∙ ap (λ x. x / 2 ^ (8 - known.args.self.old.bits.count)) (sym got))
-  ]
+pub decode-impl-State-burst_header-header-bits-requires-clause-reads {𝓁} :
+    decode-impl-State-burst_header-header-bits-requires-clause-reads-goal {𝓁}
+decode-impl-State-burst_header-header-bits-requires-clause-reads known =
+    (rw known.in-Some.is at known.here-bits.ensures.value).2
+
+pub decode-impl-State-burst_header-overflow_sub-at {𝓁} : decode-impl-State-burst_header-overflow_sub-at-goal {𝓁}
+decode-impl-State-burst_header-overflow_sub-at known =
+    let read = (rw known.in-Some-header.is at known.header-bits.ensures.read).1 [] in
+    omega (read.0.counted, known.left.is)
+
+pub decode-impl-State-burst_header-returns {𝓁} : decode-impl-State-burst_header-returns-goal {𝓁}
+decode-impl-State-burst_header-returns known =
+    let here = rw known.in-Some.is at known.here-bits.ensures.value in
+    rw (known.end-self, known.end-at, known.split.ensures.value.0, known.left.is)
+      (header_ends known.args.input.now (join known.args.self.old known.args.window.now) known.args.at.old
+          known.requires.fine here.1 known.requires.at
+        known.in-Some.field-0 here.0 here.2 known.in-Counts.is known.borrow-header.new known.in-Some-header.field-0
+        known.header-bits.ensures.kept (rw known.in-Some-header.is at known.header-bits.ensures.read))
 
 pub decode-impl-State-burst-symbols-bits-requires-clause-reads {𝓁} : decode-impl-State-burst-symbols-bits-requires-clause-reads-goal {𝓁}
 decode-impl-State-burst-symbols-bits-requires-clause-reads known =
-    reads_here known.args.input.now known.args.self.old known.args.at.old known.requires.fine known.in-Symbol.is
-      known.if-count-ge8.is known.requires.at (begun known.at-split_at_mut-requires)
+    (rw known.in-Some.is at known.here-bits.ensures.value).2
 
 pub decode-impl-State-burst-returns {𝓁} : decode-impl-State-burst-returns-goal {𝓁}
 decode-impl-State-burst-returns known =
-    let s = known.args.self.old in
+    let s = (join known.args.self.old known.args.window.old) in
     let room = known.min-room.result in
     let front = known.borrow-symbols.new in
-    let old = known.deref_mut.ensures.before in
     let starts : take s.end known.split_at_mut.result.0.old ≡ written s =
-      ap (take s.end) (known.split_at_mut.ensures.front ∙ ap (take room) old) ∙ take-take s.end room s.window known.if-room-end.is in
-    let window : known.borrow-deref_mut.new ≡ front ++ drop room s.window =
-      sym known.deref_mut.ensures.after ∙ known.split_at_mut.ensures.writes_back
-      ∙ λ i. known.end-value.0 i ++ (known.end-value.1.0 ∙ known.split_at_mut.ensures.rest ∙ ap (drop room) old) i in
+      ap (take s.end) known.split_at_mut.ensures.front ∙ take-take s.end room s.window known.if-room-end.is in
+    let window : known.borrow-split_at_mut.new ≡ front ++ drop room s.window =
+      known.split_at_mut.ensures.writes_back
+      ∙ λ i. known.end-value.0 i ++ (known.end-value.1.0 ∙ known.split_at_mut.ensures.rest) i in
     let long : length front ≡ length (take room s.window) =
-      known.borrow-symbols.length ∙ ap length (known.split_at_mut.ensures.front ∙ ap (take room) old) in
-    let size : length known.borrow-deref_mut.new ≡ length s.window =
+      known.borrow-symbols.length ∙ ap length known.split_at_mut.ensures.front in
+    let size : length known.borrow-split_at_mut.new ≡ length s.window =
       omega (ap length window, length-append front (drop room s.window), long, length-take room s.window,
         length-drop room s.window) in
+    let here = rw known.in-Some.is at known.here-bits.ensures.value in
     let went = known.symbols-bits.ensures.value in
-    rw (known.end-self, known.end-at, known.split.ensures.value.0, known.left.is)
-      (burst_ends known.args.input.now s known.args.at.old known.requires.fine known.in-Symbol.is known.if-count-ge8.is
-        known.requires.at (begun known.at-split_at_mut-requires) known.borrow-deref_mut.new front
+    rw (known.end-self, known.end-window, known.end-at, known.split.ensures.value.0, known.left.is)
+      (burst_ends known.args.input.now s known.args.at.old known.requires.fine here.1
+        known.requires.at known.in-Some.field-0 here.0 here.2 known.in-Symbol.is known.borrow-split_at_mut.new front
         known.symbols-bits.result (rw starts at went) size
         (omega (size, ap length window, length-append front (drop room s.window)))
         (ap (take known.symbols-bits.result.1) window
@@ -99,7 +158,7 @@ decode-impl-State-burst-returns known =
 
 pub decode-impl-State-burst_lengths-lengths-init {𝓁} : decode-impl-State-burst_lengths-lengths-init-goal {𝓁}
 decode-impl-State-burst_lengths-lengths-init known =
-    let s = known.args.self.old in
+    let s = (join known.args.self.old known.args.window.now) in
     let fine = known.requires.fine in
     let suits = subst (λ (m : Mode). Suits m s) known.in-Runs.is fine.suits in
     (subst (λ (p : Place). Held known.args.input.now s known.args.at.old p (written s) s.bits.word s.bits.count known.args.at.old)
@@ -110,7 +169,7 @@ decode-impl-State-burst_lengths-lengths-init known =
 pub decode-impl-State-burst_lengths-lengths-preserved {𝓁} : decode-impl-State-burst_lengths-lengths-preserved-goal {𝓁}
 decode-impl-State-burst_lengths-lengths-preserved known =
     let input = known.args.input.now in
-    let start = known.args.self.old in
+    let start = (join known.args.self.old known.args.window.now) in
     let at0 = known.args.at.old in
     let literals = known.in-Runs.field-0 in
     let total = known.in-Runs.field-1 in
@@ -161,7 +220,7 @@ decode-impl-State-burst_lengths-lengths-preserved known =
 pub decode-impl-State-burst_lengths-returns {𝓁} : decode-impl-State-burst_lengths-returns-goal {𝓁}
 decode-impl-State-burst_lengths-returns known =
     let input = known.args.input.now in
-    let start = known.args.self.old in
+    let start = (join known.args.self.old known.args.window.now) in
     let at0 = known.args.at.old in
     let literals = known.in-Runs.field-0 in
     let total = known.in-Runs.field-1 in

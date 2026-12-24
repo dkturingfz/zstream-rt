@@ -5,6 +5,7 @@ mod Taking ⦃this_target : ThisTarget⦄ where
 from Rattle.unzlib.crate.needs use
     impl-State-byte-returns-goal, impl-State-byte-overflow_mul-at-goal, impl-State-byte-overflow_sub-at-goal,
     impl-State-byte-overflow_shr-value-goal, impl-State-byte-overflow_add-mode-goal, impl-Unzlib-new-returns-goal,
+        impl-Unzlib-reset-returns-goal,
     impl-Unzlib-new-invariant_of-result-goal
 from Rattle.lemmas.specs.Base use ap, inl, inr, subst, sym, ◌∙◌, ◌⊎◌
 from Rattle.unzlib.specs.Rest use byte_of, cmf_is
@@ -17,6 +18,9 @@ impl-Unzlib-new-invariant_of-result known = record { fine = (known.new.ensures.v
 
 pub impl-Unzlib-new-returns {𝓁} : impl-Unzlib-new-returns-goal {𝓁}
 impl-Unzlib-new-returns known = λ input. cmf_is input
+
+pub impl-Unzlib-reset-returns {𝓁} : impl-Unzlib-reset-returns-goal {𝓁}
+impl-Unzlib-reset-returns known = rw known.end-self (λ input. cmf_is input)
 
 pub impl-State-byte-overflow_mul-at {𝓁} : impl-State-byte-overflow_mul-at-goal {𝓁}
 impl-State-byte-overflow_mul-at known =

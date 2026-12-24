@@ -7,8 +7,8 @@ from Rattle.lemmas.specs.Base use
 from Rattle.lemmas.specs.Paste use paste, take-paste_below
 from Rattle.zinflate.specs.Feeding use sends, slides
 from Rattle.zinflate.specs.Moves use Loaded
-from Rattle.zinflate.specs.State use Fine, Sends, Slides, Suits, place_of
-from Rattle.zinflate.types use decode-Mode as Mode, decode-State as State
+from Rattle.zinflate.specs.State use State, Fine, Sends, Slides, Suits, place_of
+from Rattle.zinflate.types use decode-Mode as Mode
 
 pub paste_after : (at : ℕ) (whole part : List ℕ)
     → at + length part ≤ length whole
@@ -43,7 +43,7 @@ suits_window (Mode.DistExtra x y) w n s room h = (h.0, room, h.2, h.3)
 suits_window Mode.Done w n s room h = h
 suits_window Mode.Bad w n s room h = h
 
-place_window : (m : Mode) (w : List ℕ) (n : ℕ) (s : State) → place_of m s ≡ place_of m (in_window w n s)
+pub place_window : (m : Mode) (w : List ℕ) (n : ℕ) (s : State) → place_of m s ≡ place_of m (in_window w n s)
 place_window Mode.Head w n s = refl
 place_window Mode.StoredLen w n s = refl
 place_window (Mode.StoredCheck x) w n s = refl

@@ -10,15 +10,23 @@ from Rattle.lemmas.specs.Base use
 from Rattle.lemmas.specs.BitLaws use bits-append, length-bits, length-lsb, lsb-append, lsb-mod, lsb_joined
 from Rattle.zinflate.specs.Buffer use ahead, ahead-take
 from Rattle.zinflate.specs.Resume use Place, Symbol, proceed, resume
+from Rattle.common.specs.Codes use lengths_of
 from Rattle.common.specs.Reading use Reads, position
 from Rattle.common.types use bits-Bits as Counted
 from Rattle.lemmas.specs.Buffer use buffer-peek
-from Rattle.lemmas.specs.Num use ahead as all_ahead, ahead-bytes, ahead-split, num, num-add, num-loaded
+from Rattle.lemmas.specs.Num use ahead as all_ahead, ahead-bytes, ahead-split, length-ahead, num, num-add, num-loaded
 from Rattle.symbols.specs.Entries use Kept
+from Rattle.symbols.specs.Header use ReadsHeader
 from Rattle.symbols.specs.Symbols use Went
+from Rattle.symbols.types use tables-Tables as Tables
+from Rattle.lemmas.specs.Chained.Deflate use block, dynamic, under_header
+from Rattle.lemmas.specs.HeaderLaws use header_shrinks
+from std.Option use Option, none, some
 from Rattle.zinflate.specs.State use
-    Fine, Follows, IsClean, Suits, coming, place_of, distances_of, literals_of, place, rank, rest_of, work, written
-from Rattle.zinflate.types use bits-Bits as Bits, decode-Mode as Mode, decode-State as State
+    State, Fine, Follows, IsClean, Suits, coming, place_of, distances_of, literals_of, place, rank, rest_of, work,
+    written
+from Rattle.zinflate.specs.Stepping use follows_trans
+from Rattle.zinflate.types use bits-Bits as Bits, decode-Mode as Mode
 from RattleGenerated.Prelude use bit_and, bit_or
 from native.Bits use
     bit_and-two-pow-sub-one, bit_or-bit_and_self, bit_or-div-two-pow, bit_or-mod-two-pow, bit_or-zero, bit_or_comm
@@ -30,6 +38,13 @@ from native.Nat use
 pub record Bursts (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) : Type 0 where
   pub follows : Follows input s at s' at'
   pub less : work (length input) s' at' ≤ work (length input) s at
+
+pub bursts_trans : (input : List ℕ) (a b c : State) (i j k : ℕ)
+    → Bursts input a i b j → Bursts input b j c k → Bursts input a i c k
+bursts_trans input a b c i j k one two = record {
+  follows = follows_trans input a b c i j k one.follows two.follows;
+  less = omega (one.less, two.less);
+}
 
 -- ---- bits of a number
 
@@ -439,15 +454,70 @@ gives_back s b r =
 pub place_symbol : (s : State) → s.mode ≡ Mode.Symbol → place s ≡ Symbol s.last (literals_of s) (distances_of s)
 place_symbol s e = ap (λ m. place_of m s) e
 
-mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (symbol : s.mode ≡ Mode.Symbol) (few : s.bits.count < 8)
-    (inside : at ≤ length input) (begun : s.bits.count ≢ 0 → Begun input s.bits.word s.bits.count at) where
-  abbrev pub from_here : Counted
-  from_here = record { word = s.bits.word; count = s.bits.count; next = at }
+abbrev pub IsHere : (input : List ℕ) (b : Bits) (at : ℕ) → Option Counted → Type 0
+IsHere input b at none = Unit {0}
+IsHere input b at (some here) =
+    (here ≡ record { word = b.word; count = b.count; next = at }) × b.count < 8
+    × ((more : List ℕ) → Reads (input ++ more) here 0)
 
-  pub reads_here : (more : List ℕ) → Reads (input ++ more) from_here 0
-  reads_here more = starts_reading input more s.bits.word s.bits.count at few fine.clean inside begun
+mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (few : s.bits.count < 8) (inside : at ≤ length input)
+    (from_here : Counted) (here_is : from_here ≡ record { word = s.bits.word; count = s.bits.count; next = at })
+    (reads_here : (more : List ℕ) → Reads (input ++ more) from_here 0) where
+  -- It read up to `to`, and the whole bytes that are left went back.
+  mod _ (to : Counted) (reads : (more : List ℕ) → Reads (input ++ more) to 0) (on : position from_here ≤ position to)
+      (s' : State) (bits_are : s'.bits ≡ record { word = (given_back to).word; count = (given_back to).count }) where
+    reads_on :
+        length s'.given ≡ 19 × length s'.lengths ≡ 316
+        → s'.sent ≡ s.sent × s.end ≤ s'.end × s'.end ≤ length s'.window
+        → length s'.window ≡ length s.window
+        → Kept s'.tables
+        → Suits s'.mode s'
+        → rank s'.mode ≡ rank s.mode
+        → ((more : List ℕ)
+            → resume (place s) (written s) (all_ahead (input ++ more) (position from_here))
+              ≡ resume (place s') (written s') (all_ahead (input ++ more) (position to)))
+        → Bursts input s at s' (given_back to).next
+    reads_on sizes ends size keeps suits same_rank same =
+        let b = given_back to in
+        let here = reads_here [] in
+        let is : (from_here.next ≡ at) × (from_here.count ≡ s.bits.count) =
+          (ap (λ (b : Counted). b.next) here_is, ap (λ (b : Counted). b.count) here_is) in
+        let back = gives_back (input ++ []) to (reads []) in
+        let count_is : s'.bits.count ≡ b.count = ap (λ (b : Bits). b.count) bits_are in
+        let far : at ≤ b.next × b.next ≤ length input =
+          omega (on, back.1, back.0.inside, back.0.counted, here.counted, is, few, length-append input []) in
+        let rests : (at' : ℕ) → at' ≤ length input → (more : List ℕ) → drop at' (input ++ more) ≡ drop at' input ++
+            more =
+          λ at' h more. drop-append-le at' input more h in
+        record {
+          follows = record {
+            fine = record {
+              clean = subst (λ (b : Bits). IsClean b) (sym bits_are) (mod-lt to.word (pow_pos (to.count % 8)));
+              loaded = inl (omega count_is);
+              sizes = sizes;
+              inside = omega (ends, fine.inside);
+              kept = keeps;
+              suits = suits;
+            };
+            range = far;
+            sent = (ends.0, ends.1);
+            size = size;
+            same = λ more.
+              let whole = input ++ more in
+              let left = gives_back whole to (reads more) in
+              (λ i. resume (place s) (written s) (ahead s.bits.word s.bits.count (sym (rests at inside more) i)))
+              ∙ (λ i. resume (place s) (written s)
+                  (ahead (sym here_is i).word (sym here_is i).count (drop (sym here_is i).next whole)))
+              ∙ ap (resume (place s) (written s)) (sym (same_ahead whole from_here (reads_here more)))
+              ∙ same more
+              ∙ ap (λ n. resume (place s') (written s') (all_ahead whole n)) (sym left.1)
+              ∙ ap (resume (place s') (written s')) (same_ahead whole b left.0)
+              ∙ λ i. resume (place s') (written s') (coming (sym bits_are i) (rests b.next far.1 more i));
+          };
+          less = omega (same_rank, count_is, on, back.1, back.0.counted, here.counted, is, far, inside);
+        }
 
-  pub burst_ends : (window front : List ℕ) (to : Counted × ℕ)
+  pub burst_ends : s.mode ≡ Mode.Symbol → (window front : List ℕ) (to : Counted × ℕ)
       → Went s.tables input 0 0 from_here (written s) front to
       → length window ≡ length s.window
       → length front ≤ length window
@@ -458,44 +528,44 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (symbol : s.mode
             bits = record { word = b.word; count = b.count; }; mode = s.mode; last = s.last; first = s.first;
             tables = s.tables; given = s.given; lengths = s.lengths; window = window; end = to.1; sent = s.sent;
           }) b.next
-  burst_ends window front to went size fits same_front =
+  burst_ends symbol window front to went size fits same_front =
       let b = given_back to.0 in
-      let none_more = went [] in
-      let long : length (written s) ≡ s.end = length-take-le s.end s.window (omega fine.inside) in
-      let here = reads_here [] in
-      let back = gives_back (input ++ []) to.0 none_more.0 in
-      let far : at ≤ b.next × b.next ≤ length input =
-        omega (none_more.1, back.1, back.0.inside, back.0.counted, here.counted, few, length-append input []) in
       let t : State = record {
         bits = record { word = b.word; count = b.count; }; mode = s.mode; last = s.last; first = s.first;
         tables = s.tables; given = s.given; lengths = s.lengths; window = window; end = to.1; sent = s.sent;
       } in
-      let rests : (at' : ℕ) → at' ≤ length input → (more : List ℕ) → drop at' (input ++ more) ≡ drop at' input ++ more =
-        λ at' h more. drop-append-le at' input more h in
-      record {
-        follows = record {
-          fine = record {
-            clean = mod-lt to.0.word (pow_pos (to.0.count % 8));
-            loaded = inl omega;
-            sizes = fine.sizes;
-            inside = omega (none_more.2, long, fine.inside, fits);
-            kept = fine.kept;
-            suits = subst (λ (m : Mode). Suits m t) (sym symbol) (subst (λ (m : Mode). Suits m s) symbol fine.suits);
-          };
-          range = far;
-          sent = (refl, omega (none_more.2, long));
-          size = size;
-          same = λ more.
-            let whole = input ++ more in
-            let r = went more in
-            let left = gives_back whole to.0 r.0 in
-            let go = λ (out bs : List ℕ). resume (Symbol s.last (literals_of s) (distances_of s)) out bs in
-            (λ i. resume (place_symbol s symbol i) (written s) (ahead s.bits.word s.bits.count (sym (rests at inside more) i)))
-            ∙ ap (go (written s)) (sym (same_ahead whole from_here (reads_here more)))
-            ∙ ap (proceed s.last) r.3
-            ∙ ap (λ n. go (take to.1 front) (all_ahead whole n)) (sym left.1)
-            ∙ ap (go (take to.1 front)) (same_ahead whole b left.0)
-            ∙ λ i. resume (sym (place_symbol t symbol) i) (sym same_front i) (ahead b.word b.count (rests b.next far.1 more i));
-        };
-        less = omega (none_more.1, back.1, back.0.counted, here.counted, far, inside);
-      }
+      let long : length (written s) ≡ s.end = length-take-le s.end s.window (omega fine.inside) in
+      reads_on to.0 (λ more. (went more).0) (omega (went []).1) t refl fine.sizes
+        (refl, omega ((went []).2, long), omega ((went []).2, fits)) size fine.kept
+        (subst (λ (m : Mode). Suits m t) (sym symbol) (subst (λ (m : Mode). Suits m s) symbol fine.suits)) refl
+        λ more.
+          let bs : ℕ → List ℕ = λ n. all_ahead (input ++ more) n in
+          (λ i. resume (place_symbol s symbol i) (written s) (bs (position from_here)))
+          ∙ ap (proceed s.last) (went more).3
+          ∙ λ i. resume (sym (place_symbol t symbol) i) (sym same_front i) (bs (position to.0))
+
+  -- a block's header
+  pub header_ends : s.mode ≡ Mode.Counts → (tables : Tables) (to : Counted)
+      → Kept tables
+      → ReadsHeader input from_here tables (some to)
+      → let b = given_back to in
+        Bursts input s at
+          (record {
+            bits = record { word = b.word; count = b.count; }; mode = Mode.Symbol; last = s.last; first = s.first;
+            tables = tables; given = s.given; lengths = s.lengths; window = s.window; end = s.end; sent = s.sent;
+          }) b.next
+  unfolding block dynamic under_header
+  header_ends counts tables to keeps read =
+      let first = read.1 [] in
+      let here = reads_here [] in
+      let whole = input ++ [] in
+      let shorter : length (all_ahead whole (position to)) ≤ length (all_ahead whole (position from_here)) =
+        header_shrinks (all_ahead whole (position from_here))
+          (lengths_of tables.main.code, lengths_of tables.back.code, all_ahead whole (position to)) first.1 in
+      reads_on to (λ more. (read.1 more).0)
+        (omega (shorter, length-ahead whole (position from_here), length-ahead whole (position to),
+          here.inside, here.counted, first.0.inside, first.0.counted))
+        _ refl fine.sizes (refl, omega, omega fine.inside) refl keeps read.0 (ap rank (sym counts))
+        λ more.
+          (λ i. resume (place_of (counts i) s) (written s) (all_ahead (input ++ more) (position from_here)))
+          ∙ ap (λ h. proceed s.last (under_header h (written s))) (read.1 more).1

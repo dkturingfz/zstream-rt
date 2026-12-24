@@ -13,7 +13,7 @@ from Rattle.lemmas.specs.Words use pick_no, pick_yes
 from Rattle.zinflate.specs.Arms use
     block_end, head_bad, head_counts, head_fixed, head_stored, literal, match_starts, no_symbol, place_in, raw_copies,
     raw_ends, suits_in, symbol_nothing, to
-from Rattle.zinflate.specs.State use Reads, Takes, TakesNumber, TakesSymbol, literals_of
+from Rattle.zinflate.specs.State use join, Reads, Takes, TakesNumber, TakesSymbol, literals_of
 from Rattle.zinflate.types use decode-Mode as Mode
 from std.Bool use false, true
 from std.Logic use inl, inr
@@ -22,43 +22,49 @@ from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 pub decode-impl-State-next_block-returns {𝓁} : decode-impl-State-next_block-returns-goal {𝓁}
 decode-impl-State-next_block-returns known =
     elim known.if-last.branch [
-      | inl way ↦ rw (way.value-is, way.if-last.is) (sym (pick_yes true _ _ tt))
-      | inr way ↦ rw (way.value-is, way.if-last.is) (sym (pick_no false _ _ tt))
+      | inl way ↦ rw (way.value-is, way.if-last.is) (λ window. sym (pick_yes true _ _ tt))
+      | inr way ↦ rw (way.value-is, way.if-last.is) (λ window. sym (pick_no false _ _ tt))
     ]
 
 pub decode-impl-State-raw-returns-then-left-eq0 {𝓁} : decode-impl-State-raw-returns-then-left-eq0-goal {𝓁}
 decode-impl-State-raw-returns-then-left-eq0 known =
     let m = known.next_block-mode.result in
-    rw known.end-self
-      (raw_ends known.args.input.now known.args.self.old known.args.at.old known.args.self.old.bits known.args.at.new
+    rw (known.end-self, known.end-window)
+      (raw_ends known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old
+          known.args.self.old.bits known.args.at.new
         known.requires.fine.0 known.next_block-mode.result
         (known.requires.fine.1 ∙ ap Mode.Raw known.if-left-eq0.is)
-        (sym (place_in m m known.args.self.old) ∙ known.next_block-mode.ensures.value)
-        (suits_in m m known.args.self.old known.next_block-mode.ensures.easy) known.next_block-mode.ensures.free
+        (sym (place_in m m (join known.args.self.old known.args.window.old)) ∙ known.next_block-mode.ensures.value
+            known.args.window.old)
+        (suits_in m m (join known.args.self.old known.args.window.old)
+            (known.next_block-mode.ensures.easy known.args.window.old)) known.next_block-mode.ensures.free
         (known.end-at, known.requires.at))
 
 pub decode-impl-State-raw-returns {𝓁} : decode-impl-State-raw-returns-goal {𝓁}
 decode-impl-State-raw-returns known =
     let n = known.min-n.result in
-    let same : known.borrow-deref_mut.new ≡ paste known.args.self.old.end known.args.self.old.window
+    let same : known.borrow-put.new ≡ paste known.args.self.old.end known.args.window.old
         (take n (drop known.args.at.old known.args.input.now)) =
-      sym known.deref_mut.ensures.after ∙ known.put.ensures.value
-      ∙ (λ i. paste known.args.self.old.end (known.deref_mut.ensures.before i) (known.split_at-2.ensures.front i))
-      ∙ ap (λ l. paste known.args.self.old.end known.args.self.old.window (take n l)) known.split_at.ensures.rest in
-    rw known.end-self
-      (raw_copies known.args.input.now known.args.self.old known.args.at.old known.args.self.old.bits known.args.at.new
-        known.requires.fine.0 known.args.left n known.borrow-deref_mut.new
+      known.put.ensures.value
+      ∙ ap (paste known.args.self.old.end known.args.window.old)
+          (known.split_at-2.ensures.front ∙ ap (take n) known.split_at.ensures.rest) in
+    rw (known.end-self, known.end-window)
+      (raw_copies known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old
+          known.args.self.old.bits known.args.at.new
+        known.requires.fine.0 known.args.left n known.borrow-put.new
         known.requires.fine.1 (omega, omega) (known.end-at, omega) omega
         known.ranges.input-items
         same)
 
 pub decode-impl-State-symbol-returns-in-Nothing {𝓁} : decode-impl-State-symbol-returns-in-Nothing-goal {𝓁}
 decode-impl-State-symbol-returns-in-Nothing known =
-    rw known.end-self
-      (symbol_nothing known.args.input.now known.args.self.old known.args.at.old known.borrow-symbol-2.new known.args.at.new
+    rw (known.end-self, known.end-window)
+      (symbol_nothing known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old
+          known.borrow-symbol-2.new known.args.at.new
         known.requires.fine.0 known.requires.fine.1
         (subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old known.borrow-symbol-2.new known.args.at.new
-          (literals_of known.args.self.old)) known.in-Nothing.is known.symbol.ensures.value))
+          (literals_of (join known.args.self.old known.args.window.old))) known.in-Nothing.is
+              known.symbol.ensures.value))
 
 pub decode-impl-State-symbol-returns {𝓁} : decode-impl-State-symbol-returns-goal {𝓁}
 decode-impl-State-symbol-returns known =
@@ -66,25 +72,33 @@ decode-impl-State-symbol-returns known =
     let v = known.in-Symbol.field-0 in
     let e = known.requires.fine.1 in
     let fine = known.requires.fine.0 in
-    let room : known.args.self.old.end + 258 ≤ length known.args.self.old.window = omega known.if-len-lt258.is in
+    let room : known.args.self.old.end + 258 ≤ length known.args.window.old = omega known.if-len-lt258.is in
     let read : Reads known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new
-        (literals_of known.args.self.old) v =
+        (literals_of (join known.args.self.old known.args.window.old)) v =
       subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new
-        (literals_of known.args.self.old)) known.in-Symbol.is known.symbol.ensures.value in
-    rw known.end-self (elim known.if-symbol-lt256.branch [
-      | inl way ↦ rw (way.self-mode-is ∙ e, way.self-window-is, way.self-end-is, ← way.deref_mut.ensures.after, way.end-value,
-            way.deref_mut.ensures.before)
-          (literal known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v e read room way.if-symbol-lt256.is)
-      | inr big ↦ rw (big.self-mode-is, big.self-window-is, big.self-end-is) (elim big.if-symbol-eq256.branch [
+        (literals_of (join known.args.self.old known.args.window.old))) known.in-Symbol.is known.symbol.ensures.value in
+    rw (known.end-self, known.end-window) (elim known.if-symbol-lt256.branch [
+      | inl way ↦ rw (way.self-mode-is ∙ e, way.window-is, way.self-end-is)
+          (literal known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old b
+              known.args.at.new fine v e read room way.if-symbol-lt256.is)
+      | inr big ↦ rw (big.self-mode-is, big.window-is, big.self-end-is) (elim big.if-symbol-eq256.branch [
           | inl way ↦ rw way.self-mode-is
-              (block_end known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v e read room way.next_block-mode.result way.if-symbol-eq256.is
-                (sym (place_in way.next_block-mode.result way.next_block-mode.result (to known.args.self.old b known.args.self.old.mode)) ∙ way.next_block-mode.ensures.value)
-                (suits_in way.next_block-mode.result way.next_block-mode.result (to known.args.self.old b known.args.self.old.mode) way.next_block-mode.ensures.easy) way.next_block-mode.ensures.free)
+              (block_end known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old b
+                  known.args.at.new fine v e read room way.next_block-mode.result way.if-symbol-eq256.is
+                (sym (place_in way.next_block-mode.result way.next_block-mode.result
+                    (to (join known.args.self.old known.args.window.old) b known.args.self.old.mode)) ∙
+                        way.next_block-mode.ensures.value known.args.window.old)
+                (suits_in way.next_block-mode.result way.next_block-mode.result
+                    (to (join known.args.self.old known.args.window.old) b known.args.self.old.mode)
+                        (way.next_block-mode.ensures.easy known.args.window.old)) way.next_block-mode.ensures.free)
           | inr more ↦ rw more.self-mode-is (elim more.if-symbol-lt286.branch [
               | inl way ↦ rw way.self-mode-is
-                  (match_starts known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v e read room (omega (more.if-symbol-eq256.is, big.if-symbol-lt256.is)) way.if-symbol-lt286.is)
+                  (match_starts known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old
+                      b known.args.at.new fine v e read room (omega (more.if-symbol-eq256.is, big.if-symbol-lt256.is))
+                          way.if-symbol-lt286.is)
               | inr way ↦ rw way.self-mode-is
-                  (no_symbol known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v e read room way.if-symbol-lt286.is)
+                  (no_symbol known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old b
+                      known.args.at.new fine v e read room way.if-symbol-lt286.is)
             ])
         ])
     ])
@@ -98,14 +112,18 @@ decode-impl-State-head-returns known =
     let took : Takes known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new 3 v =
       subst (TakesNumber known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new 3)
         known.in-Some.is known.number-head.ensures.value in
-    rw known.end-self (elim known.match-head.branch [
+    rw (known.end-self, known.end-window) (elim known.match-head.branch [
       | inl way ↦ rw (way.value-is, way.self-bits-is, way.self-tables-is)
-          (head_stored known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v e took way.in_0.is)
+          (head_stored known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old b
+              known.args.at.new fine v e took way.in_0.is)
       | inr (inl way) ↦ rw (way.value-is, way.self-bits-is, way.self-tables-is)
-          (head_fixed known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v way.borrow-set_fixed.new e took way.in_1.is
+          (head_fixed known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old b
+              known.args.at.new fine v way.borrow-set_fixed.new e took way.in_1.is
             way.set_fixed.ensures.kept way.set_fixed.ensures.ready)
       | inr (inr (inl way)) ↦ rw (way.value-is, way.self-bits-is, way.self-tables-is)
-          (head_counts known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v e took way.in_2.is)
+          (head_counts known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old b
+              known.args.at.new fine v e took way.in_2.is)
       | inr (inr (inr way)) ↦ rw (way.value-is, way.self-bits-is, way.self-tables-is)
-          (head_bad known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v e took (omega way.in_default.is))
+          (head_bad known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old b
+              known.args.at.new fine v e took (omega way.in_default.is))
     ])

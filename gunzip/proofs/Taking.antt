@@ -4,7 +4,7 @@ mod Taking ⦃this_target : ThisTarget⦄ where
 
 from Rattle.gunzip.crate.needs use
     fits-returns-goal, impl-Gunzip-is_complete-returns-clause-no-goal, impl-Gunzip-is_complete-returns-clause-yes-goal,
-    impl-Gunzip-new-returns-goal, impl-State-after_comment-returns-goal, impl-State-after_extra-returns-goal,
+    impl-Gunzip-new-returns-goal, impl-Gunzip-reset-returns-goal, impl-State-after_comment-returns-goal, impl-State-after_extra-returns-goal,
     impl-State-after_name-returns-goal, impl-State-byte-returns-goal, impl-State-start_body-returns-goal
 from Prim.Native.Nat use bit_xor, ℕ, ◌%◌
 from Rattle.crc32.specs use ones, run
@@ -37,6 +37,9 @@ fits-returns known =
 
 pub impl-Gunzip-new-returns {𝓁} : impl-Gunzip-new-returns-goal {𝓁}
 impl-Gunzip-new-returns known = λ file. rw known.new.ensures.value (starts file)
+
+pub impl-Gunzip-reset-returns {𝓁} : impl-Gunzip-reset-returns-goal {𝓁}
+impl-Gunzip-reset-returns known = λ file. rw (known.end-self, known.new-crc.ensures.value) (starts file)
 
 pub impl-State-after_comment-returns {𝓁} : impl-State-after_comment-returns-goal {𝓁}
 impl-State-after_comment-returns known = elim known.if-has.branch [

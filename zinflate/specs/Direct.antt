@@ -1,0 +1,105 @@
+-- Decoding straight into the output, which stands for the window while nothing before it can be reached
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.lemmas.specs.Base use List, ap, drop, inl, inr, length, refl, subst, sym, take, ◌++◌, ◌∙◌, ◌≡◌, ◌⊎◌
+from Rattle.zinflate.specs.Feeding use ends_bad, ends_done, future_follows, sends
+from Rattle.zinflate.specs.Moves use Loaded, prepend, prepend_none
+from Rattle.zinflate.specs.State use Directs, Ended, Fine, Runs_to, Sends, Slides, State, Suits, future
+from Rattle.zinflate.specs.Waits use Waits
+from Rattle.zinflate.specs.Windows use in_window, place_window, slides_moved
+from Rattle.zinflate.types use decode-Flow as Flow, decode-Mode as Mode
+
+pub directs_none : (input : List ℕ) (s : State) (at : ℕ) (out : List ℕ) → Fine s → at ≤ length input
+    → Directs input s at s at out Flow.Go 0
+directs_none input s at out fine inside = record {
+  fine = fine; range = (inside, omega); ends = tt; same = λ more. sym (prepend_none (future s (drop at input ++ more)));
+}
+
+-- Nothing is written, so any window with room for a match will do.
+pub enters : (s : State) (out : List ℕ) → Fine s → s.end ≡ 0 → 258 ≤ length out → Slides s (in_window out 0 s) 258
+enters s out fine none room =
+    slides_moved s out 0 258 fine (omega (fine.inside, none)) (omega, inr (sym none)) (omega room, omega) refl
+
+-- the same for a state that says so itself
+pub entered : (s : State) (out : List ℕ) → Fine s → s.end ≡ 0
+    → in_window out 0 s
+      ≡ record { bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = s.tables; given = s.given;
+          lengths = s.lengths; window = out; end = s.end; sent = s.sent }
+entered s out fine none = λ i. record {
+  bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = s.tables; given = s.given;
+  lengths = s.lengths; window = out; end = sym none i; sent = (let it : 0 ≡ s.sent = omega (fine.inside, none) in it) i;
+}
+
+mod _ (input : List ℕ) (s : State) (at : ℕ) (u t : State) (at' : ℕ) (f : Flow)
+    (inside : at ≤ length input) (start : Slides s u 258) (none : u.sent ≡ 0) (ran : Runs_to input u at t at' f) where
+  -- all handed out
+  abbrev out_all : State
+  out_all = record {
+    bits = t.bits; mode = t.mode; last = t.last; first = t.first; tables = t.tables; given = t.given;
+    lengths = t.lengths; window = t.window; end = t.end; sent = t.sent + t.end;
+  }
+
+  sent_none : t.sent ≡ 0
+  sent_none = ran.follows.sent.0 ∙ none
+
+  sent_all : Sends t out_all t.window 0 t.window t.end
+  sent_all =
+      sends t t.window 0 t.window t.end ran.follows.fine (omega ran.follows.fine.inside) (omega sent_none)
+        (λ less. absurd (omega (less, sent_none))) refl (ap (λ n. take t.end (drop n t.window)) (sym sent_none))
+
+  all_same : (more : List ℕ)
+      → future s (drop at input ++ more) ≡ prepend (take t.end t.window) (future out_all (drop at' input ++ more))
+  all_same more =
+      start.same (drop at input ++ more)
+      ∙ future_follows input u at t at' ran.follows more
+      ∙ sent_all.same (drop at' input ++ more)
+
+  ended : (w : List ℕ) (k : ℕ) (f : Flow) → Runs_to input u at t at' f → Ended input (in_window w k t) at' f
+  ended w k Flow.Go r = tt
+  ended w k Flow.Full r = tt
+  ended w k Flow.Stop r = r.ends
+  ended w k Flow.Short r =
+      (r.ends.0, subst (λ p. Waits p t.bits.word t.bits.count) (place_window t.mode w k t) r.ends.1)
+
+  pub directs : (w : List ℕ) (k : ℕ)
+      → k ≤ t.end × ((32768 ≤ k) ⊎ (k ≡ t.end))
+      → k + 258 ≤ length w
+      → take k w ≡ take k (drop (t.end - k) t.window)
+      → Directs input s at (in_window w k t) at' t.window f t.end
+  directs w k far room kept =
+      let slid = slides_moved out_all w k 258 sent_all.fine (omega sent_none) far (room, omega) kept in
+      record {
+        fine = slid.fine;
+        range = (ran.follows.range.1, ran.follows.fine.inside.1);
+        ends = ended w k f ran;
+        same = λ more. all_same more ∙ ap (prepend (take t.end t.window)) (slid.same (drop at' input ++ more));
+      }
+
+  -- Then no window is needed.
+  pub directs_stops : (w : List ℕ) → f ≡ Flow.Stop → Directs input s at (in_window w 0 t) at' t.window f t.end
+  directs_stops w stop =
+      let stops : (t.mode ≡ Mode.Done) ⊎ (t.mode ≡ Mode.Bad) = (subst (Runs_to input u at t at') stop ran).ends in
+      let fine = ran.follows.fine in
+      let last : State = in_window w 0 t in
+      let easy : (m : Mode) → (m ≡ Mode.Done) ⊎ (m ≡ Mode.Bad) → Suits m last = λ m h. elim h [
+        | inl e ↦ subst (λ m. Suits m last) (sym e) tt
+        | inr e ↦ subst (λ m. Suits m last) (sym e) tt
+      ] in
+      let last_fine : Fine last = record {
+        clean = fine.clean;
+        loaded = subst (λ p. Loaded p t.bits.word t.bits.count) (place_window t.mode w 0 t) fine.loaded;
+        sizes = fine.sizes;
+        inside = (omega, omega);
+        kept = fine.kept;
+        suits = easy t.mode stops;
+      } in
+      let same : (rest : List ℕ) → future out_all rest ≡ future last rest = λ rest. elim stops [
+        | inl e ↦ ends_done out_all sent_all.fine e (omega sent_none) rest ∙ sym (ends_done last last_fine e refl rest)
+        | inr e ↦ ends_bad out_all e rest ∙ sym (ends_bad last e rest)
+      ] in
+      record {
+        fine = last_fine;
+        range = (ran.follows.range.1, fine.inside.1);
+        ends = ended w 0 f ran;
+        same = λ more. all_same more ∙ ap (prepend (take t.end t.window)) (same (drop at' input ++ more));
+      }

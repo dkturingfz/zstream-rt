@@ -1,4 +1,5 @@
-//! The decoder with its window, from which the output is handed out.
+//! The decoder with its window, from which the output is handed out. While nothing before `out` can be reached, `out`
+//! itself is the window.
 
 use bytes::put;
 use common::Code;
@@ -36,12 +37,13 @@ pub struct Progress {
 #[derive(Drop)]
 pub struct Inflate {
     state: State,
-    ghost fine: { specs.Fine state },
+    window: Vec<u8>,
+    ghost fine: { specs.Fine (specs.join state window) },
 }
 
 impl Model for Inflate {
     ghost Value = { List ℕ → Option (List ℕ × List ℕ) };
-    ghost Inflate = { λ state. specs.future state };
+    ghost Inflate = { λ state window. specs.future (specs.join state window) };
 }
 
 impl Inflate {
@@ -57,10 +59,10 @@ impl Inflate {
                 tables: Tables::new(),
                 given: [0; 19],
                 lengths: [0; 316],
-                window: Vec::zeroed(SMALL),
                 end: 0,
                 sent: 0,
             },
+            window: Vec::new(),
         }
     }
 
@@ -86,76 +88,111 @@ impl Inflate {
         ensures status { specs.Stops (length input.now) (length out.new) self.new result }
         ensures leaves { specs.Leaves self.new }
     {
-        self.state.feed(input, out)
+        self.state.feed(&mut self.window, input, out)
     }
 }
 
 impl State {
-    fn feed(&mut self, input: &[u8], out: &mut [u8]) -> Progress
-        requires { specs.Fine self.old }
-        ensures fine { specs.Fine self.new }
+    fn feed(&mut self, window: &mut Vec<u8>, input: &[u8], out: &mut [u8]) -> Progress
+        requires { specs.Fine (specs.join self.old window.old) }
+        ensures fine { specs.Fine (specs.join self.new window.new) }
         ensures read { result.read ≤ length input.now }
         ensures wrote { result.wrote ≤ length out.new }
         ensures same {
             (rest : List ℕ)
-            → specs.future self.old (input.now ++ rest)
+            → specs.future (specs.join self.old window.old) (input.now ++ rest)
               ≡ specs.prepend (take result.wrote out.new)
-                  (specs.future self.new (drop result.read input.now ++ rest))
+                  (specs.future (specs.join self.new window.new) (drop result.read input.now ++ rest))
         }
-        ensures status { specs.Stops (length input.now) (length out.new) (specs.future self.new) result }
+        ensures status {
+            specs.Stops (length input.now) (length out.new) (specs.future (specs.join self.new window.new)) result
+        }
     {
-        let (mut at, mut wrote) = (0, 0);
+        let mut at = 0;
+        let (mut flow, mut wrote) = self.direct(window, input, &mut at, out);
         'turns: loop {
-            wrote += self.send(out, wrote);
+            wrote += self.send(window, out, wrote);
             if self.sent < self.end {
                 return Progress { read: at, wrote, status: Status::NeedOutput };
             }
-            wrote += self.pass(input, &mut at, out, wrote);
-            self.slide(MOST);
-            let flow = self.run(input, &mut at);
-            if self.sent < self.end {
-                continue;
+            match flow {
+                Flow::Short => return Progress { read: at, wrote, status: Status::NeedInput },
+                Flow::Stop => {
+                    let status = match self.mode {
+                        Mode::Done => Status::Done,
+                        _ => Status::Invalid,
+                    };
+                    return Progress { read: at, wrote, status };
+                }
+                _ => {}
             }
-            let status = match flow {
-                Flow::Short => Status::NeedInput,
-                _ => match self.mode {
-                    Mode::Done => Status::Done,
-                    _ => Status::Invalid,
-                },
-            };
-            return Progress { read: at, wrote, status };
+            wrote += self.pass(window, input, &mut at, out, wrote);
+            self.slide(window, MOST);
+            flow = self.run(window.as_mut_slice(), PART, input, &mut at);
         }
     }
 
+    /// Decodes straight into `out` for as long as it can, if no output came before, and gives how much that is. The
+    /// window gets only what a match can reach, and nothing if the stream stops.
+    fn direct(&mut self, window: &mut Vec<u8>, input: &[u8], at: &mut usize, out: &mut [u8]) -> (Flow, usize)
+        requires fine { specs.Fine (specs.join self.old window.old) }
+        requires at { at.old ≤ length input.now }
+        ensures {
+            specs.Directs input.now (specs.join self.old window.old) at.old (specs.join self.new window.new) at.new
+                out.new result.0 result.1
+        }
+    {
+        if self.end > 0 || out.len() < MOST {
+            return (Flow::Go, 0);
+        }
+        let part = out.len();
+        let flow = self.run(out, part, input, at);
+        let wrote = self.end;
+        if let Flow::Stop = flow {
+            self.end = 0;
+            self.sent = 0;
+            return (flow, wrote);
+        }
+        let kept = wrote.min(REACH);
+        if window.len() < kept + MOST {
+            *window = Vec::zeroed(size_for(kept + MOST));
+        }
+        put(window, 0, out.split_at(wrote - kept).1.split_at(kept).0);
+        self.end = kept;
+        self.sent = kept;
+        (flow, wrote)
+    }
+
     /// Hands out what the window has, as far as `out` has room, and gives how much that is.
-    fn send(&mut self, out: &mut [u8], wrote: usize) -> usize
-        requires fine { specs.Fine self.old }
+    fn send(&mut self, window: &[u8], out: &mut [u8], wrote: usize) -> usize
+        requires fine { specs.Fine (specs.join self.old window.now) }
         requires wrote { wrote ≤ length out.old }
-        ensures { specs.Sends self.old self.new out.old wrote out.new result }
+        ensures {
+            specs.Sends (specs.join self.old window.now) (specs.join self.new window.now) out.old wrote out.new result
+        }
     {
         let n = (self.end - self.sent).min(out.len() - wrote);
-        put(out, wrote, self.window.split_at(self.sent).1.split_at(n).0);
+        put(out, wrote, window.split_at(self.sent).1.split_at(n).0);
         self.sent += n;
         n
     }
 
     /// Makes room for `count` bytes in the window, and keeps what a match can reach.
-    fn slide(&mut self, count: usize)
-        requires fine { specs.Fine self.old }
+    fn slide(&mut self, window: &mut Vec<u8>, count: usize)
+        requires fine { specs.Fine (specs.join self.old window.old) }
         requires sent { self.old.sent ≡ self.old.end }
         requires count { 258 ≤ count × count ≤ 32768 }
-        ensures { specs.Slides self.old self.new count }
+        ensures { specs.Slides (specs.join self.old window.old) (specs.join self.new window.new) count }
     {
-        if self.window.len() - self.end < count {
+        if window.len() - self.end < count {
             let kept = self.end.min(REACH);
             let from = self.end - kept;
-            if self.window.len() < WINDOW {
-                let size = if self.window.len() < NEXT && kept + count <= NEXT { NEXT } else { WINDOW };
-                let mut window = Vec::zeroed(size);
-                put(&mut window, 0, self.window.split_at(from).1.split_at(kept).0);
-                self.window = window;
+            if window.len() < WINDOW {
+                let mut wider = Vec::zeroed(size_for(kept + count));
+                put(&mut wider, 0, window.split_at(from).1.split_at(kept).0);
+                *window = wider;
             } else {
-                self.window.copy_within(from..self.end, 0);
+                window.copy_within(from..self.end, 0);
             }
             self.end = kept;
             self.sent = kept;
@@ -164,15 +201,18 @@ impl State {
 
     /// Takes stored blocks from the input straight to `out`, and gives how much that is. The window gets only what a match
     /// can reach.
-    fn pass(&mut self, input: &[u8], at: &mut usize, out: &mut [u8], start: usize) -> usize
-        requires fine { specs.Fine self.old }
+    fn pass(&mut self, window: &mut Vec<u8>, input: &[u8], at: &mut usize, out: &mut [u8], start: usize) -> usize
+        requires fine { specs.Fine (specs.join self.old window.old) }
         requires sent { self.old.sent ≡ self.old.end }
         requires at { at.old ≤ length input.now }
         requires start { start ≤ length out.old }
-        ensures { specs.Passes input.now self.old at.old self.new at.new out.old start out.new result }
+        ensures {
+            specs.Passes input.now (specs.join self.old window.old) at.old (specs.join self.new window.new) at.new
+                out.old start out.new result
+        }
     {
         let Mode::Raw(mut left) = self.mode else { return 0 };
-        self.slide(REACH);
+        self.slide(window, REACH);
         let mut last = self.last;
         let mut wrote = start;
         'blocks: loop {
@@ -192,27 +232,44 @@ impl State {
         self.last = last;
         self.mode = Mode::Raw(left);
         let kept = (wrote - start).min(REACH);
-        put(&mut self.window, self.end, out.split_at(wrote - kept).1.split_at(kept).0);
+        put(window, self.end, out.split_at(wrote - kept).1.split_at(kept).0);
         self.end += kept;
         self.sent = self.end;
         wrote - start
     }
 
-    /// Steps until one can't go on, or until there is a part to hand out.
-    fn run(&mut self, input: &[u8], at: &mut usize) -> Flow
-        requires fine { specs.Fine self.old }
+    /// Steps until one can't go on, or until there are `part` bytes to hand out.
+    fn run(&mut self, window: &mut [u8], part: usize, input: &[u8], at: &mut usize) -> Flow
+        requires fine { specs.Fine (specs.join self.old window.old) }
+        requires part { 0 < part }
         requires at { at.old ≤ length input.now }
-        ensures { specs.Runs_to input.now self.old at.old self.new at.new result }
+        ensures {
+            specs.Runs_to input.now (specs.join self.old window.old) at.old (specs.join self.new window.new) at.new
+                result
+        }
     {
         'steps: loop {
-            self.burst(input, at);
-            self.burst_lengths(input, at);
-            let flow = self.step(input, at);
+            self.bursts(window, part, input, at);
+            let flow = self.step(window, input, at);
             let Flow::Go = flow else { return flow };
-            if self.end - self.sent >= PART {
+            if self.end - self.sent >= part {
                 return Flow::Go;
             }
         }
+    }
+}
+
+/// How large a window is made that has to hold `count` bytes
+fn size_for(count: usize) -> usize
+    requires { count ≤ 65536 }
+    ensures { count ≤ result }
+{
+    if count <= SMALL {
+        SMALL
+    } else if count <= NEXT {
+        NEXT
+    } else {
+        WINDOW
     }
 }
 

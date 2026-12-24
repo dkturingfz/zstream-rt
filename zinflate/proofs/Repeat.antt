@@ -18,7 +18,7 @@ from Rattle.lemmas.specs.TableLaws use run_of_16, run_of_17, run_of_18, run_of_l
 from Rattle.lemmas.specs.Words use pick_no, pick_yes
 from Rattle.zinflate.specs.Arms use
     eq_or, fill_more, other_codes, repeat_few, repeat_last, repeat_more, repeat_no, repeat_short
-from Rattle.zinflate.specs.State use Suits, Takes, TakesNumber
+from Rattle.zinflate.specs.State use join, Suits, Takes, TakesNumber
 
 -- how many bits follow the symbol k, and the least that it stands for
 abbrev Row : (k least bits : ℕ) → Type 0
@@ -41,7 +41,8 @@ decode-impl-State-repeat-number-extra-requires-clause-few known =
               let r = run_of_18 known.args.symbol [] (omega (way.in_default.is, way.not-then-symbol-ge0.branch)) in
               (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
         ] in
-    let few = repeat_few known.args.input.now known.args.self.old known.args.at.old known.args.self.old.bits known.args.at.old known.requires.fine.0
+    let few = repeat_few known.args.input.now (join known.args.self.old known.args.window.now) known.args.at.old
+        known.args.self.old.bits known.args.at.old known.requires.fine.0
       known.args.literals known.args.total known.args.filled known.args.symbol known.requires.fine.1 in
     (omega known.after-if-symbol-ge0.branch, omega (few, row.1))
 
@@ -63,7 +64,9 @@ decode-impl-State-repeat-returns-else-number known =
               (way.value-field-0-is ∙ sym r.1, way.value-field-1-is ∙ sym r.0)
         ] in
     rw known.end-self
-      (repeat_short known.args.input.now known.args.self.old known.args.at.old known.borrow-number-2.new known.args.at.new known.requires.fine.0 known.args.literals known.args.total known.args.filled known.args.symbol known.requires.fine.1
+      (repeat_short known.args.input.now (join known.args.self.old known.args.window.now) known.args.at.old
+          known.borrow-number-2.new known.args.at.new known.requires.fine.0 known.args.literals known.args.total
+              known.args.filled known.args.symbol known.requires.fine.1
         (subst (λ n. TakesNumber known.args.input.now known.args.self.old.bits known.args.at.old known.borrow-number-2.new known.args.at.new n none) row.1
           (subst (TakesNumber known.args.input.now known.args.self.old.bits known.args.at.old known.borrow-number-2.new known.args.at.new known.after-if-symbol-ge0.value-field-1)
             known.in-None.is known.number-extra.ensures.value)))
@@ -92,7 +95,8 @@ decode-impl-State-repeat-returns-then-n-total known =
     let many : known.n.result ≡ run_least known.args.symbol + known.in-Some.field-0 =
       known.n.is ∙ ap (λ l. l + known.in-Some.field-0) row.0 in
     rw known.end-self
-      (repeat_no known.args.input.now known.args.self.old known.args.at.old known.borrow-number-2.new known.args.at.new known.requires.fine.0
+      (repeat_no known.args.input.now (join known.args.self.old known.args.window.now) known.args.at.old
+          known.borrow-number-2.new known.args.at.new known.requires.fine.0
         known.args.literals known.args.total known.args.filled known.args.symbol known.n.result known.in-Some.field-0 known.requires.fine.1 took many
         (elim known.after-if-symbol-eq16-2.branch [
           | inl way ↦ inl (way.if-symbol-eq16.is, way.if-filled-eq0.is)
@@ -131,7 +135,8 @@ value_of k acc v (inr (inr h)) = seventeen_up (eq_or k 17)
 pub decode-impl-State-repeat-set_codes-requires-clause-short {𝓁} : decode-impl-State-repeat-set_codes-requires-clause-short-goal {𝓁}
 decode-impl-State-repeat-set_codes-requires-clause-short known =
     let acc = take known.args.filled known.args.self.old.lengths in
-    let suits = subst (λ m. Suits m known.args.self.old) known.requires.fine.1 known.requires.fine.0.suits in
+    let suits = subst (λ m. Suits m (join known.args.self.old known.args.window.now)) known.requires.fine.1
+        known.requires.fine.0.suits in
     let long : length acc ≡ known.args.filled =
       omega (length-take known.args.filled known.args.self.old.lengths, known.requires.fine.0.sizes, suits.0, suits.1) in
     let value : run_value known.args.symbol acc ≡ known.if-symbol-lt16.length =
@@ -182,7 +187,8 @@ decode-impl-State-repeat-returns known =
     let many : known.n.result ≡ run_least known.args.symbol + known.in-Some.field-0 =
       known.n.is ∙ ap (λ l. l + known.in-Some.field-0) row.0 in
     let acc = take known.args.filled known.args.self.old.lengths in
-    let suits = subst (λ m. Suits m known.args.self.old) known.requires.fine.1 known.requires.fine.0.suits in
+    let suits = subst (λ m. Suits m (join known.args.self.old known.args.window.now)) known.requires.fine.1
+        known.requires.fine.0.suits in
     let long : length acc ≡ known.args.filled =
       omega (length-take known.args.filled known.args.self.old.lengths, known.requires.fine.0.sizes, suits.0, suits.1) in
     let value : run_value known.args.symbol acc ≡ known.if-symbol-lt16.length =
@@ -212,11 +218,13 @@ decode-impl-State-repeat-returns known =
       wrote ∙ ap (λ n. acc ++ replicate n (run_value known.args.symbol acc)) many in
     rw known.end-self (elim known.if-filled-total.branch [
       | inl way ↦ rw (way.value-is, way.self-is)
-          (repeat_more known.args.input.now known.args.self.old known.args.at.old known.borrow-number-2.new known.args.at.new known.requires.fine.0
+          (repeat_more known.args.input.now (join known.args.self.old known.args.window.now) known.args.at.old
+              known.borrow-number-2.new known.args.at.new known.requires.fine.0
             known.args.literals known.args.total known.args.filled known.args.symbol known.n.result known.in-Some.field-0 known.requires.fine.1 took many
             known.loop-i.self-lengths was.1 said first known.if-n-total.is way.if-filled-total.is)
       | inr way ↦ rw (way.value-is, way.self-is ∙ other_codes _ _ way.set_codes.ensures.rest)
-          (repeat_last known.args.input.now known.args.self.old known.args.at.old known.borrow-number-2.new known.args.at.new known.requires.fine.0
+          (repeat_last known.args.input.now (join known.args.self.old known.args.window.now) known.args.at.old
+              known.borrow-number-2.new known.args.at.new known.requires.fine.0
             known.args.literals known.args.total known.args.filled known.args.symbol known.n.result known.in-Some.field-0 known.requires.fine.1 took many
             known.loop-i.self-lengths was.1 said first known.if-n-total.is
             way.borrow-set_codes.new.tables way.set_codes.result way.if-set_codes.value way.set_codes.ensures.kept

@@ -51,6 +51,15 @@ impl Unzlib {
         Unzlib { state: State { mode: Mode::Cmf, sums: Adler32::new(), body: Inflate::new() } }
     }
 
+    /// Starts a new stream, in the same memory.
+    pub fn reset(&mut self)
+        ensures { (input : List ℕ) → self.new input ≡ stream input }
+    {
+        self.state.mode = Mode::Cmf;
+        self.state.sums = Adler32::new();
+        self.state.body.reset();
+    }
+
     /// Goes on with the next bytes of the stream, until these, the room in `out` or the stream runs out.
     pub fn feed(&mut self, input: &[u8], out: &mut [u8]) -> Progress
         ensures read { result.read ≤ length input.now }

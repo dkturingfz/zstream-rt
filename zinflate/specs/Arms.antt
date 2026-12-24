@@ -23,12 +23,12 @@ from Rattle.zinflate.specs.Moves use Loaded
 from Rattle.zinflate.specs.Next use after_block, codes_do, symbol, with_head, with_lengths
 from Rattle.zinflate.specs.Resume use Bad, DistExtra, LenExtra, Place, Raw, Runs, Symbol, Triples
 from Rattle.zinflate.specs.State use
-    Fine, Reads, SameButFirst, SameButCodes, Steps, Suits, Takes, TakesNumber, TakesSymbol, distances_of, literals_of,
-    place, place_of, rank, written
+    State, Fine, Reads, SameButFirst, SameButCodes, Steps, Suits, Takes, TakesNumber, TakesSymbol, distances_of,
+    literals_of, place, place_of, rank, written
 from Rattle.zinflate.specs.Stepping use
     Kept, step_nothing, step_number, step_raw, step_short, step_raw_end, step_stored, step_symbol
 from Rattle.zinflate.types use
-    bits-Bits as Bits, bits-Found as Found, decode-Flow as Flow, decode-Mode as Mode, decode-State as State
+    bits-Bits as Bits, bits-Found as Found, decode-Flow as Flow, decode-Mode as Mode, decode-State as Core
 
 -- the state in another mode, with other bits
 abbrev pub to : State → Bits → Mode → State
@@ -117,20 +117,20 @@ pick_is : {X : Type 0} (c d : Bool) (x y : X) → c ≡ d → pick c x y ≡ pic
 pick_is c d x y e = ap (λ b. pick b x y) e
 
 -- All but the codes is the same, so it is the state with other codes.
-pub other_codes : (s t : State) → SameButCodes s t
+pub other_codes : (s t : Core) → SameButCodes s t
     → t ≡ record { bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = t.tables; given = s.given;
-        lengths = s.lengths; window = s.window; end = s.end; sent = s.sent }
+        lengths = s.lengths; end = s.end; sent = s.sent }
 other_codes s t k = λ i. record {
   bits = k.bits i; mode = k.mode i; last = k.last i; first = k.first i; tables = t.tables; given = k.given i;
-  lengths = k.lengths i; window = k.window i; end = k.ends.0 i; sent = k.ends.1 i;
+  lengths = k.lengths i; end = k.ends.0 i; sent = k.ends.1 i;
 }
 
-pub other_first : (s t : State) → SameButFirst s t
+pub other_first : (s t : Core) → SameButFirst s t
     → t ≡ record { bits = s.bits; mode = s.mode; last = s.last; first = t.first; tables = s.tables; given = s.given;
-        lengths = s.lengths; window = s.window; end = s.end; sent = s.sent }
+        lengths = s.lengths; end = s.end; sent = s.sent }
 other_first s t k = λ i. record {
   bits = k.bits i; mode = k.mode i; last = k.last i; first = t.first; tables = k.tables i; given = k.given i;
-  lengths = k.lengths i; window = k.window i; end = k.ends.0 i; sent = k.ends.1 i;
+  lengths = k.lengths i; end = k.ends.0 i; sent = k.ends.1 i;
 }
 
 -- a list that a loop fills with one value
