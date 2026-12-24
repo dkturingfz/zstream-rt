@@ -1,3 +1,4 @@
 /bazel-*
 /third_party/rattle
 /user.bazelrc
+__pycache__/

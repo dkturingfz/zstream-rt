@@ -41,7 +41,7 @@ stands. `Unzlib`'s reference is `Zlib.stream`, of Rattle's `examples/zlib`.
 | Each byte of a gzip file, and one member after another | Proved, of the model |
 | Each byte of a zlib stream's header and checksum | Proved, of the model |
 | The Rattle code of all six libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
-| The program `//unpack`, against Python's zlib | Tried on random streams with `unpack/differential.py` |
+| The program `//unpack`, against zlib | Tried on random streams with `unpack/differential.py` |
 
 ## Many members
 
@@ -70,6 +70,12 @@ The versions of everything else are in `.bazelversion` and `MODULE.bazel`. A bui
 doesn't hold:
 
     bazel build //symbols //zinflate //gunzip //unzlib //crc32 //adler32
+
+The tests compare `//unpack` with zlib, for each of `gzip`, `zlib` and `raw`, from a seed and for so many seconds. The
+streams are zlib's own and ones that no compressor writes, whole or damaged, and cut into parts at random:
+
+    bazel build //unpack
+    python3 unpack/differential.py bazel-bin/unpack/unpack gzip 1 60
 
 ## Licence
 
