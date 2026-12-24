@@ -10,6 +10,5 @@
 mod bits;
 mod decode;
 mod stream;
-mod table;
 
 pub use stream::{Inflate, Progress, Status};

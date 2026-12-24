@@ -13,22 +13,20 @@ pub mod Shift
 pub mod State
 pub mod Stored
 pub mod Stepping
-pub mod Table
-pub mod Turn
 pub mod Waits
 pub mod Windows
 pub from Burst use Bursts
 pub from Loading use Near
 pub from Moves use prepend
 pub from Next use after_block, codes_do
-pub from Table use Canonical, Filled, Gives, Measured, Quick, Stands, code_lengths, lengths_of, number
+pub from Rattle.common.specs.Codes use Canonical, Measured, lengths_of
 pub from Rattle.format.specs.Deflate use length_code
 pub from Rattle.lemmas.specs.Chained.Huffman use codeless, lone, used, whole
 pub from Rattle.lemmas.specs.Look use At
 pub from Rattle.lemmas.specs.HeaderLaws use AllLe
-pub from Turn use Ready, Starts, Turned, Turns
+pub from Rattle.symbols.specs.Entries use Kept, Ready
 pub from native.List use get_or
 pub from Stored use Opens, Passes
 pub from State use
-    Fine, IsClean, Leaves, Runs_to, SameButBack, SameButCodes, Sends, Slides, Steps, Stops, Suits, TakesNumber, TakesSymbol, rank,
-    future, place_of
+    Fine, IsClean, Leaves, Runs_to, SameButFirst, SameButCodes, Sends, Slides, Steps, Stops, Suits, TakesNumber, TakesSymbol, rank,
+    distances_of, future, literals_of, place_of

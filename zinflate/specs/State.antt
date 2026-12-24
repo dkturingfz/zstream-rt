@@ -1,7 +1,8 @@
 -- How the decoder's fields stand for a place in the stream, and what its functions do in these terms.
 
 from Prim.Native.Nat use ℕ, ◌/◌, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.zinflate.specs.Table use Filled, lengths_of
+from Rattle.common.specs.Codes use Canonical, lengths_of
+from Rattle.symbols.specs.Entries use Kept, Ready
 from Rattle.lemmas.specs.Chained.Deflate use Decoded
 from Rattle.lemmas.specs.Chained.Huffman use decode, words
 from Rattle.lemmas.specs.HeaderLaws use AllLe
@@ -20,7 +21,7 @@ from Rattle.zinflate.specs.Resume use
 from Rattle.zinflate.specs.Waits use Waits
 from Rattle.zinflate.types use
     bits-Bits as Bits, bits-Found as Found, decode-Flow as Flow, decode-Mode as Mode, decode-State as State,
-    table-Kind as Kind, stream-Progress as Progress, stream-Status as Status
+    stream-Progress as Progress, stream-Status as Status
 from native.List use drop, length, take
 from std.List use List, [], ◌++◌
 from std.Logic use ◌⊎◌
@@ -78,6 +79,13 @@ mod _ (input : List ℕ) (b : Bits) (at : ℕ) (b' : Bits) (at' : ℕ) where
 
 -- ---- the state
 
+-- the lengths of a block's two codes
+abbrev pub literals_of : State → List ℕ
+literals_of s = lengths_of s.tables.main.code
+
+abbrev pub distances_of : State → List ℕ
+distances_of s = lengths_of s.tables.back.code
+
 abbrev pub place_of : Mode → State → Place
 place_of Mode.Head s = Head
 place_of Mode.StoredLen s = StoredLen s.last
@@ -87,13 +95,13 @@ place_of Mode.Counts s = Counts s.last
 place_of (Mode.Triples literals total got count) s =
     Triples s.last literals total count (take got s.given)
 place_of (Mode.Runs literals total filled) s =
-    Runs s.last literals total (lengths_of s.back) (take filled s.lengths)
+    Runs s.last literals total (lengths_of s.first) (take filled s.lengths)
 place_of (Mode.RunExtra literals total filled symbol) s =
-    RunExtra s.last literals total (lengths_of s.back) (take filled s.lengths) symbol
-place_of Mode.Symbol s = Symbol s.last (lengths_of s.main) (lengths_of s.back)
-place_of (Mode.LenExtra k) s = LenExtra s.last (lengths_of s.main) (lengths_of s.back) k
-place_of (Mode.Dist len) s = Dist s.last (lengths_of s.main) (lengths_of s.back) len
-place_of (Mode.DistExtra len k) s = DistExtra s.last (lengths_of s.main) (lengths_of s.back) len k
+    RunExtra s.last literals total (lengths_of s.first) (take filled s.lengths) symbol
+place_of Mode.Symbol s = Symbol s.last (literals_of s) (distances_of s)
+place_of (Mode.LenExtra k) s = LenExtra s.last (literals_of s) (distances_of s) k
+place_of (Mode.Dist len) s = Dist s.last (literals_of s) (distances_of s) len
+place_of (Mode.DistExtra len k) s = DistExtra s.last (literals_of s) (distances_of s) len k
 place_of Mode.Done s = Done
 place_of Mode.Bad s = Bad
 
@@ -128,7 +136,7 @@ abbrev pub Sizes : (literals total : ℕ) → Type 0
 Sizes literals total = 257 ≤ literals × literals ≤ 286 × literals < total × total ≤ literals + 30
 
 abbrev pub Codes : State → Type 0
-Codes s = Filled Kind.Main s.main × Filled Kind.Back s.back
+Codes s = Ready s.tables
 
 -- There is room for a match.
 abbrev pub Room : State → Type 0
@@ -141,9 +149,9 @@ Suits (Mode.Raw left) s = s.bits.count ≡ 0 × left < 2 ^ 16
 Suits (Mode.Triples literals total got count) s =
     Sizes literals total × got < count × count ≤ 19 × AllLe 7 (take got s.given)
 Suits (Mode.Runs literals total filled) s =
-    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Filled Kind.Main s.back
+    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Canonical s.first
 Suits (Mode.RunExtra literals total filled symbol) s =
-    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Filled Kind.Main s.back
+    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Canonical s.first
 Suits Mode.Symbol s = Codes s
 Suits (Mode.LenExtra k) s = Codes s × Room s × k ≤ 28
 Suits (Mode.Dist len) s = Codes s × Room s × len ≤ 258
@@ -155,6 +163,7 @@ pub record Fine (s : State) : Type 0 where
   pub loaded : Loaded (place s) s.bits.word s.bits.count
   pub sizes : length s.given ≡ 19 × length s.lengths ≡ 316
   pub inside : s.sent ≤ s.end × s.end ≤ length s.window
+  pub kept : Kept s.tables
   pub suits : Suits s.mode s
 
 -- how many turns a mode may take without a bit
@@ -206,12 +215,12 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) where
 
 -- ---- making codes
 
--- All but the second code is the same.
-pub record SameButBack (s s' : State) : Type 0 where
+-- All but the code length code is the same.
+pub record SameButFirst (s s' : State) : Type 0 where
   pub bits : s'.bits ≡ s.bits
   pub mode : s'.mode ≡ s.mode
   pub last : s'.last ≡ s.last
-  pub main : s'.main ≡ s.main
+  pub tables : s'.tables ≡ s.tables
   pub given : s'.given ≡ s.given
   pub lengths : s'.lengths ≡ s.lengths
   pub window : s'.window ≡ s.window
@@ -222,6 +231,7 @@ pub record SameButCodes (s s' : State) : Type 0 where
   pub bits : s'.bits ≡ s.bits
   pub mode : s'.mode ≡ s.mode
   pub last : s'.last ≡ s.last
+  pub first : s'.first ≡ s.first
   pub given : s'.given ≡ s.given
   pub lengths : s'.lengths ≡ s.lengths
   pub window : s'.window ≡ s.window

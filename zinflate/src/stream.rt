@@ -1,10 +1,11 @@
 //! The decoder with its window, from which the output is handed out.
 
 use bytes::put;
+use common::Code;
 use core::marker::Model;
 use crate::bits::Bits;
 use crate::decode::{Flow, MOST, Mode, NEXT, PART, SMALL, State, WINDOW};
-use crate::table::Table;
+use symbols::Tables;
 
 ghost { from Rattle.format.specs.Deflate use inflate };
 
@@ -52,8 +53,8 @@ impl Inflate {
                 bits: Bits { word: 0, count: 0 },
                 mode: Mode::Head,
                 last: false,
-                main: Table::new(),
-                back: Table::new(),
+                first: Code::new(),
+                tables: Tables::new(),
                 given: [0; 19],
                 lengths: [0; 316],
                 window: Vec::zeroed(SMALL),

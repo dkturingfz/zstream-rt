@@ -2,8 +2,8 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
 from Rattle.lemmas.specs.Base use
-    List, [], ap, drop, drop-drop, drop_at, get_elem?, length, length-append, length-drop, length-take, some, sym,
-    take, take_at, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌
+    List, [], ap, drop, drop-drop, drop_at, get_elem?, length, length-append, length-drop, length-take, some, sym, take,
+    take_at, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌
 from Rattle.zinflate.specs.Feeding use take_two
 from std.Option use none-ne-some, some-injective
 

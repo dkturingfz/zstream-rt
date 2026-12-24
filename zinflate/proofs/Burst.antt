@@ -1,0 +1,194 @@
+-- Many symbols or lengths at once
+from RattleGenerated.Prelude use ThisTarget
+mod Burst ⦃this_target : ThisTarget⦄ where
+
+from Rattle.zinflate.crate.needs use
+    bits-split-overflow_sub-result-goal, bits-split-returns-goal, decode-impl-State-burst-returns-goal,
+    decode-impl-State-burst-symbols-bits-requires-clause-reads-goal, decode-impl-State-burst-at-split_at_mut-requires,
+    decode-impl-State-burst_lengths-lengths-init-goal, decode-impl-State-burst_lengths-lengths-preserved-goal,
+    decode-impl-State-burst_lengths-returns-goal
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use bit_and, bit_or
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Sequences.Slice use Gets
+from Rattle.lemmas.specs.Base use
+    List, Option, ap, drop, inl, inr, length, length-drop, length-take, length-append, take-append-le, take-take, ◌≢◌,
+    none, pow_pos, refl, set, subst, sym, take, ◌∙◌, ◌≡◌, ◌++◌, ◌∷◌, []
+from Rattle.lemmas.specs.HeaderLaws use All-append, AllLe
+from Rattle.lemmas.specs.Ops use read
+from Rattle.lemmas.specs.Look use At, At-short
+from Rattle.zinflate.specs.Arms use set_take
+from Rattle.zinflate.specs.Burst use
+    Begun, Held, burst_ends, held_ends, held_load, held_starts, held_step, one_shifted, reads_here
+from Rattle.zinflate.specs.Lengths use length_taken
+from Rattle.zinflate.specs.Resume use Place, Runs, resume
+from Rattle.zinflate.specs.Buffer use ahead
+from Rattle.zinflate.specs.State use Suits, place_of, rank, written
+from Rattle.common.specs.Codes use lengths_of
+from Rattle.zinflate.types use decode-Mode as Mode, decode-State as State
+from native.Bits use bit_and-two-pow-sub-one
+from native.List use length-set
+
+
+pub bits-split-overflow_sub-result {𝓁} : bits-split-overflow_sub-result-goal {𝓁}
+bits-split-overflow_sub-result known =
+    let k = known.args.k in
+    omega (one_shifted k known.requires.short, pow_pos k)
+
+pub bits-split-returns {𝓁} : bits-split-returns-goal {𝓁}
+bits-split-returns known =
+    let k = known.args.k in
+    (ap (λ y. bit_and known.args.word (y - 1)) (one_shifted k known.requires.short)
+      ∙ bit_and-two-pow-sub-one k known.args.word, refl)
+
+-- ---- eight bytes more
+
+mod _ (input : List ℕ) (start : State) (at0 at w c : ℕ) (p : Place) (out : List ℕ) (held : Held input start at0 p out w c at)
+    (rest next : List ℕ) (is : rest ≡ drop at input)
+    (gets : (8 ≤ length rest) × (next ≡ take 8 rest))
+    (x : ℕ) (bytes : little_endian 8 x ≡ next)
+  where
+  loaded : Held input start at0 p out (bit_or w (x * 2 ^ c % 2 ^ 64)) (56 + c % 8) (at + (63 - c) / 8)
+  loaded = held_load input start at0 p out w c at held x (bytes ∙ gets.1 ∙ ap (take 8) is)
+    (omega (gets.0, ap length is, length-drop at input, held.place))
+
+-- ---- burst
+
+begun {𝓁} : (known : decode-impl-State-burst-at-split_at_mut-requires {𝓁})
+    → known.args.self.old.bits.count ≢ 0
+    → Begun known.args.input.now known.args.self.old.bits.word known.args.self.old.bits.count known.args.at.old
+begun known some = elim known.not-then-count-gt0.branch [
+    | inl way ↦ absurd (some (omega way.if-count-gt0.is))
+    | inr way ↦
+        let got = (read known.args.input.now (known.args.at.old - 1) way.element-input.value way.element-input.is).1 in
+        (omega way.if-at-eq0.is, known.requires.at, omega (got, way.ranges-input.value),
+          way.if-word-input.is ∙ ap (λ x. x / 2 ^ (8 - known.args.self.old.bits.count)) (sym got))
+  ]
+
+pub decode-impl-State-burst-symbols-bits-requires-clause-reads {𝓁} : decode-impl-State-burst-symbols-bits-requires-clause-reads-goal {𝓁}
+decode-impl-State-burst-symbols-bits-requires-clause-reads known =
+    reads_here known.args.input.now known.args.self.old known.args.at.old known.requires.fine known.in-Symbol.is
+      known.if-count-ge8.is known.requires.at (begun known.at-split_at_mut-requires)
+
+pub decode-impl-State-burst-returns {𝓁} : decode-impl-State-burst-returns-goal {𝓁}
+decode-impl-State-burst-returns known =
+    let s = known.args.self.old in
+    let room = known.min-room.result in
+    let front = known.borrow-symbols.new in
+    let old = known.deref_mut.ensures.before in
+    let starts : take s.end known.split_at_mut.result.0.old ≡ written s =
+      ap (take s.end) (known.split_at_mut.ensures.front ∙ ap (take room) old) ∙ take-take s.end room s.window known.if-room-end.is in
+    let window : known.borrow-deref_mut.new ≡ front ++ drop room s.window =
+      sym known.deref_mut.ensures.after ∙ known.split_at_mut.ensures.writes_back
+      ∙ λ i. known.end-value.0 i ++ (known.end-value.1.0 ∙ known.split_at_mut.ensures.rest ∙ ap (drop room) old) i in
+    let long : length front ≡ length (take room s.window) =
+      known.borrow-symbols.length ∙ ap length (known.split_at_mut.ensures.front ∙ ap (take room) old) in
+    let size : length known.borrow-deref_mut.new ≡ length s.window =
+      omega (ap length window, length-append front (drop room s.window), long, length-take room s.window,
+        length-drop room s.window) in
+    let went = known.symbols-bits.ensures.value in
+    rw (known.end-self, known.end-at, known.split.ensures.value.0, known.left.is)
+      (burst_ends known.args.input.now s known.args.at.old known.requires.fine known.in-Symbol.is known.if-count-ge8.is
+        known.requires.at (begun known.at-split_at_mut-requires) known.borrow-deref_mut.new front
+        known.symbols-bits.result (rw starts at went) size
+        (omega (size, ap length window, length-append front (drop room s.window)))
+        (ap (take known.symbols-bits.result.1) window
+          ∙ take-append-le known.symbols-bits.result.1 front (drop room s.window) (went []).2.1))
+
+-- ---- burst_lengths
+
+pub decode-impl-State-burst_lengths-lengths-init {𝓁} : decode-impl-State-burst_lengths-lengths-init-goal {𝓁}
+decode-impl-State-burst_lengths-lengths-init known =
+    let s = known.args.self.old in
+    let fine = known.requires.fine in
+    let suits = subst (λ (m : Mode). Suits m s) known.in-Runs.is fine.suits in
+    (subst (λ (p : Place). Held known.args.input.now s known.args.at.old p (written s) s.bits.word s.bits.count known.args.at.old)
+        (ap (λ (m : Mode). place_of m s) known.in-Runs.is)
+        (held_starts known.args.input.now s known.args.at.old fine.clean known.if-left-ge8.is known.requires.at),
+      suits.2, fine.sizes.1, suits.1)
+
+pub decode-impl-State-burst_lengths-lengths-preserved {𝓁} : decode-impl-State-burst_lengths-lengths-preserved-goal {𝓁}
+decode-impl-State-burst_lengths-lengths-preserved known =
+    let input = known.args.input.now in
+    let start = known.args.self.old in
+    let at0 = known.args.at.old in
+    let literals = known.in-Runs.field-0 in
+    let total = known.in-Runs.field-1 in
+    let was = known.lengths.invariant in
+    let filled = known.lengths.filled in
+    let lengths = known.lengths.self-lengths in
+    let acc = take filled lengths in
+    let cs = lengths_of start.first in
+    let out = written start in
+    let p = Runs start.last literals total cs acc in
+    let now = known.if-left-lt15 in
+    let suits = subst (λ (m : Mode). Suits m start) known.in-Runs.is known.requires.fine.suits in
+    let more = known.lengths-test.is in
+    let long : length acc ≡ filled = omega (length-take filled lengths, was.2, more, suits.0) in
+    let held : Held input start at0 p out now.word now.left now.at × 15 ≤ now.left = elim now.branch [
+      | inl way ↦
+          let gets = subst (Gets (8 ≤ length way.split_at.result.1.now) (λ it.
+              (it.0.now ≡ take 8 way.split_at.result.1.now) × (it.1.now ≡ drop 8 way.split_at.result.1.now)))
+            way.in-Some.is way.split_first_chunk-next.ensures.value in
+          rw (way.at-is, way.word-is, way.left-is, way.word.is, way.left.is)
+            (loaded input start at0 known.lengths.at known.lengths.word known.lengths.left p out was.0
+              way.split_at.result.1.now way.in-Some.field-0.0.now way.split_at.ensures.rest (gets.0, gets.1.0)
+              way.from_le_bytes.result way.from_le_bytes.ensures.value.1,
+              omega)
+      | inr way ↦ rw (way.at-is, way.word-is, way.left-is) (was.0, way.if-left-lt15.is)
+    ] in
+    let v = known.find-symbol.result.0 in
+    let n = known.find-symbol.result.1 in
+    let found : At cs v n now.word = known.find-symbol.ensures.some (omega known.if-length-eq0.is) in
+    let code = suits.3.code in
+    let few : n ≤ now.left = omega (At-short cs v n now.word code found, held.1) in
+    let added : take known.filled.result (set lengths filled v) ≡ acc ++ [ v ] =
+      ap (λ n. take n (set lengths filled v)) known.filled.is
+      ∙ set_take lengths filled v (omega (was.2, more, suits.0)) in
+    let step = held_step input start at0 p out now.word now.left now.at held.0
+      (Runs start.last literals total cs (acc ++ [ v ])) out known.word.result known.left.result
+      (omega known.left.is)
+      (known.word.is ∙ ap (λ k. now.word / 2 ^ k) (omega (known.left.is, few)))
+      (λ rest. length_taken start.last literals total cs code out acc now.word now.left v n found few
+          (omega known.if-symbol-ge16.is) (omega (long, more)) rest
+        ∙ λ i. resume (Runs start.last literals total cs (acc ++ [ v ])) out (ahead (sym known.word.is i) (sym known.left.is i) rest)) in
+    (subst (λ l. Held input start at0 (Runs start.last literals total cs l) out known.word.result known.left.result now.at)
+        (sym added) step,
+      subst (AllLe 15) (sym added) (All-append 15 acc [ v ] was.1 (omega known.if-symbol-ge16.is, tt)),
+      length-set lengths filled v ∙ was.2,
+      omega (known.filled.is, more))
+
+pub decode-impl-State-burst_lengths-returns {𝓁} : decode-impl-State-burst_lengths-returns-goal {𝓁}
+decode-impl-State-burst_lengths-returns known =
+    let input = known.args.input.now in
+    let start = known.args.self.old in
+    let at0 = known.args.at.old in
+    let literals = known.in-Runs.field-0 in
+    let total = known.in-Runs.field-1 in
+    let was = known.lengths.invariant in
+    let p = Runs start.last literals total (lengths_of start.first) (take known.lengths.filled known.lengths.self-lengths) in
+    let out = written start in
+    let end = known.after-lengths in
+    let fine = known.requires.fine in
+    let suits = subst (λ (m : Mode). Suits m start) known.in-Runs.is fine.suits in
+    let held : Held input start at0 p out end.word end.left end.at = elim end.branch [
+      | inl way ↦ rw (way.at-is, way.word-is, way.left-is) was.0
+      | inr way' ↦ elim way' [
+          | inl way ↦ rw (way.at-is, way.word-is, way.left-is) (elim way.if-left-lt15.branch [
+              | inl load ↦
+                  let gets = subst (Gets (8 ≤ length load.split_at.result.1.now) (λ it.
+                      (it.0.now ≡ take 8 load.split_at.result.1.now) × (it.1.now ≡ drop 8 load.split_at.result.1.now)))
+                    load.in-Some.is load.split_first_chunk-next.ensures.value in
+                  rw (load.at-is, load.word-is, load.left-is, load.word.is, load.left.is)
+                    (loaded input start at0 known.lengths.at known.lengths.word known.lengths.left p out was.0
+                      load.split_at.result.1.now load.in-Some.field-0.0.now load.split_at.ensures.rest (gets.0, gets.1.0)
+                      load.from_le_bytes.result load.from_le_bytes.ensures.value.1)
+              | inr load ↦ rw (load.at-is, load.word-is, load.left-is) was.0
+            ])
+          | inr way ↦ rw (way.at-is, way.word-is, way.left-is) was.0
+        ]
+    ] in
+    rw (known.end-self, known.end-at, known.split.ensures.value.0)
+      (held_ends input start at0 p out end.word end.left end.at held _ fine known.if-left-ge8.is refl refl refl refl
+        (fine.sizes.0, was.2) (refl, omega, fine.inside.1) fine.kept
+        (suits.0, was.3, was.1, suits.3) (ap rank (sym known.in-Runs.is)))

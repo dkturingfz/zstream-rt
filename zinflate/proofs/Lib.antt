@@ -3,13 +3,12 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Bits
 pub mod Blocks
+pub mod Burst
 pub mod Codes
 pub mod Repeat
 pub mod Step
 pub mod Stored
 pub mod Stream
-pub mod Table
-pub mod Turn
 
 from Rattle.core.specs.Lemmas.Auto use auto
 

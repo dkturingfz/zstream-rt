@@ -219,7 +219,7 @@ decode-impl-State-repeat-returns known =
           (repeat_last known.args.input.now known.args.self.old known.args.at.old known.borrow-number-2.new known.args.at.new known.requires.fine.0
             known.args.literals known.args.total known.args.filled known.args.symbol known.n.result known.in-Some.field-0 known.requires.fine.1 took many
             known.loop-i.self-lengths was.1 said first known.if-n-total.is
-            way.borrow-set_codes.new.main way.borrow-set_codes.new.back way.set_codes.result way.if-set_codes.value
+            way.borrow-set_codes.new.tables way.set_codes.result way.if-set_codes.value way.set_codes.ensures.kept
             (omega way.if-filled-total.is) way.set_codes.ensures.does way.set_codes.ensures.codes
             (elim way.if-set_codes.branch [
               | inl one ↦ rw (one.value-is, one.if-set_codes.is) (sym (pick_yes true _ _ tt))

@@ -3,21 +3,17 @@ from RattleGenerated.Prelude use ThisTarget
 mod Blocks ⦃this_target : ThisTarget⦄ where
 
 from Rattle.zinflate.crate.needs use
-    decode-impl-State-next_block-returns-goal, decode-impl-State-head-set-requires-clause-few-goal,
-    decode-impl-State-head-set-requires-clause-short-goal, decode-impl-State-head-set-in_1-requires-clause-few-goal,
-    decode-impl-State-head-set-in_1-requires-clause-short-goal, decode-impl-State-head-returns-goal,
+    decode-impl-State-next_block-returns-goal, decode-impl-State-head-returns-goal,
     decode-impl-State-raw-returns-then-left-eq0-goal, decode-impl-State-raw-returns-goal,
     decode-impl-State-symbol-returns-in-Nothing-goal, decode-impl-State-symbol-returns-goal
 from native.List use drop, length, take
 from Prim.Native.Nat use ◌+◌, ◌≤◌
-from Rattle.zinflate.specs.Table use lengths_of
 from Rattle.lemmas.specs.Paste use paste
 from Rattle.lemmas.specs.Words use pick_no, pick_yes
 from Rattle.zinflate.specs.Arms use
     block_end, head_bad, head_counts, head_fixed, head_stored, literal, match_starts, no_symbol, place_in, raw_copies,
     raw_ends, suits_in, symbol_nothing, to
-from Rattle.zinflate.specs.Making use fixed_room, fixed_short, fixed_size
-from Rattle.zinflate.specs.State use Reads, Takes, TakesNumber, TakesSymbol
+from Rattle.zinflate.specs.State use Reads, Takes, TakesNumber, TakesSymbol, literals_of
 from Rattle.zinflate.types use decode-Mode as Mode
 from std.Bool use false, true
 from std.Logic use inl, inr
@@ -62,7 +58,7 @@ decode-impl-State-symbol-returns-in-Nothing known =
       (symbol_nothing known.args.input.now known.args.self.old known.args.at.old known.borrow-symbol-2.new known.args.at.new
         known.requires.fine.0 known.requires.fine.1
         (subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old known.borrow-symbol-2.new known.args.at.new
-          (lengths_of known.args.self.old.main)) known.in-Nothing.is known.symbol.ensures.value))
+          (literals_of known.args.self.old)) known.in-Nothing.is known.symbol.ensures.value))
 
 pub decode-impl-State-symbol-returns {𝓁} : decode-impl-State-symbol-returns-goal {𝓁}
 decode-impl-State-symbol-returns known =
@@ -72,9 +68,9 @@ decode-impl-State-symbol-returns known =
     let fine = known.requires.fine.0 in
     let room : known.args.self.old.end + 258 ≤ length known.args.self.old.window = omega known.if-len-lt258.is in
     let read : Reads known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new
-        (lengths_of known.args.self.old.main) v =
+        (literals_of known.args.self.old) v =
       subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new
-        (lengths_of known.args.self.old.main)) known.in-Symbol.is known.symbol.ensures.value in
+        (literals_of known.args.self.old)) known.in-Symbol.is known.symbol.ensures.value in
     rw known.end-self (elim known.if-symbol-lt256.branch [
       | inl way ↦ rw (way.self-mode-is ∙ e, way.self-window-is, way.self-end-is, ← way.deref_mut.ensures.after, way.end-value,
             way.deref_mut.ensures.before)
@@ -103,28 +99,13 @@ decode-impl-State-head-returns known =
       subst (TakesNumber known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new 3)
         known.in-Some.is known.number-head.ensures.value in
     rw known.end-self (elim known.match-head.branch [
-      | inl way ↦ rw (way.value-is, way.self-bits-is, way.self-main-is, way.self-back-is)
+      | inl way ↦ rw (way.value-is, way.self-bits-is, way.self-tables-is)
           (head_stored known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v e took way.in_0.is)
-      | inr (inl way) ↦ rw (way.value-is, way.self-bits-is, way.self-main-is, way.self-back-is)
-          (head_fixed known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v way.borrow-set.new way.borrow-set-in_1.new e took way.in_1.is
-            (way.set.ensures.filled (rw way.fixed_lengths.ensures.value fixed_room.0),
-              way.set.ensures.lengths ∙ way.fixed_lengths.ensures.value)
-            (way.set-in_1.ensures.filled (rw way.fixed_distances.ensures.value fixed_room.1),
-              way.set-in_1.ensures.lengths ∙ way.fixed_distances.ensures.value))
-      | inr (inr (inl way)) ↦ rw (way.value-is, way.self-bits-is, way.self-main-is, way.self-back-is)
+      | inr (inl way) ↦ rw (way.value-is, way.self-bits-is, way.self-tables-is)
+          (head_fixed known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v way.borrow-set_fixed.new e took way.in_1.is
+            way.set_fixed.ensures.kept way.set_fixed.ensures.ready)
+      | inr (inr (inl way)) ↦ rw (way.value-is, way.self-bits-is, way.self-tables-is)
           (head_counts known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v e took way.in_2.is)
-      | inr (inr (inr way)) ↦ rw (way.value-is, way.self-bits-is, way.self-main-is, way.self-back-is)
+      | inr (inr (inr way)) ↦ rw (way.value-is, way.self-bits-is, way.self-tables-is)
           (head_bad known.args.input.now known.args.self.old known.args.at.old b known.args.at.new fine v e took (omega way.in_default.is))
     ])
-
-pub decode-impl-State-head-set-requires-clause-few {𝓁} : decode-impl-State-head-set-requires-clause-few-goal {𝓁}
-decode-impl-State-head-set-requires-clause-few known = rw known.fixed_lengths.ensures.value (omega fixed_size.0)
-
-pub decode-impl-State-head-set-requires-clause-short {𝓁} : decode-impl-State-head-set-requires-clause-short-goal {𝓁}
-decode-impl-State-head-set-requires-clause-short known = rw known.fixed_lengths.ensures.value fixed_short.0
-
-pub decode-impl-State-head-set-in_1-requires-clause-few {𝓁} : decode-impl-State-head-set-in_1-requires-clause-few-goal {𝓁}
-decode-impl-State-head-set-in_1-requires-clause-few known = rw known.fixed_distances.ensures.value (omega fixed_size.1)
-
-pub decode-impl-State-head-set-in_1-requires-clause-short {𝓁} : decode-impl-State-head-set-in_1-requires-clause-short-goal {𝓁}
-decode-impl-State-head-set-in_1-requires-clause-short known = rw known.fixed_distances.ensures.value fixed_short.1

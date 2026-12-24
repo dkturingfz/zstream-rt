@@ -11,17 +11,17 @@ from Rattle.zinflate.crate.needs use
     decode-impl-State-step-returns-in-Dist-goal, decode-impl-State-step-overflow_add-distance-goal,
     decode-impl-State-step-returns-in-DistExtra-goal
 from Prim.Native.Nat use ◌+◌, ◌≤◌
-from Rattle.zinflate.specs.Table use lengths_of
+from Rattle.common.specs.Codes use lengths_of
 from Rattle.format.specs.Deflate use copy_back
 from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
-from Rattle.lemmas.specs.Base use ap, false, inl, inr, length, pow_mono, refl, set, subst, sym, take, true, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.Base use ap, false, inl, inr, length, pow_mono, set, subst, sym, take, true, ◌∙◌, ◌≡◌
 from Rattle.lemmas.specs.HeaderLaws use All-append, AllLe
 from Rattle.lemmas.specs.TableLaws use length_bounds
 from Rattle.lemmas.specs.Words use pick_no, pick_yes
 from Rattle.zinflate.specs.Arms use
-    copy_no, copy_yes, counts_no, counts_yes, dist_no, dist_nothing, dist_yes, given_more, len_extra, other_back,
+    copy_no, copy_yes, counts_no, counts_yes, dist_no, dist_nothing, dist_yes, given_more, len_extra, other_first,
     runs_nothing, runs_symbol, set_take, stored_len, stored_no, stored_yes, triples_last, triples_more
-from Rattle.zinflate.specs.State use Reads, Suits, Takes, TakesNumber, TakesSymbol
+from Rattle.zinflate.specs.State use Reads, Suits, Takes, TakesNumber, TakesSymbol, distances_of
 
 pub decode-impl-State-step-returns-in-StoredLen {𝓁} : decode-impl-State-step-returns-in-StoredLen-goal {𝓁}
 decode-impl-State-step-returns-in-StoredLen known =
@@ -84,9 +84,9 @@ decode-impl-State-step-returns-in-Triples known =
     rw known.end-self (elim known.if-got-count.branch [
       | inl way ↦ rw (way.value-is, way.self-is)
           (triples_more known.args.input.now known.args.self.old known.args.at.old b known.args.at.new known.requires.fine t.field-0 t.field-1 t.field-2 t.field-3 v t.is took way.if-got-count.is)
-      | inr way ↦ rw (way.value-is, way.self-is ∙ other_back _ _ way.set_first.ensures.rest)
+      | inr way ↦ rw (way.value-is, way.self-is ∙ other_first _ _ way.set_first.ensures.rest)
           (triples_last known.args.input.now known.args.self.old known.args.at.old b known.args.at.new known.requires.fine t.field-0 t.field-1 t.field-2 t.field-3 v t.is took
-            way.borrow-set_first.new.back way.set_first.result (omega way.if-got-count.is)
+            way.borrow-set_first.new.first way.set_first.result (omega way.if-got-count.is)
             way.set_first.ensures.whole way.set_first.ensures.code way.if-set_first.value
             (elim way.if-set_first.branch [
               | inl one ↦ rw (one.value-is, one.if-set_first.is) (sym (pick_yes true _ _ tt))
@@ -99,14 +99,14 @@ decode-impl-State-step-returns-in-Nothing known =
     let b = known.borrow-symbol-in-Runs.new in
     rw known.end-self
       (runs_nothing known.args.input.now known.args.self.old known.args.at.old b known.args.at.new known.requires.fine known.in-Runs.field-0 known.in-Runs.field-1 known.in-Runs.field-2 known.in-Runs.is
-        (subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (lengths_of known.args.self.old.back)) known.in-Nothing.is known.symbol.ensures.value))
+        (subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (lengths_of known.args.self.old.first)) known.in-Nothing.is known.symbol.ensures.value))
 
 pub decode-impl-State-step-returns-in-Runs {𝓁} : decode-impl-State-step-returns-in-Runs-goal {𝓁}
 decode-impl-State-step-returns-in-Runs known =
     let b = known.borrow-symbol-in-Runs.new in
     let v = known.in-Symbol.field-0 in
-    let read : Reads known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (lengths_of known.args.self.old.back) v =
-      subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (lengths_of known.args.self.old.back)) known.in-Symbol.is known.symbol.ensures.value in
+    let read : Reads known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (lengths_of known.args.self.old.first) v =
+      subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (lengths_of known.args.self.old.first)) known.in-Symbol.is known.symbol.ensures.value in
     rw known.end-self (runs_symbol known.args.input.now known.args.self.old known.args.at.old b known.args.at.new known.requires.fine known.in-Runs.field-0 known.in-Runs.field-1 known.in-Runs.field-2 v known.in-Runs.is read)
 
 pub decode-impl-State-step-overflow_add-mode-in-LenExtra {𝓁} : decode-impl-State-step-overflow_add-mode-in-LenExtra-goal {𝓁}
@@ -138,14 +138,14 @@ decode-impl-State-step-returns-in-Nothing-2 known =
     let b = known.borrow-symbol-in-Dist-2.new in
     rw known.end-self
       (dist_nothing known.args.input.now known.args.self.old known.args.at.old b known.args.at.new known.requires.fine known.in-Dist.field-0 known.in-Dist.is
-        (subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (lengths_of known.args.self.old.back)) known.in-Nothing-symbol.is known.symbol-in-Dist.ensures.value))
+        (subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (distances_of known.args.self.old)) known.in-Nothing-symbol.is known.symbol-in-Dist.ensures.value))
 
 pub decode-impl-State-step-returns-in-Dist {𝓁} : decode-impl-State-step-returns-in-Dist-goal {𝓁}
 decode-impl-State-step-returns-in-Dist known =
     let b = known.borrow-symbol-in-Dist-2.new in
     let v = known.in-Symbol-symbol.field-0 in
-    let read : Reads known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (lengths_of known.args.self.old.back) v =
-      subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (lengths_of known.args.self.old.back)) known.in-Symbol-symbol.is known.symbol-in-Dist.ensures.value in
+    let read : Reads known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (distances_of known.args.self.old) v =
+      subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (distances_of known.args.self.old)) known.in-Symbol-symbol.is known.symbol-in-Dist.ensures.value in
     rw known.end-self (elim known.if-symbol-lt30.branch [
       | inl way ↦ rw way.value-is (dist_yes known.args.input.now known.args.self.old known.args.at.old b known.args.at.new known.requires.fine known.in-Dist.field-0 v known.in-Dist.is read way.if-symbol-lt30.is)
       | inr way ↦ rw way.value-is (dist_no known.args.input.now known.args.self.old known.args.at.old b known.args.at.new known.requires.fine known.in-Dist.field-0 v known.in-Dist.is read (omega way.if-symbol-lt30.is))

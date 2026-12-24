@@ -2,11 +2,10 @@
 
 use bytes::put;
 use common::{
-    copy, copy_exact, copy_short, distance_base, distance_extra, fixed_distances, fixed_lengths, length_base,
-    length_extra, order,
+    Code, SLACK, copy_exact, distance_base, distance_extra, length_base, length_extra, order,
 };
 use crate::bits::{Bits, Found, split};
-use crate::table::{Kind, Table, is_literal, number};
+use symbols::{Tables, symbols};
 
 /// What the next bits are.
 #[derive(Clone, Copy)]
@@ -50,9 +49,6 @@ pub const WINDOW: usize = 5 << 15;
 pub const PART: usize = 1 << 14;
 /// The longest match
 pub const MOST: usize = 258;
-/// Three literals and a match, which may be copied with up to 64 bytes more
-const ROOM: usize = MOST + 67;
-
 #[derive(Clone, Copy)]
 pub enum Flow {
     Go,
@@ -70,10 +66,10 @@ pub struct State {
     pub mode: Mode,
     /// Whether this is the last block
     pub last: bool,
-    /// The literal/length code
-    pub main: Table,
-    /// The distance code. While a header is read, the code length code.
-    pub back: Table,
+    /// The code length code
+    pub first: Code,
+    /// The block's codes
+    pub tables: Tables,
     /// The lengths of the code length code, in the order of the header
     pub given: [u8; 19],
     pub lengths: [u8; 316],
@@ -127,7 +123,7 @@ impl State {
                 return Flow::Go;
             }
             Mode::Runs(literals, total, filled) => {
-                match self.bits.symbol(&self.back.code, input, at) {
+                match self.bits.symbol(&self.first, input, at) {
                     Found::Symbol(symbol) => self.mode = Mode::RunExtra(literals, total, filled, symbol),
                     Found::Short => return Flow::Short,
                     Found::Nothing => {
@@ -149,7 +145,7 @@ impl State {
                 return Flow::Go;
             }
             Mode::Dist(len) => {
-                match self.bits.symbol(&self.back.code, input, at) {
+                match self.bits.symbol(&self.tables.back.code, input, at) {
                     Found::Symbol(symbol) => {
                         self.mode = if symbol < 30 { Mode::DistExtra(len, symbol) } else { Mode::Bad };
                     }
@@ -186,108 +182,23 @@ impl State {
         ensures { specs.Bursts input.now self.old at.old self.new at.new }
     {
         let Mode::Symbol = self.mode else { return };
-        let (mut word, mut left) = (self.bits.word, self.bits.count);
-        if left >= 8 {
+        let Bits { word, count } = self.bits;
+        // `symbols` counts from the input's start, so the bits that are left must be those of the byte before `at`. After a
+        // cut they may be of an earlier input.
+        if count >= 8 || count > 0 && (*at == 0 || word != input[*at - 1] as u64 >> (8 - count)) {
             return;
         }
-        'loads: while self.window.len() - self.end >= ROOM && self.end - self.sent < PART {
-            let Some((next, _)) = input.split_at(*at).1.split_first_chunk::<8>() else { break };
-            // What `word` has above its `left` bits is 0, or the same as here.
-            word |= u64::from_le_bytes(*next) << left;
-            *at += (63 - left) / 8;
-            left = 56 + left % 8;
-            let (first, rest, few) = self.literals(word, left);
-            word = rest;
-            left = few;
-            if is_literal(first) {
-                continue;
-            }
-            let Some((rest, few)) = self.take_match(first, word, left) else { break };
-            word = rest;
-            left = few;
+        let room = self.window.len().min(self.sent + PART + SLACK);
+        if room < self.end {
+            return;
         }
+        let bits = common::Bits { word, count: count as u64, next: *at };
+        let (bits, end) = symbols(&self.tables, input, bits, self.window.split_at_mut(room).0, self.end);
+        self.end = end;
         // The whole bytes that are left go back.
-        self.bits = Bits { word: split(word, left % 8).0, count: left % 8 };
-        *at -= left / 8;
-    }
-
-    /// Takes up to three literals from `word`, which has `left` bits, and writes them. It gives the entry of what comes
-    /// next, or the third literal's, and what is left of these.
-    #[inline(always)]
-    fn literals(&mut self, word: u64, left: usize) -> (u32, u64, usize)
-        requires ready { specs.Ready self.old }
-        requires room { self.old.end + 260 ≤ length self.old.window }
-        requires enough { 45 ≤ left }
-        ensures turned { specs.Turned self.old word left self.new result.1 result.2 }
-        ensures end { self.new.end ≤ self.old.end + 3 }
-        ensures fewer { result.0 / 4096 % 2 ≡ 1 → result.2 < left }
-        ensures next { result.0 / 4096 % 2 ≢ 1 → specs.Starts self.new result.0 result.1 }
-    {
-        let first = self.main.look(word, Kind::Main);
-        if !is_literal(first) {
-            return (first, word, left);
-        }
-        let (word, left) = self.literal(first, word, left);
-        let first = self.main.look(word, Kind::Main);
-        if !is_literal(first) {
-            return (first, word, left);
-        }
-        let (word, left) = self.literal(first, word, left);
-        let first = self.main.look(word, Kind::Main);
-        if !is_literal(first) {
-            return (first, word, left);
-        }
-        let (word, left) = self.literal(first, word, left);
-        (first, word, left)
-    }
-
-    #[inline(always)]
-    fn literal(&mut self, first: u32, word: u64, left: usize) -> (u64, usize)
-        requires ready { specs.Ready self.old }
-        requires enough { 15 ≤ left }
-        requires first { specs.Starts self.old first word }
-        requires literal { first / 4096 % 2 ≡ 1 }
-        ensures turned { specs.Turned self.old word left self.new result.0 result.1 }
-        ensures end { self.new.end ≡ self.old.end + 1 }
-        ensures few { result.1 < left × left ≤ result.1 + 15 }
-    {
-        self.window[self.end] = (first / 65536) as u8;
-        self.end += 1;
-        let total = first as usize % 64;
-        (word >> total, left - total)
-    }
-
-    /// Takes the match that `first` starts, and writes it. If there is none, or it takes more than `left` bits, it does
-    /// nothing.
-    #[inline(always)]
-    fn take_match(&mut self, first: u32, word: u64, left: usize) -> Option<(u64, usize)>
-        requires ready { specs.Ready self.old }
-        requires room { self.old.end + 322 ≤ length self.old.window }
-        requires first { specs.Starts self.old first word }
-        requires plain { first / 4096 % 2 ≢ 1 }
-        ensures { specs.Turns self.old word left self.new result }
-    {
-        if first == 0 {
-            return None;
-        }
-        let total = first as usize % 64;
-        let after = word >> total;
-        let second = self.back.look(after, Kind::Back);
-        if second == 0 {
-            return None;
-        }
-        let far_total = second as usize % 64;
-        let distance = number(second, after);
-        if distance > self.end || total + far_total > left {
-            return None;
-        }
-        let run = number(first, word);
-        self.end = if run <= 32 && run <= distance {
-            copy_short(&mut self.window, self.end, run, distance)
-        } else {
-            copy(&mut self.window, self.end, run, distance)
-        };
-        Some((after >> far_total, left - total - far_total))
+        let left = bits.count as usize;
+        self.bits = Bits { word: split(bits.word, left % 8).0, count: left % 8 };
+        *at = bits.next - left / 8;
     }
 
     /// Takes the lengths of codes that stand for themselves, for as long as eight bytes of the input are left, but not the
@@ -309,14 +220,14 @@ impl State {
                 *at += (63 - left) / 8;
                 left = 56 + left % 8;
             }
-            let first = self.back.look(word, Kind::Main);
-            if !is_literal(first) || first / 65536 >= 16 {
+            let (symbol, length) = self.first.find(word);
+            if length == 0 || symbol >= 16 {
                 break;
             }
-            self.lengths[filled] = (first / 65536) as u8;
+            self.lengths[filled] = symbol as u8;
             filled += 1;
-            word >>= first % 64;
-            left -= first as usize % 64;
+            word >>= length;
+            left -= length;
         }
         self.mode = Mode::Runs(literals, total, filled);
         self.bits = Bits { word: split(word, left % 8).0, count: left % 8 };
@@ -346,8 +257,10 @@ impl State {
                 Mode::StoredLen
             }
             1 => {
-                self.main.set(fixed_lengths(), Kind::Main);
-                self.back.set(fixed_distances(), Kind::Back);
+                if self.window.len() > SMALL {
+                    self.tables.grow();
+                }
+                self.tables.set_fixed();
                 Mode::Symbol
             }
             2 => Mode::Counts,
@@ -387,7 +300,7 @@ impl State {
         if self.window.len() - self.end < MOST {
             return Flow::Full;
         }
-        match self.bits.symbol(&self.main.code, input, at) {
+        match self.bits.symbol(&self.tables.main.code, input, at) {
             Found::Symbol(symbol) => {
                 if symbol < 256 {
                     self.window[self.end] = symbol as u8;
@@ -413,12 +326,12 @@ impl State {
     fn set_first(&mut self, count: usize) -> bool
         requires count { count ≤ 19 }
         requires short { specs.AllLe 7 (take count self.old.given) }
-        ensures rest { specs.SameButBack self.old self.new }
+        ensures rest { specs.SameButFirst self.old self.new }
         ensures whole { result ≡ specs.whole (specs.length_code (take count self.old.given)) }
         ensures code {
             result ≡ true
-            → specs.Filled types.table-Kind.Main self.new.back
-              × (specs.lengths_of self.new.back ≡ specs.length_code (take count self.old.given))
+            → specs.Canonical self.new.first
+              × (specs.lengths_of self.new.first ≡ specs.length_code (take count self.old.given))
         }
     {
         let mut first = [0; 19];
@@ -427,8 +340,8 @@ impl State {
             first[order(i)] = self.given[i];
             i += 1;
         }
-        self.back.set(&first, Kind::Main);
-        self.back.code.is_whole()
+        self.first.set(&first);
+        self.first.is_whole()
     }
 
     /// Writes the lengths that a code length symbol stands for.
@@ -482,21 +395,23 @@ impl State {
     /// Makes both codes of a block, and says whether they will do.
     fn set_codes(&mut self, literals: usize, total: usize) -> bool
         requires sizes { 257 ≤ literals × literals ≤ 286 × literals < total × total ≤ literals + 30 }
+        requires kept { specs.Kept self.old.tables }
         requires short { specs.AllLe 15 (take total self.old.lengths) }
         ensures rest { specs.SameButCodes self.old self.new }
         ensures does { result ≡ specs.codes_do literals (take total self.old.lengths) }
+        ensures kept { specs.Kept self.new.tables }
         ensures codes {
             result ≡ true
-            → specs.Filled types.table-Kind.Main self.new.main × specs.Filled types.table-Kind.Back self.new.back
-              × (specs.lengths_of self.new.main ≡ take literals (take total self.old.lengths))
-              × (specs.lengths_of self.new.back ≡ drop literals (take total self.old.lengths))
+            → specs.Ready self.new.tables
+              × (specs.literals_of self.new ≡ take literals (take total self.old.lengths))
+              × (specs.distances_of self.new ≡ drop literals (take total self.old.lengths))
         }
     {
+        if self.window.len() > SMALL {
+            self.tables.grow();
+        }
         let (main, back) = self.lengths.split_at(total).0.split_at(literals);
-        self.main.set(main, Kind::Main);
-        self.back.set(back, Kind::Back);
-        (self.main.code.is_whole() || self.main.code.is_lone())
-            && self.lengths[256] > 0
-            && (self.back.code.is_whole() || self.back.code.is_lone() || self.back.code.is_codeless())
+        // The end of the block comes once, so the length of its code tells how large a table the block repays.
+        self.tables.set(main, back, (main[256] as usize).saturating_sub(1))
     }
 }

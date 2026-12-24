@@ -24,11 +24,11 @@ suits_valid (Mode.StoredCheck len) s h = tt
 suits_valid (Mode.Raw left) s h = h.0
 suits_valid Mode.Counts s h = tt
 suits_valid (Mode.Triples literals total got count) s h = omega (h.1, length-take got s.given)
-suits_valid (Mode.Runs literals total filled) s h = (omega (h.1, length-take filled s.lengths), h.3.sorted.code)
+suits_valid (Mode.Runs literals total filled) s h = (omega (h.1, length-take filled s.lengths), h.3.code)
 suits_valid (Mode.RunExtra literals total filled symbol) s h = tt
-suits_valid Mode.Symbol s h = h.0.sorted.code
+suits_valid Mode.Symbol s h = h.main.canonical.code
 suits_valid (Mode.LenExtra k) s h = tt
-suits_valid (Mode.Dist len) s h = h.0.1.sorted.code
+suits_valid (Mode.Dist len) s h = h.0.back.canonical.code
 suits_valid (Mode.DistExtra len k) s h = h.3
 suits_valid Mode.Done s h = tt
 suits_valid Mode.Bad s h = tt
@@ -124,7 +124,7 @@ mod _ (input : List ℕ) (a : State) where
 -- the same but for what was handed out
 abbrev pub sent_up_to : (sent : ℕ) → State → State
 sent_up_to sent s = record {
-  bits = s.bits; mode = s.mode; last = s.last; main = s.main; back = s.back; given = s.given;
+  bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = s.tables; given = s.given;
   lengths = s.lengths; window = s.window; end = s.end; sent = sent;
 }
 
@@ -174,6 +174,7 @@ sends s out wrote out' n fine inside less all before now = record {
     loaded = subst (λ p. Loaded p s.bits.word s.bits.count) (same_place s.mode (s.sent + n) s) fine.loaded;
     sizes = fine.sizes;
     inside = (less, fine.inside.1);
+    kept = fine.kept;
     suits = sends_fine s.mode (s.sent + n) s fine.suits;
   };
   inside = inside;

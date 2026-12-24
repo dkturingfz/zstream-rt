@@ -2,18 +2,17 @@
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.lemmas.specs.Base use
-    List, [], ap, drop, get_elem?, get_or, none-ne-some, some-injective, subst, inl, inr, length, mod-lt, pow_pos, refl, some, suc, sym, zero, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
-from native.Nat use add-mul, mul_comm, add-mul-mod_self_right, div-lt_iff_lt-mul, mul-le-mul_right, mul_assoc, pow-add, pow-le-pow_right
+    List, [], ap, drop, get_elem?, get_or, none-ne-some, some-injective, subst, inl, inr, length, mod-lt, pow_pos, refl,
+    some, suc, sym, zero, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from native.Nat use
+    add-mul, mul_comm, add-mul-mod_self_right, div-lt_iff_lt-mul, mul-le-mul_right, mul_assoc, pow-add, pow-le-pow_right
 from native.List use get_elem?-eq-get_or
 from Rattle.lemmas.specs.Chained.Huffman use decode, words
 from Rattle.lemmas.specs.HuffmanLaws use Code
 from Rattle.lemmas.specs.Look use At, At-mod, At-unique
 from Rattle.zinflate.specs.Buffer use ahead, ahead-load, ahead-take, found, nothing
-from Rattle.zinflate.specs.State use IsClean, Loads, Reads, Takes, TakesSymbol, coming
+from Rattle.zinflate.specs.State use Loads, Reads, Takes, TakesSymbol, coming
 from Rattle.zinflate.types use bits-Bits as Bits, bits-Found as Found
-
-pub loads_none : (input : List ℕ) (b : Bits) (at : ℕ) → IsClean b → at ≤ length input → Loads input b at b at
-loads_none input b at clean l = record { clean = clean; range = (omega, l); count = refl; same = λ more. refl; }
 
 drop_cons : (input more : List ℕ) (at x : ℕ)
     → get_elem? input at ≡ some x

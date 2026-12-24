@@ -1,0 +1,14 @@
+-- Changed for zstream
+
+pub mod Entries
+pub mod Symbols
+pub from Entries use *
+pub from Rattle.common.specs.Codes use Canonical, EndsLiterals, Listed, lengths_of
+pub from Rattle.common.specs.Reading use Reads, position
+pub from Rattle.format.specs.Bytes use little_endian
+pub from Rattle.format.specs.Tables use distance_bases, distance_extras, length_bases, length_extras
+pub from Rattle.lemmas.specs.Chained.Deflate use distances_do, literals_do
+pub from Rattle.lemmas.specs.HeaderLaws use AllLe
+pub from Rattle.lemmas.specs.Num use num
+pub from Symbols use *
+pub from native.List use get_or

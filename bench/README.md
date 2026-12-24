@@ -19,56 +19,62 @@ here.
 
 | File | zstream | zlib | zlib-rs | zlib-rs, native |
 | --- | ---: | ---: | ---: | ---: |
-| binary.1.gz | 397 | 217 | 362 | 386 |
-| binary.6.gz | 448 | 238 | 413 | 445 |
-| binary.9.gz | 475 | 236 | 433 | 430 |
-| json.1.gz | 903 | 381 | 649 | 649 |
-| json.6.gz | 623 | 338 | 554 | 542 |
-| json.9.gz | 636 | 344 | 530 | 563 |
-| members.6.gz | 1032 | 381 | 851 | 953 |
-| random.1.gz | 5119 | 2540 | 4049 | 5253 |
-| random.6.gz | 5220 | 2552 | 3901 | 5598 |
-| random.9.gz | 5903 | 2537 | 4037 | 6197 |
-| repeat.1.gz | 10811 | 3868 | 7494 | 15597 |
-| repeat.6.gz | 7952 | 2053 | 1490 | 1471 |
-| repeat.9.gz | 8104 | 2129 | 1452 | 1462 |
-| source.1.gz | 1030 | 334 | 727 | 884 |
-| source.6.gz | 1198 | 398 | 848 | 1061 |
-| source.9.gz | 1198 | 420 | 839 | 1031 |
-| binary.6.zz | 491 | 229 | 383 | 456 |
-| json.6.zz | 658 | 328 | 563 | 607 |
-| random.6.zz | 4865 | 2073 | 4874 | 5198 |
-| repeat.1.zz | 9615 | 2962 | 13891 | 13739 |
-| source.6.zz | 1189 | 423 | 932 | 1037 |
+| binary.1.gz | 932 | 222 | 379 | 401 |
+| binary.6.gz | 972 | 247 | 438 | 473 |
+| binary.9.gz | 967 | 249 | 453 | 482 |
+| json.1.gz | 1861 | 398 | 677 | 743 |
+| json.6.gz | 1772 | 364 | 595 | 622 |
+| json.9.gz | 1680 | 376 | 601 | 645 |
+| members.6.gz | 1787 | 445 | 956 | 998 |
+| random.1.gz | 4206 | 2702 | 3796 | 4782 |
+| random.6.gz | 4461 | 2702 | 3864 | 5003 |
+| random.9.gz | 4680 | 2661 | 4159 | 5595 |
+| repeat.1.gz | 8464 | 3986 | 8507 | 13865 |
+| repeat.6.gz | 7289 | 2265 | 1647 | 1478 |
+| repeat.9.gz | 7564 | 2267 | 1654 | 1513 |
+| source.1.gz | 1865 | 393 | 834 | 915 |
+| source.6.gz | 2155 | 467 | 987 | 1075 |
+| source.9.gz | 2217 | 470 | 1005 | 1076 |
+| binary.6.zz | 972 | 242 | 448 | 473 |
+| json.6.zz | 1749 | 355 | 606 | 624 |
+| random.6.zz | 4360 | 2089 | 5028 | 5324 |
+| repeat.1.zz | 7988 | 3016 | 16295 | 14524 |
+| source.6.zz | 2148 | 448 | 1036 | 1074 |
 
-The machine is shared, and the same program may differ by 10% from one table to the next. When the two run by turns,
-zstream is 3% to 12% faster than the native build of zlib-rs on ordinary files, in either format. That build is faster
-on `random`, which is stored blocks, by 31% as gzip and 36% as zlib, and on `repeat.1`, by 39% and 57%. A program that
-has only `Gunzip` decodes gzip about 5% faster than this driver, whose two formats share a decoder.
+The machine is shared, and the same program may differ by 10% from one table to the next. On ordinary files zstream is
+1.8 to 2.8 times as fast as the native build of zlib-rs, in either format. That build is faster on `random`, which is
+stored blocks, by 12% to 22%, and on `repeat.1`, whose matches are nearly all of 258 bytes, by 64% and 82%.
 
 For gzip, zlib-rs copies the window while it computes the CRC, for no more than zstream's CRC takes alone. The same
 was tried here, and was no faster: zstream's CRC writes its sums to memory already, and a copy in the same loop costs
 as much as one on its own.
 
-A small file needs its tables all the same, which is why zstream is slower there. This is JSON as one member, with a
-new decoder each time, in microseconds. Each number is the least of 20 medians of 600 runs:
+zstream is slower on small files, where making the tables takes much of the time. This is JSON as one member, with a new
+decoder each time, in microseconds. Each number is the least of 20 medians of 600 runs:
 
 | Bytes | zstream | zlib | zlib-rs | zlib-rs, native |
 | ---: | ---: | ---: | ---: | ---: |
-| 200 | 1.9 | 1.8 | 1.4 | 1.4 |
-| 1000 | 3.0 | 3.4 | 2.7 | 2.7 |
-| 4000 | 6.3 | 8.2 | 6.1 | 6.1 |
-| 16000 | 18.1 | 25.7 | 17.5 | 18.0 |
+| 200 | 2.4 | 1.8 | 1.4 | 1.4 |
+| 1000 | 3.6 | 3.4 | 2.7 | 2.7 |
+| 4000 | 5.8 | 8.2 | 6.1 | 6.0 |
+| 16000 | 14.0 | 24.9 | 18.1 | 17.8 |
 
 From 2 KiB on the CRC uses no tables: each byte is added to four later ones, 32 at a time, by a sparse multiple of the
 polynomial, and only the last 608 bytes of these sums go through the tables. Once 32 KiB come in one call, each byte
 is added to three later ones, and the sums are kept from call to call in a buffer of 20 KiB. They are reduced to 32
-bits when the CRC is asked for. A Huffman code of up to ten bits is found in one look at a table, with what its symbol
-stands for and how many extra bits follow, and longer ones by a search. Up to three literals and a match are decoded
-from a word that is filled up from eight bytes of input at a time, while there are as many. Output is handed out about
-every 16 KiB, while the caches still have it. Stored blocks go straight from the input to the output, and only their
-last 32 KiB to the window. A window begins with 8 KiB and becomes 32 KiB and then 160 KiB when it is full, so small
-files need less memory to clear.
+bits when the CRC is asked for.
+
+The table for literals and lengths is looked up by up to 12 bits. An entry is up to two literals, or a whole match,
+length and distance, of up to 32 bytes that doesn't overlap itself, or else a length. The first two kinds are taken in
+the same way, without a branch between them. Longer codes are found by a search. The tables begin with 9 bits, and get
+12 when the window first grows. How many bits a block uses goes by the length of the code of its end, which tells how
+many symbols it has. The bytes are taken eight at a time, while there are as many. All this is from Rattle's
+`examples/zlib`, which decodes a whole stream at once. Here it stops before what it can't take whole, and the decoder
+goes on step by step until there is more.
+
+Output is handed out about every 16 KiB, while the caches still have it. Stored blocks go straight from the input to the
+output, and only their last 32 KiB to the window. A window begins with 8 KiB and becomes 32 KiB and then 160 KiB when it
+is full, so small files need less memory to clear.
 
 Adler-32 takes rows of 32 bytes. It adds up each column, and what these sums were before each row, and takes
 remainders once in 32 KiB.

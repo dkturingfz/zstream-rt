@@ -4,6 +4,7 @@ rattle_library(
     name = "zinflate",
     visibility = ["//visibility:public"],
     deps = [
+        "//symbols",
         "@rattle//examples/zlib/bytes",
         "@rattle//examples/zlib/common",
         "@rattle//examples/zlib/format",

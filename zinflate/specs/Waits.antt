@@ -8,7 +8,8 @@ from Rattle.format.specs.Tables use distance_base
 from Rattle.format.specs.Parser use and_then
 from Rattle.lemmas.specs.Base use
     Bool, List, Option, T, [], replicate, ap, drop, false, inl, inr, leb, leb_yes, length, length-drop, ltb, mod-lt,
-    none, none-ne-some, pow_pos, refl, some, subst, sym, take, take-append-drop, true, ◌&&◌, ◌++◌, ◌==◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
+    none, none-ne-some, pow_pos, refl, some, subst, sym, take, take-append-drop, true, ◌&&◌, ◌++◌, ◌==◌, ◌∙◌, ◌∷◌, ◌≡◌,
+    ◌⊎◌
 from Rattle.lemmas.specs.BitLaws use IsBits, drop-IsBits, lsb-from, lsb-mod, with_bits_is, with_bits_short
 from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick
 from Rattle.lemmas.specs.Chained.Deflate use Decoded, run_least, run_value
@@ -17,11 +18,11 @@ from Rattle.lemmas.specs.HuffmanLaws use Code, decode_leaves
 from Rattle.lemmas.specs.Look use At
 from Rattle.zinflate.specs.Buffer use ahead, ahead-IsBits, beyond, length-ahead
 from Rattle.zinflate.specs.Next use
-    At as Spot, with_lengths, codes_do, IsNumber, IsSymbol, after_block, code, ended, number, number_go, number_short, skip, symbol, symbol_go,
-    symbol_none, width
+    At as Spot, with_lengths, codes_do, IsNumber, IsSymbol, after_block, code, ended, number, number_go, number_short,
+    skip, symbol, symbol_go, symbol_none, width
 from Rattle.zinflate.specs.Resume use
-    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Place, Raw, RunExtra, Runs, StoredCheck,
-    StoredLen, Symbol, Triples, proceed, resume
+    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Place, Raw, RunExtra, Runs, StoredCheck, StoredLen, Symbol,
+    Triples, proceed, resume
 from Rattle.zinflate.specs.Shift use IsBits-after, Resumable, resume_extends
 
 -- What the loaded bits are too few for. A malformed stream may leave any number of them.

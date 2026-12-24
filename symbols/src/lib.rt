@@ -1,0 +1,14 @@
+//! The symbols of a deflate block, by tables whose entries are up to two literals or a whole match.
+//!
+//! It is `examples/zlib/inflate` of Rattle, changed so that it can go on later: it stops before whatever it can't take
+//! whole, and its contract holds for any input that begins with this one.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod symbols;
+mod table;
+mod tables;
+
+pub use symbols::symbols;
+pub use tables::Tables;

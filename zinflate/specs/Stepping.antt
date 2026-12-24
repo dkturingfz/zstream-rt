@@ -7,6 +7,7 @@ from Rattle.lemmas.specs.Base use
 from Rattle.format.specs.Bits use bits, lsb
 from Rattle.lemmas.specs.BitLaws use length-lsb
 from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.symbols.specs.Entries use Kept as TablesKept
 from Rattle.zinflate.specs.Buffer use ahead, length-ahead
 from Rattle.zinflate.specs.Moves use raw_end, raw_go
 from Rattle.zinflate.specs.Next use
@@ -24,6 +25,7 @@ from Rattle.zinflate.types use
 pub record Kept (s s' : State) : Type 0 where
   pub sizes : length s'.window ≡ length s.window × length s'.given ≡ 19 × length s'.lengths ≡ 316
   pub inside : s'.sent ≡ s.sent × s.end ≤ s'.end × s'.end ≤ length s'.window
+  pub kept : TablesKept s'.tables
   pub suits : Suits s'.mode s'
 
 rank_of : {m n : Mode} → m ≡ n → rank m ≡ rank n
@@ -64,6 +66,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (s' : State) (at
         loaded = inl few;
         sizes = (kept.sizes.1, kept.sizes.2);
         inside = omega (fine.inside, kept.inside);
+        kept = kept.kept;
         suits = kept.suits;
       };
       range = range;
@@ -121,6 +124,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (s' : State) (at
         loaded = inr (subst (λ m. Waits (place_of m s') s'.bits.word s'.bits.count) (sym bad) tt);
         sizes = (kept.sizes.1, kept.sizes.2);
         inside = omega (fine.inside, kept.inside);
+        kept = kept.kept;
         suits = kept.suits;
       };
       range = took.0.range;
@@ -147,6 +151,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (s' : State) (at
         loaded = inr waits;
         sizes = (kept.sizes.1, kept.sizes.2);
         inside = omega (fine.inside, kept.inside);
+        kept = kept.kept;
         suits = kept.suits;
       };
       range = had.0.range;

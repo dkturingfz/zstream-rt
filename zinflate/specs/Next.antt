@@ -6,24 +6,23 @@ from Rattle.format.specs.Bits use lsb
 from Rattle.format.specs.Parser use and_then
 from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
 from Rattle.lemmas.specs.Base use
-    ap,    drop, inl, inr, leb, length, length-append, ltb, no_leb, no_ltb, refl, replicate,
-    suc, sym, take, zero, true, false, yes_eqb, no_eqb, yes_leb, yes_ltb,   ◌&&◌, Bool, List,  T, [], not, none, some, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌, ◌==◌
-from Rattle.lemmas.specs.BitLaws use
-         with_number-lsb, with_number_short
-from Rattle.lemmas.specs.Chained.Bits use  pick,  with_number
+    ap, drop, inl, inr, leb, length, length-append, ltb, no_leb, no_ltb, refl, replicate, suc, sym, take, zero, true,
+    false, yes_eqb, no_eqb, yes_leb, yes_ltb, ◌&&◌, Bool, List, T, [], not, none, some, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌, ◌==◌
+from Rattle.lemmas.specs.BitLaws use with_number-lsb, with_number_short
+from Rattle.lemmas.specs.Chained.Bits use pick, with_number
 from Rattle.lemmas.specs.Chained.Deflate use
     Decoded, block, distances_do, literals_do, run_extra, run_least, run_value, split, under_header, with_run
 from Rattle.lemmas.specs.Chained.Huffman use decode, whole, words
 from Rattle.lemmas.specs.Header use
     after_counts, after_triples, header_head, header_short, triples_after, triples_done, triples_next, triples_short
 from Rattle.lemmas.specs.Steps use
-    coded, copied, copied_distance, copied_none, copied_unused, coded_end, coded_length, coded_literal,
-    coded_none, coded_unused, if_within, lengths_after, lengths_done, lengths_symbol,  stream_head,
-    stream_short, with_code-none, with_code-some
+    coded, copied, copied_distance, copied_none, copied_unused, coded_end, coded_length, coded_literal, coded_none,
+    coded_unused, if_within, lengths_after, lengths_done, lengths_symbol, stream_head, stream_short, with_code-none,
+    with_code-some
 from Rattle.lemmas.specs.Words use pick_no, pick_yes
 from Rattle.zinflate.specs.Resume use
-    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Place, Raw, RunExtra, Runs, StoredCheck,
-    StoredLen, Symbol, Triples, proceed, resume, stored_check
+    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Place, Raw, RunExtra, Runs, StoredCheck, StoredLen, Symbol,
+    Triples, proceed, resume, stored_check
 
 -- a place, and the output before it
 abbrev pub At : Type 0

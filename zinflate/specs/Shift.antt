@@ -8,17 +8,18 @@ from Rattle.format.specs.Parser use and_then, ◌==◌
 from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
 from Rattle.lemmas.specs.Base use
     ap, append-nil, append_assoc, append_snoc, drop, drop_at, get_or, get_or-append_right, inl, inr, leb, leb_yes,
-    length, length-append, length-drop, ltb, mod-lt, pow_pos, refl, replicate, subst, sym, take, yes_leb,
-    is_true, of_all_below, ◌&&◌, Bool, List, Option, [], none, some, true, false, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
+    length, length-append, length-drop, ltb, mod-lt, pow_pos, refl, replicate, subst, sym, take, yes_leb, is_true,
+    of_all_below, ◌&&◌, Bool, List, Option, [], none, some, true, false, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
 from Rattle.lemmas.specs.BitLaws use IsBits, drop-IsBits, from_lsb-take, with_bits_is, with_bits_short
 from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_bits, with_number
 from Rattle.lemmas.specs.Chained.Deflate use
     Decoded, block, blocks, coded_block, decode_one, distance_of, header, match_of, stored_block, under_header,
-    run_value, value_of, with_distance, distances_do, lengths_from, literals_do, run_extra, run_least, split, with_run, with_triples
+    run_value, value_of, with_distance, distances_do, lengths_from, literals_do, run_extra, run_least, split, with_run,
+    with_triples
 from Rattle.lemmas.specs.Header use after_triples, triples_after
 from Rattle.zinflate.specs.Resume use
-    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Place, Raw, RunExtra, Runs, StoredCheck,
-    StoredLen, Symbol, Triples, proceed, resume, stored_check
+    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Place, Raw, RunExtra, Runs, StoredCheck, StoredLen, Symbol,
+    Triples, proceed, resume, stored_check
 from Rattle.lemmas.specs.Chained.Huffman use bind, decode, whole, with_code, words
 from Rattle.lemmas.specs.HuffmanLaws use decode_leaves, decode_takes
 from Rattle.lemmas.specs.Paste use copy_adds

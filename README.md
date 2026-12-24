@@ -1,15 +1,16 @@
 # zstream
 
 A gzip, zlib and DEFLATE decoder in [Rattle](https://github.com/anthropics/rattle) that takes its input and gives its
-output in parts, with at most about 220 KiB of memory. It is a general library: it knows nothing of what the data is.
+output in parts, with at most about 265 KiB of memory. It is a general library: it knows nothing of what the data is.
 
-Every library here meets its contracts, by proof. On ordinary files it is about twice as fast as zlib or more, and 3%
-to 12% faster than zlib-rs built for the same processor. It is slower than that build on stored blocks, on very
-repetitive data, and on files of a few KiB or less. See [`bench`](bench/README.md).
+Every library here meets its contracts, by proof. On ordinary files it is about four times as fast as zlib, and 1.8 to
+2.8 times as fast as zlib-rs built for the same processor. It is slower than that build on stored blocks, on very
+repetitive data of some kinds, and on files below about 4 KiB. See [`bench`](bench/README.md).
 
 | Library | What it does |
 | --- | --- |
 | `//zinflate` | DEFLATE (RFC 1951). `feed` returns `NeedInput`, `NeedOutput`, `Done` or `Invalid`, and can stop between any two bytes. |
+| `//symbols` | The symbols of a DEFLATE block, by tables. `//zinflate` uses it. |
 | `//crc32` | CRC-32, updated part by part. |
 | `//gunzip` | gzip (RFC 1952): every optional header field, and any number of members. Checks CRC32 and ISIZE. |
 | `//adler32` | Adler-32, updated part by part. |
@@ -39,7 +40,7 @@ stands. `Unzlib`'s reference is `Zlib.stream`, of Rattle's `examples/zlib`.
 | Each step of the DEFLATE decoder, loading bits, handing out output and sliding the window | Proved, of the model |
 | Each byte of a gzip file, and one member after another | Proved, of the model |
 | Each byte of a zlib stream's header and checksum | Proved, of the model |
-| The Rattle code of all five libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
+| The Rattle code of all six libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
 | The program `//unpack`, against Python's zlib | Tried on random streams with `unpack/differential.py` |
 
 ## Many members
@@ -68,8 +69,9 @@ use lemmas of its examples, so another commit may not do. This one was used:
 The versions of everything else are in `.bazelversion` and `MODULE.bazel`. A build checks the proofs, and fails if one
 doesn't hold:
 
-    bazel build //zinflate //gunzip //unzlib //crc32 //adler32
+    bazel build //symbols //zinflate //gunzip //unzlib //crc32 //adler32
 
 ## Licence
 
-Apache-2.0. See `LICENSE`.
+Apache-2.0. See `LICENSE`. `symbols` is `examples/zlib/inflate` of Rattle, copyright 2026 Anthropic PBC, under the same
+licence. Its files say so, and which of them were changed.

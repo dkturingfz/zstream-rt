@@ -2,9 +2,11 @@
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
 from native.List use elements, length-set, lengths, take-set_of_le
-from Rattle.zinflate.specs.Table use Filled, lengths_of
-from Rattle.zinflate.types use table-Kind as Kind, table-Table as Table
-from Rattle.format.specs.Deflate use copy_back, fixed_distances, fixed_lengths, length_code
+from Rattle.common.specs.Codes use Canonical, lengths_of
+from Rattle.common.types use code-Code as Code
+from Rattle.symbols.specs.Entries use IsFixed, Kept as TablesKept, Ready
+from Rattle.symbols.types use tables-Tables as Tables
+from Rattle.format.specs.Deflate use copy_back, length_code
 from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
 from Rattle.lemmas.specs.Base use
     Bool, List, T, [], append_assoc, replicate_more, ap, drop, get_elem?, length-drop, false, get_or, inl, inr, length,
@@ -21,8 +23,8 @@ from Rattle.zinflate.specs.Moves use Loaded
 from Rattle.zinflate.specs.Next use after_block, codes_do, symbol, with_head, with_lengths
 from Rattle.zinflate.specs.Resume use Bad, DistExtra, LenExtra, Place, Raw, Runs, Symbol, Triples
 from Rattle.zinflate.specs.State use
-    Fine, Reads, SameButBack, SameButCodes, Steps, Suits, Takes, TakesNumber, TakesSymbol, place, place_of, rank,
-    written
+    Fine, Reads, SameButFirst, SameButCodes, Steps, Suits, Takes, TakesNumber, TakesSymbol, distances_of, literals_of,
+    place, place_of, rank, written
 from Rattle.zinflate.specs.Stepping use
     Kept, step_nothing, step_number, step_raw, step_short, step_raw_end, step_stored, step_symbol
 from Rattle.zinflate.types use
@@ -31,7 +33,7 @@ from Rattle.zinflate.types use
 -- the state in another mode, with other bits
 abbrev pub to : State → Bits → Mode → State
 to s b m = record {
-  bits = b; mode = m; last = s.last; main = s.main; back = s.back; given = s.given; lengths = s.lengths;
+  bits = b; mode = m; last = s.last; first = s.first; tables = s.tables; given = s.given; lengths = s.lengths;
   window = s.window; end = s.end; sent = s.sent;
 }
 
@@ -81,7 +83,7 @@ in_mode input s at t at' f m e fine go =
 -- the arms that only change the mode
 kept : (s : State) (b : Bits) (m n : Mode) → Fine (to s s.bits m) → Suits n (to s b n) → Kept (to s s.bits m) (to s b n)
 kept s b m n fine suits = record {
-  sizes = (refl, fine.sizes.0, fine.sizes.1); inside = (refl, omega, fine.inside.1); suits = suits;
+  sizes = (refl, fine.sizes.0, fine.sizes.1); inside = (refl, omega, fine.inside.1); kept = fine.kept; suits = suits;
 }
 
 both_yes : (a c : Bool) → T a → T c → T (a && c)
@@ -116,18 +118,18 @@ pick_is c d x y e = ap (λ b. pick b x y) e
 
 -- All but the codes is the same, so it is the state with other codes.
 pub other_codes : (s t : State) → SameButCodes s t
-    → t ≡ record { bits = s.bits; mode = s.mode; last = s.last; main = t.main; back = t.back; given = s.given;
+    → t ≡ record { bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = t.tables; given = s.given;
         lengths = s.lengths; window = s.window; end = s.end; sent = s.sent }
 other_codes s t k = λ i. record {
-  bits = k.bits i; mode = k.mode i; last = k.last i; main = t.main; back = t.back; given = k.given i;
+  bits = k.bits i; mode = k.mode i; last = k.last i; first = k.first i; tables = t.tables; given = k.given i;
   lengths = k.lengths i; window = k.window i; end = k.ends.0 i; sent = k.ends.1 i;
 }
 
-pub other_back : (s t : State) → SameButBack s t
-    → t ≡ record { bits = s.bits; mode = s.mode; last = s.last; main = s.main; back = t.back; given = s.given;
+pub other_first : (s t : State) → SameButFirst s t
+    → t ≡ record { bits = s.bits; mode = s.mode; last = s.last; first = t.first; tables = s.tables; given = s.given;
         lengths = s.lengths; window = s.window; end = s.end; sent = s.sent }
-other_back s t k = λ i. record {
-  bits = k.bits i; mode = k.mode i; last = k.last i; main = k.main i; back = t.back; given = k.given i;
+other_first s t k = λ i. record {
+  bits = k.bits i; mode = k.mode i; last = k.last i; first = t.first; tables = k.tables i; given = k.given i;
   lengths = k.lengths i; window = k.window i; end = k.ends.0 i; sent = k.ends.1 i;
 }
 
@@ -239,8 +241,8 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
     pub triples_more :
         got + 1 < count
         → Steps input s at
-            (record { bits = b; mode = Mode.Triples literals total (got + 1) count; last = s.last; main = s.main;
-              back = s.back; given = given'; lengths = s.lengths; window = s.window; end = s.end; sent = s.sent }) at' Flow.Go
+            (record { bits = b; mode = Mode.Triples literals total (got + 1) count; last = s.last; first = s.first;
+              tables = s.tables; given = given'; lengths = s.lengths; window = s.window; end = s.end; sent = s.sent }) at' Flow.Go
     triples_more h =
         in_mode input s at _ at' _ (Mode.Triples literals total got count) e fine λ f.
         let more = given_more (omega (f.suits.1, f.suits.2, f.sizes.0)) in
@@ -249,6 +251,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
           (record {
             sizes = (refl, length-set s.given got v ∙ fine.sizes.0, fine.sizes.1);
             inside = (refl, omega, fine.inside.1);
+            kept = fine.kept;
             suits = (f.suits.0, h, f.suits.2,
               subst (AllLe 7) (sym more) (All-append 7 (take got s.given) [ v ] f.suits.3 (omega took.small, tt)));
           })
@@ -261,25 +264,25 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
             ∙ λ j. Triples s.last literals total count (sym more j)) i, written s))
           omega
 
-    pub triples_last : (back' : Table) (ok : Bool)
+    pub triples_last : (code' : Code) (ok : Bool)
         → ¬ (got + 1 < count)
         → ok ≡ whole (length_code (take count given'))
-        → (ok ≡ true → Filled Kind.Main back' × (lengths_of back' ≡ length_code (take count given')))
+        → (ok ≡ true → Canonical code' × (lengths_of code' ≡ length_code (take count given')))
         → (m : Mode) → m ≡ pick ok (Mode.Runs literals total 0) Mode.Bad
         → Steps input s at
-            (record { bits = b; mode = m; last = s.last; main = s.main; back = back'; given = given';
+            (record { bits = b; mode = m; last = s.last; first = code'; tables = s.tables; given = given';
               lengths = s.lengths; window = s.window; end = s.end; sent = s.sent }) at' Flow.Go
     unfolding pick
-    triples_last back' ok h is codes m to_m =
+    triples_last code' ok h is codes m to_m =
         subst (λ k. Steps input s at (t k) at' Flow.Go) (sym to_m)
           (in_mode input s at _ at' _ (Mode.Triples literals total got count) e fine (go ok is codes))
       where
         t : Mode → State
-        t k = record { bits = b; mode = k; last = s.last; main = s.main; back = back'; given = given';
+        t k = record { bits = b; mode = k; last = s.last; first = code'; tables = s.tables; given = given';
           lengths = s.lengths; window = s.window; end = s.end; sent = s.sent }
         go : (ok : Bool)
             → ok ≡ whole (length_code (take count given'))
-            → (ok ≡ true → Filled Kind.Main back' × (lengths_of back' ≡ length_code (take count given')))
+            → (ok ≡ true → Canonical code' × (lengths_of code' ≡ length_code (take count given')))
             → (f : Fine (to s s.bits (Mode.Triples literals total got count)))
             → Steps input (to s s.bits (Mode.Triples literals total got count)) at
                 (t (pick ok (Mode.Runs literals total 0) Mode.Bad)) at' Flow.Go
@@ -292,6 +295,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
               (record {
                 sizes = (refl, length-set s.given got v ∙ fine.sizes.0, fine.sizes.1);
                 inside = (refl, omega, fine.inside.1);
+                kept = fine.kept;
                 suits = suit ok codes f;
               })
               v (omega (long, f.suits.1)) took (λ r. refl)
@@ -306,13 +310,13 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
               (rank_is ok)
           where
             suit : (ok : Bool)
-                → (ok ≡ true → Filled Kind.Main back' × (lengths_of back' ≡ length_code (take count given')))
+                → (ok ≡ true → Canonical code' × (lengths_of code' ≡ length_code (take count given')))
                 → Fine (to s s.bits (Mode.Triples literals total got count))
                 → Suits (pick ok (Mode.Runs literals total 0) Mode.Bad) (t (pick ok (Mode.Runs literals total 0) Mode.Bad))
             suit true codes f = (f.suits.0, omega f.suits.0, tt, (codes refl).0)
             suit false codes f = tt
             place_is : (ok : Bool)
-                → (ok ≡ true → Filled Kind.Main back' × (lengths_of back' ≡ length_code (take count given')))
+                → (ok ≡ true → Canonical code' × (lengths_of code' ≡ length_code (take count given')))
                 → pick ok (Runs s.last literals total (length_code (take count given')) []) Bad
                   ≡ place (t (pick ok (Mode.Runs literals total 0) Mode.Bad))
             place_is true codes = λ j. Runs s.last literals total (sym (codes refl).1 j) []
@@ -325,7 +329,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
 
   pub runs_symbol : (literals total filled v : ℕ)
       → s.mode ≡ Mode.Runs literals total filled
-      → Reads input s.bits at b at' (lengths_of s.back) v
+      → Reads input s.bits at b at' (lengths_of s.first) v
       → Steps input s at (to s b (Mode.RunExtra literals total filled v)) at' Flow.Go
   runs_symbol literals total filled v e read =
       in_mode input s at _ at' _ (Mode.Runs literals total filled) e fine λ f.
@@ -335,7 +339,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
 
   pub runs_nothing : (literals total filled : ℕ)
       → s.mode ≡ Mode.Runs literals total filled
-      → TakesSymbol input s.bits at b at' (lengths_of s.back) Found.Nothing
+      → TakesSymbol input s.bits at b at' (lengths_of s.first) Found.Nothing
       → Steps input s at (to s b Mode.Bad) at' Flow.Stop
   runs_nothing literals total filled e took =
       in_mode input s at _ at' _ (Mode.Runs literals total filled) e fine λ f.
@@ -356,7 +360,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
 
   pub dist_yes : (len v : ℕ)
       → s.mode ≡ Mode.Dist len
-      → Reads input s.bits at b at' (lengths_of s.back) v
+      → Reads input s.bits at b at' (distances_of s) v
       → v < 30
       → Steps input s at (to s b (Mode.DistExtra len v)) at' Flow.Go
   dist_yes len v e read h =
@@ -364,13 +368,13 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       step_symbol input (to s s.bits (Mode.Dist len)) at f _ at'
         (kept s b (Mode.Dist len) (Mode.DistExtra len v) f (f.suits.0, f.suits.1, f.suits.2, omega h))
         v tt read
-        (λ i. (pick_yes (leb v 29) (DistExtra s.last (lengths_of s.main) (lengths_of s.back) len v) Bad
+        (λ i. (pick_yes (leb v 29) (DistExtra s.last (literals_of s) (distances_of s) len v) Bad
           (yes_leb (omega h)) i, written s))
         omega
 
   pub dist_no : (len v : ℕ)
       → s.mode ≡ Mode.Dist len
-      → Reads input s.bits at b at' (lengths_of s.back) v
+      → Reads input s.bits at b at' (distances_of s) v
       → ¬ (v < 30)
       → Steps input s at (to s b Mode.Bad) at' Flow.Go
   dist_no len v e read h =
@@ -378,13 +382,13 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       step_symbol input (to s s.bits (Mode.Dist len)) at f _ at'
         (kept s b (Mode.Dist len) Mode.Bad f tt)
         v tt read
-        (λ i. (pick_no (leb v 29) (DistExtra s.last (lengths_of s.main) (lengths_of s.back) len v) Bad
+        (λ i. (pick_no (leb v 29) (DistExtra s.last (literals_of s) (distances_of s) len v) Bad
           (no_leb (omega h)) i, written s))
         omega
 
   pub dist_nothing : (len : ℕ)
       → s.mode ≡ Mode.Dist len
-      → TakesSymbol input s.bits at b at' (lengths_of s.back) Found.Nothing
+      → TakesSymbol input s.bits at b at' (distances_of s) Found.Nothing
       → Steps input s at (to s b Mode.Bad) at' Flow.Stop
   dist_nothing len e took =
       in_mode input s at _ at' _ (Mode.Dist len) e fine λ f.
@@ -402,7 +406,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
         (kept s b (Mode.DistExtra len k) Mode.Bad f tt)
         v tt took (λ r. refl)
         (pick_no (leb (distance_base k + v) (length (written s)))
-          (Symbol s.last (lengths_of s.main) (lengths_of s.back), copy_back len (distance_base k + v) (written s))
+          (Symbol s.last (literals_of s) (distances_of s), copy_back len (distance_base k + v) (written s))
           (Bad, written s)
           (no_leb (omega (h, length-take s.end s.window))))
         omega
@@ -414,7 +418,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       → length window' ≡ length s.window
       → take (s.end + len) window' ≡ copy_back len (distance_base k + v) (take s.end s.window)
       → Steps input s at
-          (record { bits = b; mode = Mode.Symbol; last = s.last; main = s.main; back = s.back; given = s.given;
+          (record { bits = b; mode = Mode.Symbol; last = s.last; first = s.first; tables = s.tables; given = s.given;
             lengths = s.lengths; window = window'; end = s.end + len; sent = s.sent }) at' Flow.Go
   copy_yes len k v window' e took h long is =
       in_mode input s at _ at' _ (Mode.DistExtra len k) e fine λ f.
@@ -422,14 +426,15 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
         (record {
           sizes = (long, fine.sizes.0, fine.sizes.1);
           inside = (refl, omega, omega (f.suits.1, f.suits.2));
+          kept = fine.kept;
           suits = f.suits.0;
         })
         v tt took (λ r. refl)
         (pick_yes (leb (distance_base k + v) (length (written s)))
-          (Symbol s.last (lengths_of s.main) (lengths_of s.back), copy_back len (distance_base k + v) (written s))
+          (Symbol s.last (literals_of s) (distances_of s), copy_back len (distance_base k + v) (written s))
           (Bad, written s)
           (yes_leb (omega (h, length-take s.end s.window, fine.sizes, fine.inside)))
-          ∙ λ i. (Symbol s.last (lengths_of s.main) (lengths_of s.back), sym is i))
+          ∙ λ i. (Symbol s.last (literals_of s) (distances_of s), sym is i))
         omega
 
   -- ---- a block's head
@@ -439,33 +444,33 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       → Takes input s.bits at b at' 3 v
       → v / 2 ≡ 0
       → Steps input s at
-          (record { bits = record { word = 0; count = 0 }; mode = Mode.StoredLen; last = v % 2 == 1; main = s.main;
-            back = s.back; given = s.given; lengths = s.lengths; window = s.window; end = s.end; sent = s.sent })
+          (record { bits = record { word = 0; count = 0 }; mode = Mode.StoredLen; last = v % 2 == 1; first = s.first;
+            tables = s.tables; given = s.given; lengths = s.lengths; window = s.window; end = s.end; sent = s.sent })
           at' Flow.Go
   head_stored v e took kind =
       step_stored input s at fine _ at'
-        (record { sizes = (refl, fine.sizes.0, fine.sizes.1); inside = (refl, omega, fine.inside.1); suits = refl })
+        (record { sizes = (refl, fine.sizes.0, fine.sizes.1); inside = (refl, omega, fine.inside.1); kept = fine.kept; suits = refl })
         v b e took kind (refl, refl) refl refl refl
 
-  pub head_fixed : (v : ℕ) (main' back' : Table)
+  pub head_fixed : (v : ℕ) (tables' : Tables)
       → s.mode ≡ Mode.Head
       → Takes input s.bits at b at' 3 v
       → v / 2 ≡ 1
-      → Filled Kind.Main main' × (lengths_of main' ≡ fixed_lengths)
-      → Filled Kind.Back back' × (lengths_of back' ≡ fixed_distances)
+      → TablesKept tables'
+      → IsFixed tables'
       → Steps input s at
-          (record { bits = b; mode = Mode.Symbol; last = v % 2 == 1; main = main'; back = back'; given = s.given;
+          (record { bits = b; mode = Mode.Symbol; last = v % 2 == 1; first = s.first; tables = tables'; given = s.given;
             lengths = s.lengths; window = s.window; end = s.end; sent = s.sent })
           at' Flow.Go
   unfolding pick
-  head_fixed v main' back' e took kind m d =
+  head_fixed v tables' e took kind keeps fixed =
       in_mode input s at _ at' _ Mode.Head e fine λ f.
       step_number input (to s s.bits Mode.Head) at f _ at'
-        (record { sizes = (refl, fine.sizes.0, fine.sizes.1); inside = (refl, omega, fine.inside.1); suits = (m.0, d.0) })
+        (record { sizes = (refl, fine.sizes.0, fine.sizes.1); inside = (refl, omega, fine.inside.1); kept = keeps; suits = fixed.0 })
         v tt took
         (λ r. pick_no (v / 2 == 0) (drop (length r % 8) r) r (no_eqb (omega kind)))
         (λ i. ((ap (with_head (v % 2 == 1)) kind
-          ∙ λ j. Symbol (v % 2 == 1) (sym m.1 j) (sym d.1 j)) i, written s))
+          ∙ λ j. Symbol (v % 2 == 1) (sym fixed.1 j) (sym fixed.2 j)) i, written s))
         omega
 
   pub head_counts : (v : ℕ)
@@ -473,14 +478,14 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       → Takes input s.bits at b at' 3 v
       → v / 2 ≡ 2
       → Steps input s at
-          (record { bits = b; mode = Mode.Counts; last = v % 2 == 1; main = s.main; back = s.back; given = s.given;
+          (record { bits = b; mode = Mode.Counts; last = v % 2 == 1; first = s.first; tables = s.tables; given = s.given;
             lengths = s.lengths; window = s.window; end = s.end; sent = s.sent })
           at' Flow.Go
   unfolding pick
   head_counts v e took kind =
       in_mode input s at _ at' _ Mode.Head e fine λ f.
       step_number input (to s s.bits Mode.Head) at f _ at'
-        (record { sizes = (refl, fine.sizes.0, fine.sizes.1); inside = (refl, omega, fine.inside.1); suits = tt })
+        (record { sizes = (refl, fine.sizes.0, fine.sizes.1); inside = (refl, omega, fine.inside.1); kept = fine.kept; suits = tt })
         v tt took
         (λ r. pick_no (v / 2 == 0) (drop (length r % 8) r) r (no_eqb (omega kind)))
         (λ i. (ap (with_head (v % 2 == 1)) kind i, written s))
@@ -491,14 +496,14 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       → Takes input s.bits at b at' 3 v
       → 3 ≤ v / 2
       → Steps input s at
-          (record { bits = b; mode = Mode.Bad; last = v % 2 == 1; main = s.main; back = s.back; given = s.given;
+          (record { bits = b; mode = Mode.Bad; last = v % 2 == 1; first = s.first; tables = s.tables; given = s.given;
             lengths = s.lengths; window = s.window; end = s.end; sent = s.sent })
           at' Flow.Go
   unfolding pick
   head_bad v e took kind =
       in_mode input s at _ at' _ Mode.Head e fine λ f.
       step_number input (to s s.bits Mode.Head) at f _ at'
-        (record { sizes = (refl, fine.sizes.0, fine.sizes.1); inside = (refl, omega, fine.inside.1); suits = tt })
+        (record { sizes = (refl, fine.sizes.0, fine.sizes.1); inside = (refl, omega, fine.inside.1); kept = fine.kept; suits = tt })
         v tt took
         (λ r. pick_no (v / 2 == 0) (drop (length r % 8) r) r (no_eqb (omega kind)))
         (λ i. (ap (with_head (v % 2 == 1)) (three (v / 2) (omega took.small) kind) i, written s))
@@ -509,12 +514,12 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
 
   -- ---- a literal, the end of a block, or a length
 
-  mod _ (v : ℕ) (e : s.mode ≡ Mode.Symbol) (read : Reads input s.bits at b at' (lengths_of s.main) v)
+  mod _ (v : ℕ) (e : s.mode ≡ Mode.Symbol) (read : Reads input s.bits at b at' (literals_of s) v)
       (room : s.end + 258 ≤ length s.window) where
     pub literal :
         v < 256
         → Steps input s at
-            (record { bits = b; mode = Mode.Symbol; last = s.last; main = s.main; back = s.back; given = s.given;
+            (record { bits = b; mode = Mode.Symbol; last = s.last; first = s.first; tables = s.tables; given = s.given;
               lengths = s.lengths; window = set s.window s.end v; end = s.end + 1; sent = s.sent }) at' Flow.Go
     literal h =
         in_mode input s at _ at' _ Mode.Symbol e fine λ f.
@@ -522,6 +527,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
           (record {
             sizes = (length-set s.window s.end v, fine.sizes.0, fine.sizes.1);
             inside = (refl, omega, omega (room, length-set s.window s.end v));
+            kept = fine.kept;
             suits = f.suits;
           })
           v tt read
@@ -530,18 +536,18 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
           omega
       where
         code_at : Place
-        code_at = Symbol s.last (lengths_of s.main) (lengths_of s.back)
+        code_at = Symbol s.last (literals_of s) (distances_of s)
         or_else : Place × List ℕ
         or_else = pick (v == 256) (after_block s.last, written s)
-          (pick (leb v 285) (LenExtra s.last (lengths_of s.main) (lengths_of s.back) (v - 257)) Bad, written s)
+          (pick (leb v 285) (LenExtra s.last (literals_of s) (distances_of s) (v - 257)) Bad, written s)
 
     tail_is : 256 < v
-        → symbol (Symbol s.last (lengths_of s.main) (lengths_of s.back)) (written s) v
-          ≡ (pick (leb v 285) (LenExtra s.last (lengths_of s.main) (lengths_of s.back) (v - 257)) Bad, written s)
+        → symbol (Symbol s.last (literals_of s) (distances_of s)) (written s) v
+          ≡ (pick (leb v 285) (LenExtra s.last (literals_of s) (distances_of s) (v - 257)) Bad, written s)
     tail_is l =
         let end_at : Place × List ℕ = (after_block s.last, written s) in
-        let len_at : Place × List ℕ = (pick (leb v 285) (LenExtra s.last (lengths_of s.main) (lengths_of s.back) (v - 257)) Bad, written s) in
-        pick_no (ltb v 256) (Symbol s.last (lengths_of s.main) (lengths_of s.back), written s ++ [ v ])
+        let len_at : Place × List ℕ = (pick (leb v 285) (LenExtra s.last (literals_of s) (distances_of s) (v - 257)) Bad, written s) in
+        pick_no (ltb v 256) (Symbol s.last (literals_of s) (distances_of s), written s ++ [ v ])
           (pick (v == 256) end_at len_at) (no_ltb (omega l))
         ∙ pick_no (v == 256) end_at len_at (no_eqb (omega l))
 
@@ -562,11 +568,11 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
           (omega free)
       where
         code_at : Place
-        code_at = Symbol s.last (lengths_of s.main) (lengths_of s.back)
+        code_at = Symbol s.last (literals_of s) (distances_of s)
         end_at : Place × List ℕ
         end_at = (after_block s.last, written s)
         len_at : Place × List ℕ
-        len_at = (pick (leb v 285) (LenExtra s.last (lengths_of s.main) (lengths_of s.back) (v - 257)) Bad, written s)
+        len_at = (pick (leb v 285) (LenExtra s.last (literals_of s) (distances_of s) (v - 257)) Bad, written s)
 
     pub match_starts :
         256 < v
@@ -581,7 +587,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
           omega
       where
         len_at : Place
-        len_at = LenExtra s.last (lengths_of s.main) (lengths_of s.back) (v - 257)
+        len_at = LenExtra s.last (literals_of s) (distances_of s) (v - 257)
 
     pub no_symbol :
         286 ≤ v
@@ -595,7 +601,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
           omega
       where
         len_at : Place
-        len_at = LenExtra s.last (lengths_of s.main) (lengths_of s.back) (v - 257)
+        len_at = LenExtra s.last (literals_of s) (distances_of s) (v - 257)
 
   -- ---- the lengths of both codes
 
@@ -608,7 +614,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
     bad_run = k == 16 && length (take filled s.lengths) == 0
 
     abbrev pub after_more : Place
-    after_more = with_lengths s.last literals total (lengths_of s.back) more
+    after_more = with_lengths s.last literals total (lengths_of s.first) more
 
     pub repeat_no :
         (k ≡ 16 × filled ≡ 0) ⊎ (total - filled < n)
@@ -659,49 +665,52 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       pub repeat_more :
           filled + n < total
           → Steps input s at
-              (record { bits = b; mode = Mode.Runs literals total (filled + n); last = s.last; main = s.main;
-                back = s.back; given = s.given; lengths = lengths'; window = s.window; end = s.end; sent = s.sent }) at' Flow.Go
+              (record { bits = b; mode = Mode.Runs literals total (filled + n); last = s.last; first = s.first;
+                tables = s.tables; given = s.given; lengths = lengths'; window = s.window; end = s.end; sent = s.sent }) at' Flow.Go
       repeat_more h =
           in_mode input s at _ at' _ (Mode.RunExtra literals total filled k) e fine λ f.
           step_number input (to s s.bits (Mode.RunExtra literals total filled k)) at f _ at'
             (record {
               sizes = (refl, fine.sizes.0, long);
               inside = (refl, omega, fine.inside.1);
+              kept = fine.kept;
               suits = (f.suits.0, h, subst (AllLe 15) (sym wrote)
                 (run_short k (run_least k + v) (take filled s.lengths) f.suits.2), f.suits.3);
             })
             v tt took (λ r. refl)
             (λ i. ((goes f
-              ∙ pick_yes (ltb (length more) total) (Runs s.last literals total (lengths_of s.back) more)
+              ∙ pick_yes (ltb (length more) total) (Runs s.last literals total (lengths_of s.first) more)
                   (pick (codes_do literals more) (Symbol s.last (take literals more) (drop literals more)) Bad)
                   (yes_ltb (omega (size f, h)))
-              ∙ λ j. Runs s.last literals total (lengths_of s.back) (sym wrote j)) i, written s))
+              ∙ λ j. Runs s.last literals total (lengths_of s.first) (sym wrote j)) i, written s))
             omega
 
-      pub repeat_last : (main' back' : Table) (ok : Bool) (m : Mode)
+      pub repeat_last : (tables' : Tables) (ok : Bool) (m : Mode)
+          → TablesKept tables'
           → ¬ (filled + n < total)
           → ok ≡ codes_do literals (take total lengths')
           → (ok ≡ true
-              → Filled Kind.Main main' × Filled Kind.Back back'
-                × (lengths_of main' ≡ take literals (take total lengths'))
-                × (lengths_of back' ≡ drop literals (take total lengths')))
+              → Ready tables'
+                × (lengths_of tables'.main.code ≡ take literals (take total lengths'))
+                × (lengths_of tables'.back.code ≡ drop literals (take total lengths')))
           → m ≡ pick ok Mode.Symbol Mode.Bad
           → Steps input s at
-              (record { bits = b; mode = m; last = s.last; main = main'; back = back'; given = s.given;
+              (record { bits = b; mode = m; last = s.last; first = s.first; tables = tables'; given = s.given;
                 lengths = lengths'; window = s.window; end = s.end; sent = s.sent }) at' Flow.Go
       unfolding pick
-      repeat_last main' back' ok m h is codes to_m =
+      repeat_last tables' ok m keeps h is codes to_m =
           subst (λ x. Steps input s at (t x) at' Flow.Go) (sym to_m)
             (in_mode input s at _ at' _ (Mode.RunExtra literals total filled k) e fine λ f.
               step_number input (to s s.bits (Mode.RunExtra literals total filled k)) at f _ at'
                 (record {
                   sizes = (refl, fine.sizes.0, long);
                   inside = (refl, omega, fine.inside.1);
+                  kept = keeps;
                   suits = suit ok codes;
                 })
                 v tt took (λ r. refl)
                 (λ i. ((goes f
-                  ∙ pick_no (ltb (length more) total) (Runs s.last literals total (lengths_of s.back) more)
+                  ∙ pick_no (ltb (length more) total) (Runs s.last literals total (lengths_of s.first) more)
                       (after more) (no_ltb (omega (size f, h)))
                   ∙ ap after (sym wrote ∙ ap (λ j. take j lengths') (omega (h, fits, f.suits.1)))
                   ∙ pick_is (codes_do literals (take total lengths')) ok
@@ -710,22 +719,22 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
                 (rank_is ok))
         where
           t : Mode → State
-          t x = record { bits = b; mode = x; last = s.last; main = main'; back = back'; given = s.given;
+          t x = record { bits = b; mode = x; last = s.last; first = s.first; tables = tables'; given = s.given;
             lengths = lengths'; window = s.window; end = s.end; sent = s.sent }
           after : List ℕ → Place
           after l = pick (codes_do literals l) (Symbol s.last (take literals l) (drop literals l)) Bad
           Good : Bool → Type 0
           Good ok = ok ≡ true
-              → Filled Kind.Main main' × Filled Kind.Back back'
-                × (lengths_of main' ≡ take literals (take total lengths'))
-                × (lengths_of back' ≡ drop literals (take total lengths'))
+              → Ready tables'
+                × (lengths_of tables'.main.code ≡ take literals (take total lengths'))
+                × (lengths_of tables'.back.code ≡ drop literals (take total lengths'))
           suit : (ok : Bool) → Good ok → Suits (pick ok Mode.Symbol Mode.Bad) (t (pick ok Mode.Symbol Mode.Bad))
-          suit true codes = ((codes refl).0, (codes refl).1)
+          suit true codes = (codes refl).0
           suit false codes = tt
           place_is : (ok : Bool) → Good ok
               → pick ok (Symbol s.last (take literals (take total lengths')) (drop literals (take total lengths'))) Bad
                 ≡ place (t (pick ok Mode.Symbol Mode.Bad))
-          place_is true codes = λ j. Symbol s.last (sym (codes refl).2 j) (sym (codes refl).3 j)
+          place_is true codes = λ j. Symbol s.last (sym (codes refl).1 j) (sym (codes refl).2 j)
           place_is false codes = refl
           rank_is : (ok : Bool) → rank (pick ok Mode.Symbol Mode.Bad) < 3 * run_extra k + 1
           rank_is true = omega
@@ -742,7 +751,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       → Steps input s at (to s s.bits m) at' Flow.Go
   raw_ends m e to_m suits free still =
       step_raw_end input s at fine _ at'
-        (record { sizes = (refl, fine.sizes.0, fine.sizes.1); inside = (refl, omega, fine.inside.1); suits = suits })
+        (record { sizes = (refl, fine.sizes.0, fine.sizes.1); inside = (refl, omega, fine.inside.1); kept = fine.kept; suits = suits })
         e (raw_bits e fine) still to_m free refl refl
 
   pub raw_copies : (left n : ℕ) (window' : List ℕ)
@@ -753,7 +762,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       → ((i x : ℕ) → get_elem? input i ≡ some x → x < 256)
       → window' ≡ paste s.end s.window (take n (drop at input))
       → Steps input s at
-          (record { bits = s.bits; mode = Mode.Raw (left - n); last = s.last; main = s.main; back = s.back;
+          (record { bits = s.bits; mode = Mode.Raw (left - n); last = s.last; first = s.first; tables = s.tables;
             given = s.given; lengths = s.lengths; window = window'; end = s.end + n; sent = s.sent }) at' Flow.Go
   raw_copies left n window' e much moved room bytes is =
       let some_of : length (take n (drop at input)) ≡ n = omega (length-take n (drop at input), length-drop at input, moved) in
@@ -763,6 +772,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
               ∙ length-paste s.end s.window (take n (drop at input)) (omega (some_of, room)),
             fine.sizes.0, fine.sizes.1);
           inside = (refl, omega, omega (room, ap length is, length-paste s.end s.window (take n (drop at input)) (omega (some_of, room))));
+          kept = fine.kept;
           suits = (raw_bits e fine, omega (raw_small e fine, much));
         })
         left n e (raw_bits e fine) much moved bytes refl refl refl
@@ -793,29 +803,9 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
             (kept s b (Mode.RunExtra literals total filled k) (Mode.RunExtra literals total filled k) f f.suits)
             took.0 (refl, refl) took.1)
 
-  pub head_short :
-      s.mode ≡ Mode.Head
-      → TakesNumber input s.bits at b at' 3 none
-      → Steps input s at (to s b s.mode) at' Flow.Short
-  head_short e took =
-      subst (λ m. Steps input s at (to s b m) at' Flow.Short) (sym e)
-        (in_mode input s at _ at' _ Mode.Head e fine λ f.
-          step_short input (to s s.bits Mode.Head) at f _ at' (kept s b Mode.Head Mode.Head f tt)
-            took.0 (refl, refl) took.1)
-
-  pub symbol_short :
-      s.mode ≡ Mode.Symbol
-      → TakesSymbol input s.bits at b at' (lengths_of s.main) Found.Short
-      → Steps input s at (to s b s.mode) at' Flow.Short
-  symbol_short e took =
-      subst (λ m. Steps input s at (to s b m) at' Flow.Short) (sym e)
-        (in_mode input s at _ at' _ Mode.Symbol e fine λ f.
-          step_short input (to s s.bits Mode.Symbol) at f _ at' (kept s b Mode.Symbol Mode.Symbol f f.suits)
-            took.0 (refl, refl) took.1)
-
   pub symbol_nothing :
       s.mode ≡ Mode.Symbol
-      → TakesSymbol input s.bits at b at' (lengths_of s.main) Found.Nothing
+      → TakesSymbol input s.bits at b at' (literals_of s) Found.Nothing
       → Steps input s at (to s b Mode.Bad) at' Flow.Stop
   symbol_nothing e took =
       in_mode input s at _ at' _ Mode.Symbol e fine λ f.

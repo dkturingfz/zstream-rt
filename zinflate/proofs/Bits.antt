@@ -8,9 +8,9 @@ from Rattle.zinflate.crate.needs use
     bits-impl-Bits-number-overflow_sub-number-goal, bits-impl-Bits-number-returns-goal,
     bits-impl-Bits-symbol-load-preserved-goal, bits-impl-Bits-symbol-returns-then-at-len-goal,
     bits-impl-Bits-symbol-returns-then-count-ge15-goal, bits-impl-Bits-symbol-returns-then-length-count-goal
-from RattleGenerated.Prelude use Some, bit_and, length, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from RattleGenerated.Prelude use bit_and, length, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
 from Rattle.zinflate.specs.Loading use load_fits, loads_next, near_next, none_among, nothing_read, reads, takes
-from Rattle.zinflate.specs.Table use code_lengths
+from Rattle.common.specs.Codes use lengths_of
 from Rattle.zinflate.specs.State use Takes, TakesSymbol, Reads
 from Rattle.zinflate.types use bits-Found as Found
 from Rattle.lemmas.specs.Ops use read
@@ -87,7 +87,7 @@ bits-impl-Bits-number-returns known =
 pub bits-impl-Bits-symbol-returns-then-length-count {𝓁} :
     bits-impl-Bits-symbol-returns-then-length-count-goal {𝓁}
 bits-impl-Bits-symbol-returns-then-length-count known =
-    let ls = code_lengths known.args.code.now in
+    let ls = lengths_of known.args.code.now in
     let v = known.find-symbol.result.0 in
     let n = known.find-symbol.result.1 in
     subst (λ at. Reads known.args.input.now known.args.self.old known.args.at.old known.args.self.new at ls v)
@@ -99,7 +99,7 @@ bits-impl-Bits-symbol-returns-then-length-count known =
 
 pub bits-impl-Bits-symbol-returns-then-count-ge15 {𝓁} : bits-impl-Bits-symbol-returns-then-count-ge15-goal {𝓁}
 bits-impl-Bits-symbol-returns-then-count-ge15 known =
-    let ls = code_lengths known.args.code.now in
+    let ls = lengths_of known.args.code.now in
     let n = known.find-symbol.result.1 in
     let far : (n ≡ 0) ⊎ (known.load.self.count < n) =
       elim known.not-then-length-ne0.branch [ inl way ↦ inl way.if-length-ne0.is | inr way ↦ inr way.if-length-count.is ] in
@@ -115,7 +115,7 @@ bits-impl-Bits-symbol-returns-then-count-ge15 known =
 
 pub bits-impl-Bits-symbol-returns-then-at-len {𝓁} : bits-impl-Bits-symbol-returns-then-at-len-goal {𝓁}
 bits-impl-Bits-symbol-returns-then-at-len known =
-    let ls = code_lengths known.args.code.now in
+    let ls = lengths_of known.args.code.now in
     let n = known.find-symbol.result.1 in
     let far : (n ≡ 0) ⊎ (known.load.self.count < n) =
       elim known.not-then-length-ne0.branch [ inl way ↦ inl way.if-length-ne0.is | inr way ↦ inr way.if-length-count.is ] in
@@ -130,7 +130,7 @@ bits-impl-Bits-symbol-returns-then-at-len known =
 
 pub bits-impl-Bits-symbol-load-preserved {𝓁} : bits-impl-Bits-symbol-load-preserved-goal {𝓁}
 bits-impl-Bits-symbol-load-preserved known =
-    let ls = code_lengths known.args.code.now in
+    let ls = lengths_of known.args.code.now in
     let n = known.find-symbol.result.1 in
     let far : (n ≡ 0) ⊎ (known.load.self.count < n) =
       elim known.not-then-length-ne0.branch [ inl way ↦ inl way.if-length-ne0.is | inr way ↦ inr way.if-length-count.is ] in

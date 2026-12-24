@@ -239,7 +239,7 @@ fed_turns input a s sent passed slid ran at at' at'' out out' out'' wrote n wrot
 -- The state after stored blocks, with the last bytes that they gave
 abbrev pub passed : State → (last : Bool) (left : ℕ) (window : List ℕ) (end : ℕ) → State
 passed s last left window end = record {
-  bits = s.bits; mode = Mode.Raw left; last = last; main = s.main; back = s.back; given = s.given;
+  bits = s.bits; mode = Mode.Raw left; last = last; first = s.first; tables = s.tables; given = s.given;
   lengths = s.lengths; window = window; end = end; sent = end;
 }
 
@@ -258,6 +258,7 @@ passing_ends input s0 s at0 at last left first old start out wrote kept window s
     loaded = inl (omega none_left);
     sizes = fine.sizes;
     inside = (omega, omega (ap length is, length-paste s.end s.window tail fits, slid.room, count));
+    kept = fine.kept;
     suits = (none_left, p.small);
   };
   range = omega p.range;

@@ -2,20 +2,19 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.zinflate.crate.given use
-    table-impl-Table-look_long-given, bits-impl-Bits-number-given, bits-impl-Bits-symbol-given,
-    decode-impl-State-repeat-given, decode-impl-State-set_first-given, stream-impl-State-feed-given,
-    stream-impl-State-pass-given, stream-impl-State-run-given, decode-impl-State-burst-given,
-    decode-impl-State-burst_lengths-given, table-fill-given
-from Rattle.zinflate.specs.Burst use Grown, Held
+    bits-impl-Bits-number-given, bits-impl-Bits-symbol-given, decode-impl-State-repeat-given,
+    decode-impl-State-set_first-given, stream-impl-State-feed-given, stream-impl-State-pass-given,
+    stream-impl-State-run-given, decode-impl-State-burst_lengths-given
+from Rattle.zinflate.specs.Burst use Held
 from Rattle.zinflate.specs.Resume use Runs
-from Rattle.zinflate.specs.Table use Quick, code_lengths, lengths_of
+from Rattle.common.specs.Codes use lengths_of
 from Rattle.format.specs.Deflate use length_code
 from Rattle.lemmas.specs.HeaderLaws use AllLe
-from native.List use get_or, replicate, take
+from native.List use replicate, take
 from Rattle.zinflate.specs.Loading use Near
 from Rattle.zinflate.specs.Feeding use Fed
 from Rattle.zinflate.specs.Stored use Passing
-from Rattle.zinflate.specs.State use Follows, Loads, place, work, written
+from Rattle.zinflate.specs.State use Follows, Loads, work, written
 from RattleGenerated.Prelude use length, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 
 abbrev pub bits-impl-Bits-number {𝓁} : bits-impl-Bits-number-given {𝓁, _}
@@ -28,7 +27,7 @@ bits-impl-Bits-number = record {
 abbrev pub bits-impl-Bits-symbol {𝓁} : bits-impl-Bits-symbol-given {𝓁, _}
 bits-impl-Bits-symbol = record {
   load = λ now. Loads now.input.now now.args.self.old now.args.at.old now.self.old now.at.old
-    × Near (code_lengths now.code.now) now.self.old;
+    × Near (lengths_of now.code.now) now.self.old;
   load-measure = λ now. length now.input - now.at;
 }
 
@@ -67,34 +66,12 @@ stream-impl-State-feed = record {
   turns-measure = λ now. 2 * (length now.out - now.wrote) + (1 - (now.self.end - now.self.sent));
 }
 
-abbrev pub table-fill {𝓁} : table-fill-given {𝓁, _}
-table-fill = record {
-  lengths = λ now. now.bits ≤ 10 × Quick now.kind (code_lengths now.code.now) now.bits now.quick.old;
-  lengths-measure = λ now. 10 - now.bits;
-  symbols = λ now. get_or now.code.now.first now.bits 0 ≤ now.k × Quick now.kind (code_lengths now.code.now) now.bits now.quick.old;
-  symbols-measure = λ now. get_or now.code.first (now.bits + 1) 0 - now.k;
-}
-
-abbrev pub decode-impl-State-burst {𝓁} : decode-impl-State-burst-given {𝓁, _}
-decode-impl-State-burst = record {
-  loads = λ now. Held now.input.now now.args.self.old now.args.at.old (place now.self.old) (written now.self.old) now.word
-      now.left now.at.old
-    × Grown now.input.now now.args.self.old now.args.at.old now.self.old;
-  loads-measure = λ now. now.left + 8 * (length now.input - now.at);
-}
-
 abbrev pub decode-impl-State-burst_lengths {𝓁} : decode-impl-State-burst_lengths-given {𝓁, _}
 decode-impl-State-burst_lengths = record {
   lengths = λ now. Held now.input.now now.args.self.old now.args.at.old
-      (Runs now.self.old.last now.literals now.total (lengths_of now.self.old.back) (take now.filled now.self.old.lengths))
+      (Runs now.self.old.last now.literals now.total (lengths_of now.self.old.first) (take now.filled now.self.old.lengths))
       (written now.self.old) now.word now.left now.at.old
     × AllLe 15 (take now.filled now.self.old.lengths) × length now.self.old.lengths ≡ 316
     × now.filled < now.total;
   lengths-measure = λ now. now.total - now.filled;
-}
-
-abbrev pub table-impl-Table-look_long {𝓁} : table-impl-Table-look_long-given {𝓁, _}
-table-impl-Table-look_long = record {
-  loop-code = λ now. 11 ≤ now.length × now.length ≤ 15 × get_or now.self.now.code.used (now.length - 1) 0 ≤ now.code;
-  loop-code-measure = λ now. 16 - now.length;
 }
