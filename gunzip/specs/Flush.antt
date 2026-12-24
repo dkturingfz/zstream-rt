@@ -1,0 +1,86 @@
+-- What a sender that flushes may count on: the receiver has the whole message, before any more is sent.
+--
+-- It is what `Rattle.zinflate.specs.Flush` says, inside of a member of a gzip file. `Arrives` is proved in `Arriving`.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.format.specs.Deflate use inflate
+from Rattle.format.specs.Parser use and_then, expect
+from Rattle.gunzip.specs.Reference use gunzip, header, member, trailer
+from Rattle.gunzip.specs.Rest use Answer, members, prepend
+from Rattle.gunzip.specs.State use Waiting
+from Rattle.gunzip.specs.Whole use
+    gunzip_member, prepend_member, prepend_same, prepend_then, rest_of_file, then_same, then_then
+from Rattle.zinflate.specs.Flush use from_block, Flushed as Body_flushed
+from native.List use length, length-append
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- what the reference does after a member's last block, with the output `before` of the members before this one
+abbrev pub finish : (before out left : List ℕ) → Answer
+finish before out left = prepend (before ++ out) (and_then (expect (trailer out) left) λ _. members)
+
+-- The reference, about to read the head of a block at the start of a byte, with `out` written so far in this member
+abbrev pub from_here : (before out : List ℕ) → List ℕ → Answer
+from_here before out more = and_then (from_block out more) (finish before)
+
+-- A sender has written `out` and flushed, and `input` is all that it has sent: any whole members, a header, and the
+-- blocks with the rest of `out` in them, up to the end of a byte.
+abbrev pub Flushed : (input out : List ℕ) → Type 0
+Flushed input out =
+    (before here : List ℕ) × (out ≡ before ++ here)
+    × ((more : List ℕ) → gunzip (input ++ more) ≡ from_here before here more)
+
+-- `input` was read, in any parts, `sent` was handed out for it, and the decoder, which stands for `rest` now, has
+-- returned `NeedInput`.
+abbrev pub Arrives : Type 0
+Arrives =
+    (input sent : List ℕ) (rest : List ℕ → Answer)
+    → ((more : List ℕ) → gunzip (input ++ more) ≡ prepend sent (rest more))
+    → Waiting rest
+    → (out : List ℕ) → Flushed input out → sent ≡ out
+
+-- ---- that these say what they should
+
+-- after a header, and what `Inflate` says is flushed
+pub header_flushed : (head body out : List ℕ)
+    → ((more : List ℕ) → header (head ++ more) ≡ some (tt, more))
+    → Body_flushed body out
+    → Flushed (head ++ body) out
+unfolding and_then member
+header_flushed head body out good flushed =
+    ([], out, refl, λ more.
+      gunzip_member ((head ++ body) ++ more)
+      ∙ ap (λ file. and_then (member file) rest_of_file) (append_assoc head body more)
+      ∙ ap (λ d. and_then (and_then d λ _. rest_of_member) rest_of_file) (good (body ++ more))
+      ∙ then_then (inflate (body ++ more)) _ rest_of_file
+      ∙ then_same (inflate (body ++ more)) _ (finish []) (λ all l. prepend_then all (expect (trailer all) l))
+      ∙ ap (λ d. and_then d (finish [])) (flushed more))
+  where
+    rest_of_member : List ℕ → Option (List ℕ × List ℕ)
+    rest_of_member r = and_then (inflate r) λ out l. and_then (expect (trailer out) l) λ _ l'. some (out, l')
+
+starts : (rest : List ℕ) → 0 < length rest → members rest ≡ gunzip rest
+unfolding members
+starts [] h = absurd omega
+starts (x ∷ rest) h = refl
+
+-- and after one more member before it
+pub member_flushed : (file content input out : List ℕ)
+    → ((more : List ℕ) → member (file ++ more) ≡ some (content, more))
+    → 0 < length input
+    → Flushed input out
+    → Flushed (file ++ input) (content ++ out)
+unfolding and_then
+member_flushed file content input out good some_input (before, here, is, flushed) =
+    (content ++ before, here, ap (λ x. content ++ x) is ∙ sym (append_assoc content before here), λ more.
+      gunzip_member ((file ++ input) ++ more)
+      ∙ ap (λ file. and_then (member file) rest_of_file) (append_assoc file input more)
+      ∙ ap (λ d. and_then d rest_of_file) (good (input ++ more))
+      ∙ ap (prepend content)
+          (starts (input ++ more) (omega (some_input, length-append input more)) ∙ flushed more)
+      ∙ prepend_member content (from_block here more) (finish before)
+      ∙ then_same (from_block here more) _ (finish (content ++ before)) λ all l.
+          prepend_same content (before ++ all) _
+          ∙ ap (λ x. prepend x (and_then (expect (trailer all) l) λ _. members))
+              (sym (append_assoc content before all)))

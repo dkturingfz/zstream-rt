@@ -33,9 +33,9 @@ stands. `Unzlib`'s reference is `Zlib.stream`, of Rattle's `examples/zlib`.
 
 When `feed` returns `NeedInput`, it holds nothing back: it has handed out all that it decoded, and the bits that are
 left are too few for the next step (`Waiting` in each `specs/State.antt`). So what a sender has flushed with zlib's
-`Z_SYNC_FLUSH` or `Z_FULL_FLUSH` comes out without more input. For `Inflate` that follows from its contract: `Arrives`, in
-`zinflate/specs/Flush.antt`, says it for any input that ends where a block does, at a whole byte. For `Gunzip` and `Unzlib`
-it is tried and not proved, and for `Z_PARTIAL_FLUSH` it isn't claimed.
+`Z_SYNC_FLUSH` or `Z_FULL_FLUSH` comes out without more input. That follows from the contracts: `Arrives`, in each
+`specs/Flush.antt`, says it for any input that ends where a block does, one that isn't the last, at a whole byte. For
+`Z_PARTIAL_FLUSH`, which may end inside of a byte, it isn't claimed.
 
 If no more input can make a stream valid, the contracts don't say when `feed` returns `Invalid`, or how much of the
 output before the fault it gives. Such a stream never gets to `Done`, and `Gunzip::is_complete` never holds for it. But
@@ -57,7 +57,7 @@ new decoder for each.
 | Each byte of a zlib stream's header and checksum | Proved, of the model |
 | The Rattle code of all six libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
 | The program `//unpack`, against zlib | Tried on random streams with `unpack/differential.py`, and on all of the fixed codes with `unpack/fixed.py` |
-| A flushed message has been handed out in full when `Inflate` returns `NeedInput` | Proved, from its contract |
+| A flushed message has been handed out in full when `feed` returns `NeedInput` | Proved, from the contracts |
 | Messages that zlib has flushed come out of `//unpack` at once | Tried with `unpack/flush.py` |
 | The program `examples/zcat`, from its reads to its writes | Proved, and tried with its `check.py` |
 

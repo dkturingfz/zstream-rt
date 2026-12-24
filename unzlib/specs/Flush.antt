@@ -1,0 +1,128 @@
+-- What a sender that flushes may count on: the receiver has the whole message, before any more is sent.
+--
+-- It is what `Rattle.zinflate.specs.Flush` says, inside of a zlib stream, and proved here from that.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.adler32.specs use run, start, value
+from Rattle.format.specs.Bytes use big_endian
+from Rattle.format.specs.Deflate use inflate
+from Rattle.format.specs.Parser use and_then, expect, next, require, if◌then◌else◌
+from Rattle.format.specs.Zlib use is_header, stream, trailer
+from Rattle.lemmas.specs.Base use
+    List, [], ap, append-nil, drop, length, length-append, length-drop, none, none-ne-some, refl, some, some-injective,
+    subst, sym, true, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌
+from Rattle.unzlib.specs.Rest use Answer, body_from, cmf_from, flg_from, trailer_from
+from Rattle.unzlib.specs.State use Settled, Waiting, future, rest_of
+from Rattle.unzlib.specs.Taking use header_no
+from Rattle.unzlib.types use Mode
+from Rattle.zinflate.specs.Arriving use
+    Gives, ending, ends, ends_too, expect_same, expect_takes, marks, settled, to_come
+from Rattle.zinflate.specs.Flush use from_block, Flushed as Body_flushed
+from Rattle.zinflate.specs.Moves use prepend
+
+-- what the reference does after the last block
+abbrev pub finish : (out left : List ℕ) → Answer
+finish out left = and_then (expect (trailer out) left) λ _ rest. some (out, rest)
+
+-- The reference, about to read the head of a block at the start of a byte, with `out` written so far
+abbrev pub from_here : (out : List ℕ) → List ℕ → Answer
+from_here out more = and_then (from_block out more) finish
+
+-- A sender has written `out` and flushed, and `input` is all that it has sent: the header, and the blocks with `out` in
+-- them, up to the end of a byte.
+abbrev pub Flushed : (input out : List ℕ) → Type 0
+Flushed input out = (more : List ℕ) → stream (input ++ more) ≡ from_here out more
+
+-- `input` was read, in any parts, `sent` was handed out for it, and the decoder, which stands for `rest` now, has
+-- returned `NeedInput`.
+abbrev pub Arrives : Type 0
+Arrives =
+    (input sent : List ℕ) (rest : List ℕ → Answer)
+    → ((more : List ℕ) → stream (input ++ more) ≡ prepend sent (rest more))
+    → Waiting rest
+    → (out : List ℕ) → Flushed input out → sent ≡ out
+
+-- That is so after a header, and what `Inflate` says is flushed.
+pub header_flushed : (cmf flg : ℕ) (body out : List ℕ)
+    → is_header cmf flg ≡ true
+    → Body_flushed body out
+    → Flushed (cmf ∷ flg ∷ body) out
+unfolding next and_then require if◌then◌else◌
+header_flushed cmf flg body out good flushed more =
+    ap (λ c. and_then (require c (body ++ more)) λ _ r. and_then (inflate r) finish) good
+    ∙ ap (λ d. and_then d finish) (flushed more)
+
+-- ---- the proof
+
+checked : (out : List ℕ) (d : Answer) → d ≡ some (out, trailer out) → and_then d finish ≡ some (out, [])
+unfolding and_then
+checked out d e =
+    ap (λ d. and_then d finish) e
+    ∙ ap (finish out) (sym (append-nil (trailer out)))
+    ∙ ap (λ p. and_then p λ _ rest. some (out, rest)) (expect_same (trailer out) [])
+
+trailer_gives : (at : ℕ) (s : ℕ × ℕ) (bs o' : List ℕ)
+    → Gives (trailer_from at s bs) o' []
+    → (o' ≡ []) × (length bs ≤ 4) × (at ≡ 0 → length bs ≡ 4)
+unfolding and_then
+trailer_gives at s bs o' g = go (expect want bs) refl g
+  where
+    want : List ℕ
+    want = drop at (big_endian 4 (value s))
+    go : (d : _) → expect want bs ≡ d → Gives (and_then d λ _ left. some ([], left)) o' []
+        → (o' ≡ []) × (length bs ≤ 4) × (at ≡ 0 → length bs ≡ 4)
+    go none e g = absurd (none-ne-some _ g.1)
+    go (some (u, left)) e g =
+        let both = some-injective _ _ g.1 in
+        let none_left : length left ≡ 0 = ap (λ (x : List ℕ × List ℕ). length x.1) both ∙ g.2 in
+        let took = ap length (expect_takes want bs left u e) ∙ length-append want left in
+        let long = length-drop at (big_endian 4 (value s)) in
+        (sym (ap (λ (x : List ℕ × List ℕ). x.0) both),
+          omega (none_left, took, long), λ z. omega (z, none_left, took, long))
+
+body_gives : (s : ℕ × ℕ) (d : Answer) (o' t : List ℕ) → length t ≡ 4
+    → Gives (and_then d λ out left. prepend out (trailer_from 0 (run s out) left)) o' []
+    → Gives d o' t
+unfolding and_then
+body_gives s none o' t h g = absurd (none-ne-some _ g.1)
+body_gives s (some (o, l)) o' t h g = go (trailer_from 0 (run s o) l) refl g
+  where
+    go : (d : Answer) → trailer_from 0 (run s o) l ≡ d → Gives (prepend o d) o' [] → Gives (some (o, l)) o' t
+    go none e g = absurd (none-ne-some _ g.1)
+    go (some (o₁, l₁)) e g =
+        let both = some-injective _ _ g.1 in
+        let was = trailer_gives 0 (run s o) l o₁ (l₁, e, ap (λ (x : List ℕ × List ℕ). length x.1) both ∙ g.2) in
+        let is : o ≡ o' =
+          sym (append-nil o) ∙ ap (λ x. o ++ x) (sym was.0) ∙ ap (λ (x : List ℕ × List ℕ). x.0) both in
+        (l, (λ i. some (is i, l)), was.2 refl ∙ sym h)
+
+-- Only the body can end so.
+nothing_left : (m : Mode) (s : ℕ × ℕ) (body : List ℕ → Answer) (o' t : List ℕ) → length t ≡ 4
+    → Settled m body
+    → ((k : ℕ) → Gives (rest_of m s body (ending k 0 t)) o' [])
+    → Gives (rest_of m s body (ending 0 252 t)) o' []
+    → o' ≡ []
+unfolding marks cmf_from flg_from if◌then◌else◌
+nothing_left Mode.Cmf s body o' t h waits all other = absurd (none-ne-some _ other.1)
+nothing_left (Mode.Flg cmf) s body o' t h waits all other =
+    absurd (none-ne-some _ (sym (ap (λ c. if c then body_from inflate start (252 ∷ t) else none)
+      (header_no cmf 3 λ a b c d. omega (a, b, c))) ∙ other.1))
+nothing_left Mode.Body s body o' t h waits all other =
+    settled body o' t waits (λ k. body_gives s (body (ending k 0 t)) o' t h (all k))
+      (body_gives s (body (ending 0 252 t)) o' t h other)
+nothing_left (Mode.Trailer at) s body o' t h waits all other =
+    absurd (omega ((trailer_gives at s (ending 0 252 t) o' other).1, h))
+nothing_left Mode.Done s body o' t h waits all other =
+    absurd (omega (ap (λ (x : List ℕ × List ℕ). length x.1) (some-injective _ _ other.1), other.2))
+nothing_left Mode.Bad s body o' t h waits all other = absurd (none-ne-some _ other.1)
+
+pub arrives : Arrives
+arrives input sent rest same (s, waits, is) out flushed =
+    let t = trailer out in
+    let come = λ (more : List ℕ) (e : from_block out more ≡ some (out, t)).
+      to_come sent out (future s more)
+        (ap (prepend sent) (sym (is more)) ∙ sym (same more) ∙ flushed more ∙ checked out _ e) in
+    let other = come (ending 0 252 t) (ends_too out t) in
+    let left = nothing_left s.mode s.sums s.body (drop (length sent) out) t refl waits
+        (λ k. (come (ending k 0 t) (ends k out t)).1) other.1 in
+    sym (other.0 ∙ ap (λ x. sent ++ x) left ∙ append-nil sent)

@@ -22,7 +22,7 @@ from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 mod _ {A B X : Type 0} where
   unfolding and_then
 
-  then_then : (p : Option (A × List ℕ)) (f : A → List ℕ → Option (B × List ℕ)) (g : B → List ℕ → Option X)
+  pub then_then : (p : Option (A × List ℕ)) (f : A → List ℕ → Option (B × List ℕ)) (g : B → List ℕ → Option X)
       → and_then (and_then p f) g ≡ and_then p (λ a r. and_then (f a r) g)
   then_then none f g = refl
   then_then (some p) f g = refl
@@ -30,7 +30,7 @@ mod _ {A B X : Type 0} where
 mod _ {A X : Type 0} where
   unfolding and_then
 
-  then_same : (p : Option (A × List ℕ)) (f g : A → List ℕ → Option X)
+  pub then_same : (p : Option (A × List ℕ)) (f g : A → List ℕ → Option X)
       → ((a : A) (r : List ℕ) → f a r ≡ g a r)
       → and_then p f ≡ and_then p g
   then_same p f g h = λ i. and_then p λ a r. h a r i
@@ -46,7 +46,7 @@ if_same c h k = λ i. if c then h i else k i
 
 -- ---- one member
 
-rest_of_file : List ℕ → List ℕ → Answer
+abbrev pub rest_of_file : List ℕ → List ℕ → Answer
 rest_of_file out left = prepend out (members left)
 
 body_part : List ℕ → Option (List ℕ × List ℕ)
@@ -64,9 +64,9 @@ low_bits n = λ i. a i ∷ b i ∷ c i ∷ d i ∷ []
     d : n % 2 ^ 32 / 256 / 256 / 256 % 256 ≡ n / 256 / 256 / 256 % 256
     d = omega
 
-prepend_then : (out : List ℕ) (p : Option (Unit {0} × List ℕ))
+pub prepend_then : (out : List ℕ) (p : Option (Unit {0} × List ℕ))
     → and_then (and_then p λ _ l. some (out, l)) rest_of_file ≡ prepend out (and_then p λ _ l. members l)
-unfolding and_then prepend rest_of_file
+unfolding and_then prepend
 prepend_then out none = refl
 prepend_then out (some p) = refl
 
@@ -198,7 +198,7 @@ unfolding if◌then◌else◌
 if_none true e = e
 if_none false e = refl
 
-short_fixed : (n flags c : ℕ) (r : List ℕ) → length r < n → fixed_from n flags c r ≡ none
+pub short_fixed : (n flags c : ℕ) (r : List ℕ) → length r < n → fixed_from n flags c r ≡ none
 unfolding fixed_from
 short_fixed zero flags c r h = absurd omega
 short_fixed (suc n) flags c [] h = refl
@@ -407,7 +407,7 @@ unfolding if◌then◌else◌
 prepend_if xs true a b = refl
 prepend_if xs false a b = refl
 
-prepend_member : (xs : List ℕ) (p : Option (List ℕ × List ℕ)) (f : List ℕ → List ℕ → Answer)
+pub prepend_member : (xs : List ℕ) (p : Option (List ℕ × List ℕ)) (f : List ℕ → List ℕ → Answer)
     → prepend xs (and_then p f) ≡ and_then p (λ a l. prepend xs (f a l))
 unfolding prepend and_then
 prepend_member xs none f = refl
@@ -451,7 +451,7 @@ unfolding gunzip runs
 gunzip_runs file = refl
 
 follow_none : (t : ℕ) (out : List ℕ) → goes_on t [] out [] ≡ rest_of_file out []
-unfolding goes_on rest_of_file prepend members if◌then◌else◌
+unfolding goes_on prepend members if◌then◌else◌
 follow_none t out = ap some (sym (append-nil out))
 
 not_zero : (n : ℕ) → (suc n == 0) ≡ false
@@ -459,7 +459,7 @@ not_zero n = (eqb-eq-false_iff (suc n) 0).1 omega
 
 follow_more : (t : ℕ) (out : List ℕ) (y : ℕ) (l : List ℕ) → length (y ∷ l) < t
     → goes_on t [] out (y ∷ l) ≡ rest_of_file out (y ∷ l)
-unfolding goes_on rest_of_file members if◌then◌else◌
+unfolding goes_on members if◌then◌else◌
 follow_more t out y l h =
     ap (λ c. if c then some out else runs t out (y ∷ l)) (not_zero (length l))
     ∙ runs_same t (suc (length (y ∷ l))) out (y ∷ l) h omega
@@ -479,6 +479,9 @@ gunzip_is (x ∷ r) =
     follow : (out l : List ℕ) → length l ≤ length r → goes_on (suc (length r)) [] out l ≡ rest_of_file out l
     follow out [] h = follow_none (suc (length r)) out
     follow out (y ∷ l) h = follow_more (suc (length r)) out y l omega
+
+pub gunzip_member : (file : List ℕ) → gunzip file ≡ and_then (member file) rest_of_file
+gunzip_member file = gunzip_is file ∙ sym (is_member file)
 
 pub gunzip_starts : (flags : ℕ) (file : List ℕ) → gunzip file ≡ fixed_from 10 flags ones file
 gunzip_starts flags file = gunzip_is file ∙ is_ten 0 file ∙ sym (is_ten flags file)

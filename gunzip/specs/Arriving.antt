@@ -1,0 +1,368 @@
+-- `Arrives` holds: once a flushed message is read, all of it was handed out.
+--
+-- It rests on `Rattle.zinflate.specs.Arriving`, for the body of a member. What may come next there ends the member,
+-- with the right checksum and no byte after it. A decoder in a header can't end with that, for it wants more bytes than
+-- there are: `Before` holds for all that a header still has to do. And no other member starts in those bytes.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.crc32.specs use ones, run
+from Rattle.format.specs.Deflate use inflate
+from Rattle.format.specs.Parser use and_then, expect, next, times, if◌then◌else◌, ◌==◌
+from Rattle.gunzip.specs.Flush use Arrives, finish, from_here
+from Rattle.gunzip.specs.Reference use flag, text, trailer
+from Rattle.gunzip.specs.Rest use
+    Answer, after_comment, after_extra, after_fixed, after_name, body_from, check_from, comment_from, content,
+    extra_from, extra_high, extra_low, fits, fixed_from, flags_after, members, name_from, prepend, sums, trailer_from
+from Rattle.gunzip.specs.State use Settled, future, rest_of
+from Rattle.gunzip.specs.Steps use
+    byte_of, check_step, comment_step, extra_step, fixed_step, high_step, low_step, name_step, start_step
+from Rattle.gunzip.specs.Whole use short_fixed
+from Rattle.gunzip.types use Mode
+from Rattle.lemmas.specs.Base use
+    Bool, List, Option, [], ap, append-nil, append_assoc, drop, drop-drop, drop_at, false, inl, inr, length,
+    length-append, length-drop, none, none-ne-some, refl, some, some-injective, subst, sym, true, ◌&&◌, ◌++◌, ◌∙◌, ◌∷◌,
+    ◌≡◌, ◌⊎◌
+from Rattle.zinflate.specs.Arriving use
+    Gives, ending, ends, ends_too, expect_same, expect_takes, fresh, inflate_later, inflate_less, leaves_end, marks,
+    settled
+from Rattle.zinflate.specs.Flush use from_block
+from Rattle.zinflate.specs.State use Waiting as Waits_for
+
+-- ---- a member's body
+
+ends_short : (body : List ℕ → Option (List ℕ × List ℕ)) (c n : ℕ) (bs : List ℕ)
+    → ((o l : List ℕ) → body bs ≡ some (o, l) → length l < 8)
+    → body_from body c n bs ≡ none
+unfolding and_then prepend
+ends_short body c n bs few = go (body bs) few
+  where
+    checks : (o l : List ℕ) → length l < 8 → (d : Option (Unit {0} × List ℕ))
+        → expect (sums (run c o) ((n + length o) % 2 ^ 32)) l ≡ d
+        → prepend o (and_then d λ _. members) ≡ none
+    checks o l h none e = refl
+    checks o l h (some (u, r)) e =
+        let want = sums (run c o) ((n + length o) % 2 ^ 32) in
+        absurd (omega (h, ap length (expect_takes want l r u e), length-append want r))
+    go : (d : Option (List ℕ × List ℕ))
+        → ((o l : List ℕ) → d ≡ some (o, l) → length l < 8)
+        → and_then d (λ out l. prepend out (trailer_from 0 (run c out) ((n + length out) % 2 ^ 32) l)) ≡ none
+    go none few = refl
+    go (some (o, l)) few = checks o l (few o l refl) _ refl
+
+none_after : (n : ℕ) → drop {A = ℕ} n [] ≡ []
+none_after zero = refl
+none_after (suc n) = refl
+
+mod _ (t : List ℕ) (eight : length t ≡ 8) where
+  -- what can't end within eight bytes, nor with the end's last byte and `t`
+  Early : (List ℕ → Answer) → Type 0
+  Early f = ((l : List ℕ) → length l ≤ 8 → f l ≡ none) × (f (252 ∷ t) ≡ none)
+
+  -- `f` can't end with the end and `t`, if it isn't at the start of a body.
+  Before : (List ℕ → Answer) → Type 0
+  Before f = Early f × ((f (3 ∷ 252 ∷ t) ≡ none) ⊎ ((l : List ℕ) → f l ≡ content l))
+
+  before_content : Before content
+  unfolding Early Before
+  before_content =
+      (((λ l h. ends_short inflate ones 0 l λ o r e. omega (h, inflate_less l o r e)),
+        ends_short inflate ones 0 (252 ∷ t) (λ o r e. omega (eight, inflate_later t o r e))),
+        inr λ l. refl)
+
+  -- One byte is taken by `f`, and `g` goes on.
+  Next : (f : List ℕ → Answer) (x : ℕ) → Type 0
+  Next f x = (g : List ℕ → Answer) × Early g × ((r : List ℕ) → f (x ∷ r) ≡ g r)
+
+  early_none : Early λ _. none
+  unfolding Early
+  early_none = ((λ l h. refl), refl)
+
+  one_more : (f : List ℕ → Answer) → f [] ≡ none → ((x : ℕ) → Next f x) → Before f
+  unfolding Early Before Next
+  one_more f empty next = ((small, two), inl three)
+    where
+      small : (l : List ℕ) → length l ≤ 8 → f l ≡ none
+      small [] h = empty
+      small (x ∷ l) h = (next x).2 l ∙ (next x).1.0 l omega
+      two : f (252 ∷ t) ≡ none
+      two = (next 252).2 t ∙ (next 252).1.0 t (omega eight)
+      three : f (3 ∷ 252 ∷ t) ≡ none
+      three = (next 3).2 (252 ∷ t) ∙ (next 3).1.1
+
+  before_if : (c : Bool) (f g : List ℕ → Answer) → Before f → Before g → Before (λ l. if c then f l else g l)
+  unfolding if◌then◌else◌ Before Early
+  before_if true f g a b = a
+  before_if false f g a b = b
+
+  early_if : (c : Bool) (f g : List ℕ → Answer) → Early f → Early g → Early (λ l. if c then f l else g l)
+  unfolding if◌then◌else◌ Early
+  early_if true f g a b = a
+  early_if false f g a b = b
+
+  early : {f : List ℕ → Answer} → Before f → Early f
+  unfolding Before
+  early b = b.0
+
+  second_check : (c : ℕ) → Before (check_from 1 c)
+  unfolding Next expect next and_then if◌then◌else◌
+  second_check c = one_more (check_from 1 c) refl λ x.
+      ((λ r. if x == byte_of (bit_xor c ones) 1 then content r else none),
+        early_if _ content (λ _. none) (early before_content) early_none,
+        λ r. check_step 1 c x r omega)
+
+  before_check : (at c : ℕ) → Before (check_from at c)
+  unfolding Next expect next and_then if◌then◌else◌
+  before_check zero c = one_more (check_from 0 c) refl λ x.
+      ((λ r. if x == byte_of (bit_xor c ones) 0 then check_from 1 c r else none),
+        early_if _ (check_from 1 c) (λ _. none) (early (second_check c)) early_none,
+        λ r. check_step 0 c x r omega)
+  before_check (suc zero) c = second_check c
+  before_check (suc (suc at)) c =
+      subst (λ (ds : List ℕ). Before λ bs. and_then (expect ds bs) λ _. content) (sym (none_after at)) before_content
+
+  -- a field that ends with a zero, and then `K`
+  mod _ (T K : ℕ → List ℕ → Answer)
+      (empty : (c : ℕ) → T c [] ≡ none)
+      (step : (c x : ℕ) (r : List ℕ) → T c (x ∷ r) ≡ (if x == 0 then K (run c (x ∷ [])) r else T (run c (x ∷ [])) r))
+      (after : (c : ℕ) → Before (K c)) where
+    both : (b : Bool) {x y : Answer} → x ≡ none → y ≡ none → (if b then x else y) ≡ none
+    unfolding if◌then◌else◌
+    both true e e' = e
+    both false e e' = e'
+
+    text_small : (l : List ℕ) (c : ℕ) → length l ≤ 8 → T c l ≡ none
+    unfolding Early
+    text_small [] c h = empty c
+    text_small (x ∷ l) c h =
+        step c x l ∙ both (x == 0) ((early (after (run c (x ∷ [])))).0 l omega) (text_small l (run c (x ∷ [])) omega)
+
+    text_early : (c : ℕ) → Early (T c)
+    unfolding Early
+    text_early c =
+        (λ l. text_small l c,
+          step c 252 t
+          ∙ both (252 == 0) ((early (after (run c (252 ∷ [])))).0 t (omega eight))
+              (text_small t (run c (252 ∷ [])) (omega eight)))
+
+    before_text : (c : ℕ) → Before (T c)
+    unfolding Next
+    before_text c = one_more (T c) (empty c) λ x.
+        ((λ r. if x == 0 then K (run c (x ∷ [])) r else T (run c (x ∷ [])) r),
+          early_if (x == 0) (K (run c (x ∷ []))) (T (run c (x ∷ [])))
+            (early (after (run c (x ∷ [])))) (text_early (run c (x ∷ []))),
+          step c x)
+
+  mod _ (flags : ℕ) where
+    before_after_comment : (c : ℕ) → Before (after_comment flags c)
+    before_after_comment c = before_if (flag 2 flags) (check_from 0 c) content (before_check 0 c) before_content
+
+    before_comment : (c : ℕ) → Before (comment_from flags c)
+    unfolding text and_then
+    before_comment =
+        before_text (comment_from flags) (after_comment flags) (λ c. refl) (comment_step flags) before_after_comment
+
+    before_after_name : (c : ℕ) → Before (after_name flags c)
+    before_after_name c =
+        before_if (flag 16 flags) (comment_from flags c) (after_comment flags c) (before_comment c)
+          (before_after_comment c)
+
+    before_name : (c : ℕ) → Before (name_from flags c)
+    unfolding text and_then
+    before_name = before_text (name_from flags) (after_name flags) (λ c. refl) (name_step flags) before_after_name
+
+    before_after_extra : (c : ℕ) → Before (after_extra flags c)
+    before_after_extra c =
+        before_if (flag 8 flags) (name_from flags c) (after_name flags c) (before_name c) (before_after_name c)
+
+    before_extra : (n c : ℕ) → Before (extra_from flags n c)
+    unfolding Next run times next and_then
+    before_extra zero c = before_after_extra c
+    before_extra (suc n) c = one_more (extra_from flags (suc n) c) refl λ x.
+        (extra_from flags n (run c (x ∷ [])), early (before_extra n (run c (x ∷ []))), extra_step flags n c x)
+
+    before_high : (low c : ℕ) → Before (extra_high flags low c)
+    unfolding Next extra_high
+    before_high low c = one_more (extra_high flags low c) refl λ x.
+        (extra_from flags (low + 256 * x) (run c (x ∷ [])),
+          early (before_extra (low + 256 * x) (run c (x ∷ []))), high_step flags low c x)
+
+    before_low : (c : ℕ) → Before (extra_low flags c)
+    unfolding Next extra_low
+    before_low c = one_more (extra_low flags c) refl λ x.
+        (extra_high flags x (run c (x ∷ [])), early (before_high x (run c (x ∷ []))), low_step flags c x)
+
+    before_after_fixed : (c : ℕ) → Before (after_fixed flags c)
+    before_after_fixed c =
+        before_if (flag 4 flags) (extra_low flags c) (after_extra flags c) (before_low c) (before_after_extra c)
+
+  before_fixed : (n flags c : ℕ) → Before (fixed_from n flags c)
+  unfolding Next fixed_from
+  before_fixed zero flags c = before_after_fixed flags c
+  before_fixed (suc n) flags c = one_more (fixed_from (suc n) flags c) refl λ x.
+      let g = fixed_from n (flags_after (9 - n) x flags) (run c (x ∷ [])) in
+      ((λ r. if fits (9 - n) x then g r else none),
+        early_if (fits (9 - n) x) g (λ _. none) (early (before_fixed n _ _)) early_none,
+        fixed_step n flags c x)
+
+  -- ---- no member starts in what comes next
+
+  -- a file, or its rest, which doesn't begin a member
+  Strange : List ℕ → Type 0
+  Strange l = (length l < 10) ⊎ ((x : ℕ) × (r : List ℕ) × (l ≡ x ∷ r) × (fits 0 x ≡ false))
+
+  strange_none : (l : List ℕ) → 0 < length l → Strange l → members l ≡ none
+  unfolding Strange if◌then◌else◌
+  strange_none [] h s = absurd omega
+  strange_none (y ∷ l) h (inl short) = start_step 0 y l ∙ short_fixed 10 0 ones (y ∷ l) short
+  strange_none (y ∷ l) h (inr (x, r, is, bad)) =
+      ap members is ∙ start_step 0 x r ∙ fixed_step 9 0 ones x r
+      ∙ ap (λ c. if c then fixed_from 9 (flags_after 0 x 0) (run ones (x ∷ [])) r else none) bad
+
+  strange : (k pad i : ℕ) → Strange (drop i (ending k pad t))
+  unfolding Strange marks if◌then◌else◌
+  strange zero pad zero = inr (3, pad ∷ t, refl, refl)
+  strange zero pad (suc i) = inl (omega (length-drop i (pad ∷ t), eight))
+  strange (suc k) pad zero = inr (0, _, refl, refl)
+  strange (suc k) pad (suc zero) = inr (0, _, refl, refl)
+  strange (suc k) pad (suc (suc zero)) = inr (0, _, refl, refl)
+  strange (suc k) pad (suc (suc (suc zero))) = inr (255, _, refl, refl)
+  strange (suc k) pad (suc (suc (suc (suc zero)))) = inr (255, _, refl, refl)
+  strange (suc k) pad (suc (suc (suc (suc (suc i))))) = strange k pad i
+
+  -- ---- both together
+
+  Ends : (f : List ℕ → Answer) (o' : List ℕ) → Type 0
+  Ends f o' = ((k : ℕ) → f (ending k 0 t) ≡ some o') × (f (ending 0 252 t) ≡ some o')
+
+  body_gives : (body : List ℕ → Option (List ℕ × List ℕ)) (c n k pad : ℕ) (o' : List ℕ)
+      → Waits_for body
+      → body_from body c n (ending k pad t) ≡ some o'
+      → Gives (body (ending k pad t)) o' t
+  unfolding and_then prepend members
+  body_gives body c n k pad o' waits e = go (body (ending k pad t)) refl e
+    where
+      bs : List ℕ
+      bs = ending k pad t
+      last : (o l r : List ℕ) (i : ℕ) (w : List ℕ) (a : Answer)
+          → l ≡ drop i bs → l ≡ w ++ r → length w ≡ 8
+          → members r ≡ a → prepend o a ≡ some o'
+          → Gives (some (o, l)) o' t
+      last o l r i w none at is long e done = absurd (none-ne-some _ done)
+      last o l (x ∷ r) i w (some a) at is long e done =
+          let from : x ∷ r ≡ drop (i + 8) bs =
+            sym (drop_at w (x ∷ r) 8 long) ∙ ap (drop 8) (sym is ∙ at) ∙ drop-drop 8 i bs in
+          let odd = subst Strange (sym from) (strange k pad (i + 8)) in
+          absurd (none-ne-some _ (sym (strange_none (x ∷ r) omega odd) ∙ e))
+      last o l [] i w (some a) at is long e done =
+          let whole : o ≡ o' =
+            sym (append-nil o) ∙ ap (λ x. o ++ x) (some-injective _ _ e) ∙ some-injective _ _ done in
+          (l, (λ i. some (whole i, l)), omega (ap length is, length-append w [], long, eight))
+      check : (o l : List ℕ) (i : ℕ) → l ≡ drop i bs → (want : List ℕ) → length want ≡ 8
+          → (d : Option (Unit {0} × List ℕ)) → expect want l ≡ d
+          → prepend o (and_then d λ _. members) ≡ some o'
+          → Gives (some (o, l)) o' t
+      check o l i at want long none e done = absurd (none-ne-some _ done)
+      check o l i at want long (some (u, r)) e done =
+          last o l r i want (members r) at (expect_takes want l r u e) long refl done
+      go : (d : Option (List ℕ × List ℕ)) → body bs ≡ d
+          → and_then d (λ out l. prepend out (trailer_from 0 (run c out) ((n + length out) % 2 ^ 32) l)) ≡ some o'
+          → Gives d o' t
+      go none e done = absurd (none-ne-some _ done)
+      go (some (o, l)) e done =
+          let at = leaves_end body bs o l waits e in
+          check o l at.0 at.1 (sums (run c o) ((n + length o) % 2 ^ 32)) refl _ refl done
+
+  body_left : (body : List ℕ → Option (List ℕ × List ℕ)) (c n : ℕ) (o' : List ℕ)
+      → Waits_for body
+      → Ends (body_from body c n) o'
+      → o' ≡ []
+  unfolding Ends
+  body_left body c n o' waits ends =
+      settled body o' t waits (λ k. body_gives body c n k 0 o' waits (ends.0 k))
+        (body_gives body c n 0 252 o' waits ends.1)
+
+  header_left : (f : List ℕ → Answer) (o' : List ℕ) → Before f → Ends f o' → o' ≡ []
+  unfolding Before Ends marks
+  header_left f o' (early, inl never) ends = absurd (none-ne-some _ (sym never ∙ ends.1))
+  header_left f o' (early, inr is) ends =
+      body_left inflate ones 0 o' fresh ((λ k. sym (is (ending k 0 t)) ∙ ends.0 k), sym (is (ending 0 252 t)) ∙ ends.1)
+
+  -- between two members
+  members_left : (o' : List ℕ) → members (ending 0 252 t) ≡ some o' → o' ≡ []
+  unfolding marks
+  members_left o' e = absurd (none-ne-some _ (sym (strange_none (ending 0 252 t) omega (strange 0 252 0)) ∙ e))
+
+  trailer_left : (at c n : ℕ) (o' : List ℕ) → trailer_from at c n (ending 0 252 t) ≡ some o' → o' ≡ []
+  unfolding and_then marks
+  trailer_left at c n o' e = go (expect (drop at (sums c n)) (ending 0 252 t)) refl e
+    where
+      go : (d : Option (Unit {0} × List ℕ)) → expect (drop at (sums c n)) (ending 0 252 t) ≡ d
+          → and_then d (λ _. members) ≡ some o'
+          → o' ≡ []
+      go none is e = absurd (none-ne-some _ e)
+      go (some (u, r)) is e =
+          let want = drop at (sums c n) in
+          let all = expect_takes want (ending 0 252 t) r u is in
+          let from : r ≡ drop (length want) (ending 0 252 t) =
+            sym (drop_at want r (length want) refl) ∙ ap (drop (length want)) (sym all) in
+          absurd (none-ne-some _ (sym (strange_none r
+            (omega (ap length all, length-append want r, length-drop at (sums c n), eight))
+            (subst Strange (sym from) (strange 0 252 (length want)))) ∙ e))
+
+  nothing_left : (m : Mode) (flags c n : ℕ) (body : List ℕ → Option (List ℕ × List ℕ)) (o' : List ℕ)
+      → Settled m body
+      → Ends (rest_of m flags c n body) o'
+      → o' ≡ []
+  unfolding Ends if◌then◌else◌
+  nothing_left (Mode.Fixed at any) flags c n body o' waits ends = go (at == 0 && any) ends.0 ends.1
+    where
+      go : (b : Bool)
+          → ((k : ℕ) → (if b then members (ending k 0 t) else fixed_from (10 - at) flags c (ending k 0 t)) ≡ some o')
+          → (if b then members (ending 0 252 t) else fixed_from (10 - at) flags c (ending 0 252 t)) ≡ some o'
+          → o' ≡ []
+      go true all other = members_left o' other
+      go false all other = header_left (fixed_from (10 - at) flags c) o' (before_fixed (10 - at) flags c) (all, other)
+  nothing_left Mode.ExtraLow flags c n body o' waits ends = header_left (extra_low flags c) o' (before_low flags c) ends
+  nothing_left (Mode.ExtraHigh low) flags c n body o' waits ends =
+      header_left (extra_high flags low c) o' (before_high flags low c) ends
+  nothing_left (Mode.Extra left) flags c n body o' waits ends =
+      header_left (extra_from flags left c) o' (before_extra flags left c) ends
+  nothing_left Mode.Name flags c n body o' waits ends = header_left (name_from flags c) o' (before_name flags c) ends
+  nothing_left Mode.Comment flags c n body o' waits ends =
+      header_left (comment_from flags c) o' (before_comment flags c) ends
+  nothing_left (Mode.HeaderCrc at) flags c n body o' waits ends =
+      header_left (check_from at c) o' (before_check at c) ends
+  nothing_left Mode.Body flags c n body o' waits ends = body_left body c n o' waits ends
+  nothing_left (Mode.Trailer at) flags c n body o' waits ends = trailer_left at c n o' ends.1
+  nothing_left Mode.Bad flags c n body o' waits ends = absurd (none-ne-some _ ends.1)
+
+checked : (before out more : List ℕ) → from_block out more ≡ some (out, trailer out)
+    → from_here before out more ≡ some (before ++ out)
+unfolding and_then prepend members
+checked before out more e =
+    ap (λ d. and_then d (finish before)) e
+    ∙ ap (finish before out) (sym (append-nil (trailer out)))
+    ∙ ap (λ p. prepend (before ++ out) (and_then p λ _. members)) (expect_same (trailer out) [])
+    ∙ ap some (append-nil (before ++ out))
+
+to_come : (sent out : List ℕ) (d : Answer) → prepend sent d ≡ some out
+    → (out ≡ sent ++ drop (length sent) out) × (d ≡ some (drop (length sent) out))
+unfolding prepend
+to_come sent out none e = absurd (none-ne-some out e)
+to_come sent out (some o) e =
+    let all : sent ++ o ≡ out = some-injective _ _ e in
+    let rest : drop (length sent) out ≡ o = ap (drop (length sent)) (sym all) ∙ drop_at sent o (length sent) refl in
+    (sym all ∙ ap (λ x. sent ++ x) (sym rest), ap some (sym rest))
+
+pub arrives : Arrives
+unfolding Ends
+arrives input sent rest same (s, waits, is) out (before, here, whole, flushed) =
+    let t = trailer here in
+    let come = λ (more : List ℕ) (e : from_block here more ≡ some (here, t)).
+      to_come sent out (future s more)
+        (ap (prepend sent) (sym (is more)) ∙ sym (same more) ∙ flushed more ∙ checked before here more e
+          ∙ ap some (sym whole)) in
+    let other = come (ending 0 252 t) (ends_too here t) in
+    let left = nothing_left t refl s.mode s.flags s.crc s.size s.body (drop (length sent) out) waits
+        ((λ k. (come (ending k 0 t) (ends k here t)).1), other.1) in
+    sym (other.0 ∙ ap (λ x. sent ++ x) left ∙ append-nil sent)

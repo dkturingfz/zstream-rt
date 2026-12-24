@@ -1,4 +1,5 @@
 pub mod Feeding
+pub mod Flush
 pub mod Rest
 pub mod State
 pub mod Taking
