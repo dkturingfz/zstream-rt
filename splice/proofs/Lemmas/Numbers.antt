@@ -1,0 +1,93 @@
+-- The numbers of a part's output, when its slices change
+from Rattle.lemmas.specs.Base use
+    [], ap, ap₂, get_or, get_or-append, get_or-append_right, inl, inr, set, suc, zero, length-take, ◌%◌, ◌/◌, ◌*◌, ◌∷◌, ◌⊎◌, length, length-take-le, length-append, refl, subst, sym, take,  take-append-le, true, false, List, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌<◌
+from Rattle.format.specs.Deflate use copy_back
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.splice.specs.Parts use Fits, numbers
+from Rattle.splice.types use planes-Planes as Planes
+from Rattle.symbols.specs.Marked use both_copied, joined, joined-append, length-joined, take-joined
+from std.Bool use Bool
+
+pub length-whole : (marks : Bool) (high low : List ℕ)
+    → (marks ≡ true → length high ≡ length low)
+    → length (pick marks (joined high low) low) ≡ length low
+unfolding pick
+length-whole true high low even = length-joined high low (even refl)
+length-whole false high low even = refl
+
+pub length-numbers : (p : Planes) → Fits p → length (numbers p) ≡ p.end
+length-numbers p (inside, even) =
+    length-take-le p.end (pick p.marks (joined p.high p.low) p.low) (omega (length-whole p.marks p.high p.low even))
+
+-- more room
+pub grown : (end : ℕ) (marks : Bool) (high low high' more more' : List ℕ)
+    → end ≤ length low
+    → (marks ≡ true → (length high ≡ length low) × (high' ≡ high ++ more'))
+    → length more ≡ length more'
+    → take end (pick marks (joined high' (low ++ more)) (low ++ more)) ≡ take end (pick marks (joined high low) low)
+unfolding pick
+grown end true high low high' more more' h even e =
+    let (same, is) = even refl in
+    rw is (ap (take end) (joined-append high low more' more same)
+      ∙ take-append-le end (joined high low) (joined more' more) (omega (length-joined high low same)))
+grown end false high low high' more more' h even e = take-append-le end low more h
+
+set_next : (i x : ℕ) (xs : List ℕ) → i < length xs → take (suc i) (set xs i x) ≡ take i xs ++ [ x ]
+set_next i x [] h = absurd omega
+set_next zero x (y ∷ xs) h = refl
+set_next (suc i) x (y ∷ xs) h = ap (y ∷◌) (set_next i x xs omega)
+
+pub take-set : (i x : ℕ) (xs : List ℕ) → i < length xs → take (i + 1) (set xs i x) ≡ take i xs ++ [ x ]
+take-set i x xs h = ap (λ n. take n (set xs i x)) {x = i + 1} {y = suc i} omega ∙ set_next i x xs h
+
+-- a byte that is known
+pub pushed : (end byte : ℕ) (marks : Bool) (high low high' low' : List ℕ)
+    → take (end + 1) low' ≡ take end low ++ [ byte ]
+    → (marks ≡ true → (length high ≡ length low) × (take (end + 1) high' ≡ take end high ++ [ 0 ]))
+    → take (end + 1) (pick marks (joined high' low') low') ≡ take end (pick marks (joined high low) low) ++ [ byte ]
+unfolding pick joined
+pushed end byte true high low high' low' of_low of_high =
+    let (same, is) = of_high refl in
+    take-joined (end + 1) high' low' ∙ ap₂ joined is of_low
+    ∙ joined-append (take end high) (take end low) [ 0 ] [ byte ] (omega (length-take end high, length-take end low))
+    ∙ ap₂ ◌++◌ (sym (take-joined end high low)) (ap (λ b. [ b ]) {x = 0 * 256 + byte} {y = byte} omega)
+pushed end byte false high low high' low' of_low of_high = of_low
+
+pub copied : (end to run d : ℕ) (marks : Bool) (high low high' low' : List ℕ)
+    → take to low' ≡ copy_back run d (take end low)
+    → (marks ≡ true → (length high ≡ length low) × (take to high' ≡ copy_back run d (take end high)))
+    → take to (pick marks (joined high' low') low') ≡ copy_back run d (take end (pick marks (joined high low) low))
+unfolding pick
+copied end to run d true high low high' low' of_low of_high =
+    let (same, is) = of_high refl in both_copied end to run d high low high' low' same is of_low
+copied end to run d false high low high' low' of_low of_high = of_low
+
+-- one more mark
+pub marked : (end : ℕ) (high low : List ℕ)
+    → length low ≡ end
+    → length high ≡ end
+    → ((k : ℕ) → k < end → get_or (joined high low) k 0 ≡ 32768 + k)
+    → (k : ℕ)
+    → k < end + 1
+    → get_or (joined (high ++ [ 128 + end / 256 ]) (low ++ [ end % 256 ])) k 0 ≡ 32768 + k
+unfolding joined
+marked end high low l h all k less =
+    let long = length-joined high low omega in
+    let cases : (k < end) ⊎ (k ≡ end) = omega in
+    ap (λ xs. get_or xs k 0) (joined-append high low [ 128 + end / 256 ] [ end % 256 ] omega)
+    ∙ elim cases [
+      | inl early ↦ get_or-append (joined high low) _ 0 k (omega long) ∙ all k early
+      | inr last ↦
+          let mark = (128 + end / 256) * 256 + end % 256 in
+          get_or-append_right (joined high low) [ mark ] end k 0 (omega long) omega
+          ∙ ap (λ i. get_or [ mark ] i 0) {x = k - end} {y = 0} omega ∙ omega
+    ]
+
+pub true_no : true ≡ false → ⊥
+unfolding pick
+true_no e = subst (λ b. pick b (Unit {0}) ⊥) e tt
+
+pub length-set : (i x : ℕ) (xs : List ℕ) → length (set xs i x) ≡ length xs
+length-set i x [] = refl
+length-set zero x (y ∷ xs) = refl
+length-set (suc i) x (y ∷ xs) = ap suc (length-set i x xs)

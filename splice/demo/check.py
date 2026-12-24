@@ -38,7 +38,17 @@ def main():
     text = b" ".join(rng.choices(words, k=60000))
     few = bytes(rng.choices(b"ACGT", k=300000))
     answers = refused = 0
-    for name, data in (("text", text), ("few", few), ("runs", few[:50000] + bytes(200000) + text)):
+    # What can't be compressed goes into stored blocks.
+    noise = rng.randbytes(150000)
+    mixed = b"".join(text[i : i + 40000] + noise[i // 2 : i // 2 + 20000] for i in range(0, 300000, 40000))
+    samples = (
+        ("text", text),
+        ("few", few),
+        ("runs", few[:50000] + bytes(200000) + text),
+        ("mixed", mixed),
+        ("noise", noise),
+    )
+    for name, data in samples:
         for level, strategy in ((1, 0), (6, 0), (9, 0), (6, zlib.Z_FIXED), (6, zlib.Z_HUFFMAN_ONLY)):
             stream, end = raw(data, level, strategy, len(data) // 2)
             assert reference(stream) == data

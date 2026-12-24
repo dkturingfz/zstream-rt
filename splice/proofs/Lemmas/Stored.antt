@@ -1,0 +1,74 @@
+-- A stored block adds bytes that don't depend on what was before.
+from Rattle.format.specs.Parser use ◌==◌
+from Rattle.lemmas.specs.Base use
+    [], ap, ap₂, drop, inl, inr, length, length-append, length-take, length-take-le, none, refl, replicate, some, subst, suc, sym, take, take_at, take-take, length-replicate, true, false, zero,
+    List, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌∙◌, ◌∷◌, ◌^◌, ◌≡◌, ◌≤◌
+from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_bits, with_number
+from Rattle.lemmas.specs.Chained.Deflate use Decoded, block, stored_block
+from Rattle.lemmas.specs.Readers use bits_both, number_both, pick_both
+from Rattle.symbols.specs.Marked use joined, joined-append, take-joined
+from std.Bool use Bool
+
+abbrev Adds : (out out' : List ℕ) → Decoded → Decoded → Type 0
+Adds out out' none none = Unit {0}
+Adds out out' none (some q) = ⊥
+Adds out out' (some p) none = ⊥
+Adds out out' (some p) (some q) = (more : List ℕ) × (p.0 ≡ out ++ more) × (q.0 ≡ out' ++ more) × (p.1 ≡ q.1)
+
+-- what follows the two lengths
+rest : List ℕ → (len nlen : ℕ) → List ℕ → Decoded
+rest out len nlen bs =
+    pick (len + nlen == 2 ^ 16 - 1) (with_bits {X = List ℕ × List ℕ} (len * 8) bs λ xs r. some (out ++ bytes_of len xs, r)) none
+
+adds : (bs out out' : List ℕ) → Adds out out' (block 0 bs out) (block 0 bs out')
+unfolding block stored_block rest
+adds bs out out' =
+    let R = Adds out out' in
+    number_both R tt 16 (drop (length bs % 8) bs)
+      (λ len r. with_number 16 r λ nlen. rest out len nlen) (λ len r. with_number 16 r λ nlen. rest out' len nlen)
+      λ len r _. number_both R tt 16 r (rest out len) (rest out' len) λ nlen u _.
+        pick_both R (len + nlen == 2 ^ 16 - 1) {y = none} {y' = none}
+          (bits_both R tt (len * 8) u (λ xs t. some (out ++ bytes_of len xs, t)) (λ xs t. some (out' ++ bytes_of len xs, t)) λ xs t _.
+            (bytes_of len xs, refl, refl, refl))
+          tt
+
+pub adds_too : (bs out out' all rest : List ℕ)
+    → block 0 bs out ≡ some (all, rest)
+    → (more : List ℕ) × (all ≡ out ++ more) × (block 0 bs out' ≡ some (out' ++ more, rest))
+adds_too bs out out' all rest is = same (block 0 bs out') (subst (λ d. Adds out out' d (block 0 bs out')) is (adds bs out out'))
+  where
+    same : (d : Decoded) → Adds out out' (some (all, rest)) d → (more : List ℕ) × (all ≡ out ++ more) × (d ≡ some (out' ++ more, rest))
+    same none h = absurd h
+    same (some q) h = (h.0, h.1, ap₂ (λ o r. some (o, r)) h.2 (sym h.3))
+
+zeros-joined : (low : List ℕ) → joined (replicate (length low) 0) low ≡ low
+unfolding joined replicate
+zeros-joined [] = refl
+zeros-joined (l ∷ low) = ap₂ ◌∷◌ omega (zeros-joined low)
+
+-- bytes that are known, in both slices
+pub filled : (end to : ℕ) (marks : Bool) (high low high' low' more : List ℕ)
+    → take to low' ≡ take end low ++ more
+    → (marks ≡ true → (length high ≡ length low) × (take to high' ≡ take end high ++ replicate (length more) 0))
+    → take to (pick marks (joined high' low') low') ≡ take end (pick marks (joined high low) low) ++ more
+unfolding pick
+filled end to true high low high' low' more of_low of_high =
+    let (same, is) = of_high refl in
+    take-joined to high' low' ∙ ap₂ joined is of_low
+    ∙ joined-append (take end high) (take end low) (replicate (length more) 0) more
+        (omega (length-take end high, length-take end low))
+    ∙ ap₂ ◌++◌ (sym (take-joined end high low)) (zeros-joined more)
+filled end to false high low high' low' more of_low of_high = of_low
+
+-- the zeros, written into the high slice
+pub zeros_in : (start to n : ℕ) (old new : List ℕ)
+    → start ≤ to
+    → to ≤ length old
+    → n ≡ to - start
+    → new ≡ (take start (take to old) ++ replicate n 0) ++ drop to old
+    → take to new ≡ take start old ++ replicate n 0
+zeros_in start to n old new a b e is =
+    ap (take to) is
+    ∙ take_at (take start (take to old) ++ replicate n 0) (drop to old) to
+        (omega (length-append (take start (take to old)) (replicate n 0), length-replicate {A = ℕ} n 0, length-take start (take to old), length-take to old))
+    ∙ ap (◌++ replicate n 0) (take-take start to old a)

@@ -7,7 +7,7 @@ from Rattle.format.specs.Deflate use copy_back
 from Rattle.format.specs.Parser use and_then, ◌==◌
 from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
 from Rattle.lemmas.specs.Base use
-    List, [], ap, drop, drop-append-le, get_or, inl, inr, leb, length, length-append, length-drop, refl, some, suc, sym,
+    List, [], ap, drop, drop-append-le, get_or, inl, inr, leb, length, length-append, length-drop, refl, some, subst, suc, sym,
     take, take-append-le, take_all, yes_leb, zero, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from Rattle.lemmas.specs.BitLaws use bits-append, length-bits, with_number-lsb
 from Rattle.lemmas.specs.Chained.Bits use pick, with_number
@@ -16,14 +16,9 @@ from Rattle.lemmas.specs.Chained.Huffman use decode
 from Rattle.lemmas.specs.Num use ahead, length-ahead, num, num-take
 from Rattle.lemmas.specs.Steps use coded, copied, copied_distance, coded_length, stream, stream_head
 from Rattle.lemmas.specs.Words use pick_yes
-from Rattle.splice.specs.Parts use going
-
-pub copy_next : (n d : ℕ) (out : List ℕ)
-    → 0 < n
-    → copy_back (n - 1) d (out ++ [ get_or out (length out - d) 0 ]) ≡ copy_back n d out
-unfolding copy_back
-copy_next (suc n) d out h = ap (λ m. copy_back m d (out ++ [ get_or out (length out - d) 0 ])) {x = suc n - 1} {y = n} omega
-copy_next zero d out h = absurd omega
+from Rattle.splice.specs.Parts use Ends, going
+from Rattle.lemmas.specs.Chained.Deflate use Decoded
+from std.Option use Option
 
 mod _ (ws ds : List (List ℕ)) where
   pub matched : (bs out : List ℕ) (v k e j x : ℕ) (r₁ r₂ r₃ r₄ : List ℕ)
@@ -102,3 +97,9 @@ longer s more b r =
           }
       ];
     }
+
+pub ends_from : (d d' : Decoded) (input out : List ℕ) (r : Option Bits)
+    → d ≡ d'
+    → Ends d' input out r
+    → Ends d input out r
+ends_from d d' input out r same h = subst (λ x. Ends x input out r) (sym same) h

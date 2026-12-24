@@ -1,27 +1,16 @@
 //! Two threads, and what they found put together.
 
+use bytes::load64;
 use common::Bits;
 use crate::part::blocks;
-
-const WINDOW: usize = 32768;
-
-/// What the second thread writes before its own output.
-fn marks() -> Vec<u16>
-    ensures { specs.AreMarks result }
-{
-    let mut marks = Vec::new();
-    'marks: while marks.len() < WINDOW {
-        marks.push((WINDOW + marks.len()) as u16);
-    }
-    marks
-}
+use crate::planes::{Planes, WINDOW};
 
 /// From the start to the first block that starts at the bit `until` or after it
-fn first(input: &[u8], until: usize) -> Option<(usize, Vec<u16>)>
+fn first(input: &[u8], until: usize) -> Option<(usize, Planes)>
     requires { length input.now ≤ 2 ^ 60 }
     ensures { specs.First input.now result }
 {
-    let mut out = Vec::new();
+    let mut out = Planes::new();
     let start = Bits { word: 0, count: 0, next: 0 };
     let (bits, last) = blocks(input, start, until, &mut out)?;
     if last {
@@ -31,7 +20,7 @@ fn first(input: &[u8], until: usize) -> Option<(usize, Vec<u16>)>
 }
 
 /// From the bit `from` to the end, with marks for what is before
-fn second(input: &[u8], from: usize) -> Option<Vec<u16>>
+fn second(input: &[u8], from: usize) -> Option<Planes>
     requires { length input.now ≤ 2 ^ 60 }
     ensures { specs.Second input.now from result }
 {
@@ -39,7 +28,7 @@ fn second(input: &[u8], from: usize) -> Option<Vec<u16>>
         return None;
     }
     let start = Bits { word: 0, count: 0, next: from / 8 }.fill(input);
-    let mut out = marks();
+    let mut out = Planes::marked();
     let (_, last) = blocks(input, start.skip((from % 8) as u64), !0, &mut out)?;
     if !last {
         return None;
@@ -47,34 +36,41 @@ fn second(input: &[u8], from: usize) -> Option<Vec<u16>>
     Some(out)
 }
 
-/// Puts the parts together, with the marks replaced.
-fn join(before: &[u16], after: &[u16]) -> Option<Vec<u8>>
-    requires { 32768 ≤ length before.now }
-    ensures { specs.Joined before.now after.now result }
+/// Replaces the marks. All that is above a byte is gone then.
+fn replace(low: &mut [u8], high: &[u8], window: &[u8])
+    requires { length high.now ≡ length low.old × (length window.now ≡ 32768) }
+    ensures { low.new ≡ specs.map (specs.known_byte window.now) (specs.joined high.now low.old) }
 {
-    let (early, window) = before.split_at(before.len() - WINDOW);
-    let mut out = Vec::new();
     let mut i = 0;
-    'before: while i < early.len() {
-        if early[i] > 255 {
-            return None;
+    'marks: while i < low.len() {
+        // Marks are rare after a while.
+        if low.len() - i >= 8 && load64(high, i) == 0 {
+            i += 8;
+            continue;
         }
-        out.push(early[i] as u8);
+        let above = high[i] as usize;
+        if above >= 128 {
+            low[i] = window[(above - 128) * 256 + low[i] as usize];
+        }
         i += 1;
     }
-    let mut i = 0;
-    'after: while i < after.len() {
-        let mut next = after[i];
-        if next as usize >= WINDOW {
-            next = window[next as usize - WINDOW];
-        }
-        if next > 255 {
-            return None;
-        }
-        out.push(next as u8);
-        i += 1;
-    }
-    Some(out)
+}
+
+/// Puts the parts together.
+fn join(before: Planes, mut after: Planes) -> Vec<u8>
+    requires before { specs.Fits before × 32768 ≤ before.end }
+    requires after { specs.Fits after × (after.marks ≡ true) }
+    ensures { specs.Joined (specs.numbers before) (specs.numbers after) result }
+{
+    let mut out = before.low;
+    replace(
+        &mut after.low[..after.end],
+        &after.high[..after.end],
+        &out[before.end - WINDOW..before.end],
+    );
+    out.truncate(before.end - WINDOW);
+    out.extend_from_copies(&after.low[..after.end]);
+    out
 }
 
 /// Decodes the deflate stream that `input` starts with, if a block of it starts at the bit `guess`, which may be wrong.
@@ -96,8 +92,8 @@ pub fn both(input: &[u8], guess: usize) -> Option<Vec<u8>>
         { first(input, guess) },
     );
     let ((at, before), after) = (first?, second?);
-    if at != guess || before.len() < WINDOW {
+    if at != guess || before.end < WINDOW {
         return None;
     }
-    join(&before, &after)
+    Some(join(before, after))
 }

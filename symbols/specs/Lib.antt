@@ -4,9 +4,11 @@
 
 pub mod Entries
 pub mod Header
+pub mod Marked
 pub mod Symbols
 pub from Entries use *
 pub from Header use *
+pub from Marked use joined
 pub from Rattle.common.specs.Codes use Canonical, EndsLiterals, Listed, lengths_of
 pub from Rattle.common.specs.Reading use Reads, position, unread
 pub from Rattle.common.specs.Runs use run_bases, run_extras

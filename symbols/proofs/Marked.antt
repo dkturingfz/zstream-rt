@@ -1,0 +1,372 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed for zstream
+
+from RattleGenerated.Prelude use ThisTarget
+mod Marked {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.common.specs.Codes use lengths_of
+from Rattle.common.specs.Lemmas.Reading use fewer, peek
+from Rattle.common.specs.Reading use Reads, position
+from Rattle.format.specs.Bytes use little_endian
+from Rattle.format.specs.Tables use length_bases
+from Rattle.lemmas.specs.Base use
+    List, [], and_mask, ap, append-nil, refl, ◌++◌, inl, inr, length, length-take-le, lengths, read_at, some, sym, take,
+    ℕ, ◌+◌, ◌-◌, ◌<◌, ◌∙◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.lemmas.specs.HeaderLaws use All-get_or
+from Rattle.lemmas.specs.Look use At-short, At-unique
+from Rattle.lemmas.specs.Num use num
+from Rattle.lemmas.specs.Paste use take-paste, take-paste_part
+from Rattle.format.specs.Deflate use copy_back
+use Rattle.symbols.crate.needs {𝓁} as needs
+from Rattle.symbols.crate.proofs.Lemmas.Entries use whole_literal
+from Rattle.symbols.crate.proofs.Lemmas.Symbols use
+    Last, Running, as_length, as_whole, distance_bits, entry_at, entry_here, last_match, last_split, longer, last_whole,
+    length_bits, length_goes, running_on, seen, split_bits, split_length, unseen, whole_bounds, whole_goes
+from Rattle.symbols.specs.Marked use both_copied, both_written, joined, length-joined
+from Rattle.symbols.specs.Entries use HasEntries, Whole, from
+from Rattle.common.types use bits-Bits as Bits
+from Rattle.symbols.specs.Symbols use Goes, IsNext, Looked, Moved, Splits, Went, rest
+from Rattle.symbols.types use symbols-Place as Place, tables-Tables as Tables
+
+-- ---- whole
+
+is_whole : (known : needs.marked-whole-at-number-distance-requires) {ds input : List ℕ}
+    → HasEntries known.args.main.table.now ds
+    → Looked known.args.main.table.now input known.args.p
+    → Whole
+        (lengths_of known.args.main.table.now.code)
+        ds
+        (num input (position known.args.p.bits))
+        known.element-main-steps.value known.args.p.total
+is_whole known f l =
+    as_whole (entry_at f l _ (rw known.ranges.main-invariant.same.1 at known.element-main-steps.is))
+      known.requires.whole.0
+
+pub marked-whole-number-distance-requires : needs.marked-whole-number-distance-requires-goal
+marked-whole-number-distance-requires known =
+    (whole_bounds (is_whole known known.requires.filled.1 known.requires.looked.1)).0
+
+pub marked-whole-write-end-requires-clause-short :
+    needs.marked-whole-write-end-requires-clause-short-goal
+marked-whole-write-end-requires-clause-short known = omega (known.number-distance.ensures.value,
+    whole_bounds
+      (is_whole known.at-number-distance-requires known.requires.filled.1 known.requires.looked.1))
+
+pub marked-whole-write-end-requires-clause-distance :
+    needs.marked-whole-write-end-requires-clause-distance-goal
+marked-whole-write-end-requires-clause-distance known = omega (known.number-distance.ensures.value,
+    whole_bounds
+      (is_whole known.at-number-distance-requires known.requires.filled.1 known.requires.looked.1))
+
+pub marked-whole-returns-clause-moves : needs.marked-whole-returns-clause-moves-goal
+marked-whole-returns-clause-moves known = λ ds input n f l r.
+    let w = is_whole known.at-number-distance-requires f l in
+    let (after, moved) = known.skip.ensures.reads input _ r in
+    let looked = known.place-next.ensures.looked input (fewer after 12 (omega w.bits)) in
+    let same = known.place-next.ensures.same.0 in
+    record {
+      reads = rw same (fewer after _ (omega w.bits));
+      looked = record { at = looked.at; total = looked.total };
+      bits = rw same (omega (w.bits, known.skip.ensures.count));
+      end = omega (whole_bounds w, known.write-end.ensures.end);
+      same =
+          whole_goes _ ds input _ r w omega known.if-distance-end.distance (omega (after.inside, after.counted))
+            (elim known.if-distance-end.branch [
+              | inl far ↦ inl (omega far.if-run-gt0.is)
+              | inr near ↦
+                  inr (near.distance-is ∙ known.number-distance.ensures.value,
+                    rw (length-take-le known.args.p.end (joined known.args.high.old known.args.low.old) (omega (length-joined known.args.high.old known.args.low.old)),
+                        ← known.number-distance.ensures.value)
+                      near.if-distance-end.is)
+            ])
+          ∙ rw (same, moved, known.end-low, known.end-high, known.write-end.ensures.written) refl;
+    }
+
+pub marked-write-returns-clause-written : needs.marked-write-returns-clause-written-goal
+marked-write-returns-clause-written known =
+    let args = known.args in
+    let step = args.step.now in
+    let to = known.copy_short-2.result in
+    let word : ℕ → List ℕ = λ low. little_endian 2 low in
+    let copied = rw (known.copy_short.ensures.end ∙ sym known.copy_short-2.ensures.end) at known.copy_short.ensures.written in
+    let of_low : take to args.low.new
+        ≡ copy_back step.run args.distance (take args.end args.low.old ++ take step.count (word step.low)) =
+      ap (take to) known.end-low ∙ copied
+      ∙ ap (copy_back step.run args.distance) (
+          rw known.store16.ensures.value
+            (take-paste_part args.end args.low.old (word step.low) omega step.count omega)) in
+    let of_high : take to args.high.new
+        ≡ copy_back step.run args.distance (take args.end args.high.old ++ take step.count (word 0)) =
+      ap (take to) known.end-high ∙ known.copy_short-2.ensures.written
+      ∙ ap (copy_back step.run args.distance) (
+          rw known.store16-2.ensures.value
+            (take-paste_part args.end args.high.old (word 0) omega step.count omega)) in
+    both_written args.end to step.run args.distance step.count step.low
+      args.high.old args.low.old args.high.new args.low.new omega of_high of_low
+
+-- ---- split
+
+pub marked-split-number-run-requires : needs.marked-split-number-run-requires-goal
+marked-split-number-run-requires known =
+    let it = known.requires.split.1 in
+    (length_bits it.entries.canonical.code
+      (split_length it (rw known.ranges.main-invariant.same.1 at known.element-main-steps.is))).0
+
+pub marked-split-overflow_add-next : needs.marked-split-overflow_add-next-goal
+marked-split-overflow_add-next known = omega (split_bits known.requires.split.1)
+
+pub marked-split-skip-requires : needs.marked-split-skip-requires-goal
+marked-split-skip-requires known =
+    let it = known.requires.split.1 in omega (split_bits it, it.first.3, it.first.0.few)
+
+the_last : (known : needs.marked-split-at-number-distance-requires) {input : List ℕ}
+    → Splits known.args.main.table.now known.args.back.table.now input known.args.p known.args.q
+    → let ls = lengths_of known.args.main.table.now.code in
+      let ds = lengths_of known.args.back.table.now.code in
+      let out = take known.args.p.end (joined known.args.high.old known.args.low.old) in
+      Last ls ds input out
+        (from ls ds input (position known.args.p.bits) out)
+        known.args.q.bits known.number-run.result known.element-back-steps.value
+        (known.args.q.total - 128)
+      × known.number-run.result ≢ 0
+the_last known it = rw known.number-run.ensures.value (
+    last_split it (rw known.ranges.main-invariant.same.1 at known.element-main-steps.is) _
+      (rw known.ranges.back-invariant.same.1 at known.element-back-steps.is))
+
+pub marked-split-number-distance-requires : needs.marked-split-number-distance-requires-goal
+marked-split-number-distance-requires known = (the_last known known.requires.split.1).0.bounds.0
+
+pub marked-split-copy-end-requires-clause-room :
+    needs.marked-split-copy-end-requires-clause-room-goal
+marked-split-copy-end-requires-clause-room known =
+    omega (the_last known.at-number-distance-requires known.requires.split.1).0.bounds.1
+
+pub marked-split-copy-requires-clause-room :
+    needs.marked-split-copy-requires-clause-room-goal
+marked-split-copy-requires-clause-room known =
+    omega (the_last known.at-number-distance-requires known.requires.split.1).0.bounds.1
+
+pub marked-split-copy-end-requires-clause-distance :
+    needs.marked-split-copy-end-requires-clause-distance-goal
+marked-split-copy-end-requires-clause-distance known =
+    let (last, run) = the_last known.at-number-distance-requires known.requires.split.1 in
+    (rw known.number-distance.ensures.value (last.bounds.3 run), known.if-distance-end.is)
+
+pub marked-split-copy-requires-clause-distance :
+    needs.marked-split-copy-requires-clause-distance-goal
+marked-split-copy-requires-clause-distance known =
+    let (last, run) = the_last known.at-number-distance-requires known.requires.split.1 in
+    (rw known.number-distance.ensures.value (last.bounds.3 run), known.if-distance-end.is)
+
+pub marked-split-returns-clause-moves : needs.marked-split-returns-clause-moves-goal
+marked-split-returns-clause-moves known = λ input it.
+    let (last, run) = the_last known.at-number-distance-requires it in
+    let (after, moved) = known.skip.ensures.reads input _ it.first.0 in
+    let reads = fewer after 12 (omega (split_bits it)) in
+    let looked = known.place-next.ensures.looked input reads in
+    let same = known.place-next.ensures.same.0 in
+    let there : position known.skip.result
+        ≡ position known.args.q.bits + (known.args.q.total - 128) =
+      omega (split_bits it, it.apart, it.first.2) in
+    let high = known.args.high.old in
+    let low = known.args.low.old in
+    let matched = both_copied known.args.p.end known.copy-end.result known.number-run.result known.number-distance.result
+        high low known.borrow-copy-2.new known.borrow-copy.new omega known.copy-end.ensures.written
+        (rw (known.copy-end.ensures.end ∙ sym known.copy.ensures.end) known.copy.ensures.written) in
+    record {
+      reads = rw same reads;
+      looked = record { at = looked.at; total = looked.total };
+      bits = rw same (omega (split_bits it, known.skip.ensures.count));
+      end = omega (last.bounds.1, known.copy-end.ensures.end);
+      same =
+          last.near (omega (after.inside, after.counted)) run (
+            rw (length-take-le known.args.p.end (joined known.args.high.old known.args.low.old) (omega (length-joined known.args.high.old known.args.low.old)),
+                ← known.number-distance.ensures.value)
+              known.if-distance-end.is)
+          ∙ rw (same, there, known.end-low, known.end-high, matched,
+              known.number-distance.ensures.value);
+    }
+
+-- ---- fast
+
+mod _ (t : Tables) (input : List ℕ) (b : Bits) (out : List ℕ) where
+  -- the loop's invariant, whatever comes after the input
+  abbrev Runs : (n : ℕ) (window : List ℕ) → Place → Type 0
+  Runs n window p = (more : List ℕ) → Running t (input ++ more) b out n window p
+
+runs : (known : needs.marked-fast-at-refill-bits-requires-clause-reads)
+    → Runs known.args.tables.now known.args.input.now known.args.bits (take known.args.end (joined known.args.high.old known.args.low.old)) 12
+        (joined known.steps.high known.steps.low) known.steps.p
+runs known = known.steps.invariant
+
+plain : (input : List ℕ) {b : Bits} {n : ℕ} → Reads (input ++ []) b n → Reads input b n
+plain input r = rw (append-nil input) at r
+
+pub marked-fast-steps-init : needs.marked-fast-steps-init-goal
+marked-fast-steps-init known =
+    let same = known.place-p.ensures.same in
+    λ more.
+      let r = known.requires.reads more in
+      ((rw same.0 r, omega (ap position same.0), omega (length-take-le known.args.end (joined known.args.high.old known.args.low.old) (omega (length-joined known.args.high.old known.args.low.old)), length-joined known.args.high.old known.args.low.old),
+          rw (same.0, same.1) refl),
+        rw known.view.ensures.value at (known.place-p.ensures.looked _ r))
+
+pub marked-fast-refill-bits-requires-clause-reads : needs.marked-fast-refill-bits-requires-clause-reads-goal
+marked-fast-refill-bits-requires-clause-reads known =
+    fewer (plain known.args.input.now (runs known []).0.0) 0 omega
+
+refilled : (known : needs.marked-fast-at-cast)
+    → Runs known.args.tables.now known.args.input.now known.args.bits (take known.args.end (joined known.args.high.old known.args.low.old)) 64
+        (joined known.steps.high known.steps.low)
+        (record known.steps.p { bits = known.refill-bits.result })
+refilled known more =
+    let (went, looked) = runs known.at-refill-bits-requires-clause-reads more in
+    let stays = known.refill-bits.ensures.stays in
+    ((longer known.refill-bits.ensures.reads (omega stays) more, rw stays went.1, went.2, rw stays went.3),
+      record { at = rw stays looked.at; total = looked.total })
+
+first_move : (known : needs.marked-fast-at-cast-then-total) (more : List ℕ)
+    → Moved known.args.tables.now.main
+        (lengths_of known.args.tables.now.back.code)
+        (known.args.input.now ++ more)
+        (record known.steps.p { bits = known.refill-bits.result })
+        (joined known.steps.high known.steps.low) 25 34 39 (joined known.borrow-whole.new known.borrow-whole-then-total.new) known.in-Some.field-0
+first_move known more =
+    let r = refilled known.at-cast more in
+    (rw (known.view.ensures.value, known.in-Some.is) at known.whole-next.ensures.moves) _ _ 27
+      known.requires.ready.main r.1 r.0.0
+
+once : (known : needs.marked-fast-at-cast-then-total)
+    → Runs known.args.tables.now known.args.input.now known.args.bits (take known.args.end (joined known.args.high.old known.args.low.old)) 39
+        (joined known.borrow-whole.new known.borrow-whole-then-total.new) known.in-Some.field-0
+once known more =
+    running_on known.args.tables.now _ known.args.bits _ (refilled known.at-cast more) (first_move known more)
+        (omega (length-joined known.borrow-whole.new known.borrow-whole-then-total.new omega))
+
+pub marked-fast-whole-next-requires-clause-looked : needs.marked-fast-whole-next-requires-clause-looked-goal
+marked-fast-whole-next-requires-clause-looked known =
+    (known.args.input.now ++ [], rw known.view.ensures.value (refilled known.at-cast []).1)
+
+pub marked-fast-whole-requires-clause-looked : needs.marked-fast-whole-requires-clause-looked-goal
+marked-fast-whole-requires-clause-looked known =
+    (known.args.input.now ++ [], rw known.view.ensures.value (once known.at-cast-then-total []).1)
+
+pub marked-fast-whole-requires-clause-whole : needs.marked-fast-whole-requires-clause-whole-goal
+marked-fast-whole-requires-clause-whole known =
+    let v = first_move known.at-cast-then-total [] in omega (v.bits, v.end, v.reads.few)
+
+pub marked-fast-whole-requires-clause-room : needs.marked-fast-whole-requires-clause-room-goal
+marked-fast-whole-requires-clause-room known =
+    let v = first_move known.at-cast-then-total [] in omega (v.bits, v.end, v.reads.few)
+
+twice : (known : needs.marked-fast-at-steps-preserved)
+    → let it = known.if-total-then-total in
+      Runs known.args.tables.now known.args.input.now known.args.bits (take known.args.end (joined known.args.high.old known.args.low.old)) 12
+        (joined it.high it.low) it.p
+      × known.steps.p.end < it.p.end
+twice known =
+    let v = first_move known.at-cast-then-total in
+    let r = once known.at-cast-then-total in
+    let same : Runs known.args.tables.now known.args.input.now known.args.bits
+        (take known.args.end (joined known.args.high.old known.args.low.old)) 12 (joined known.borrow-whole.new known.borrow-whole-then-total.new) known.in-Some.field-0 =
+      λ more. let q = r more in ((fewer q.0.0 12 omega, q.0.1, q.0.2, q.0.3), q.1) in
+    elim known.if-total-then-total.branch [
+      | inl way ↦ rw (way.low-is, way.high-is, way.p-is) (elim way.after-match-whole-then-total.branch [
+        | inl more ↦
+            let w : (rest : List ℕ)
+                → Moved known.args.tables.now.main (lengths_of known.args.tables.now.back.code)
+                    (known.args.input.now ++ rest) known.in-Some.field-0 (joined known.borrow-whole.new known.borrow-whole-then-total.new) 25 34 12
+                    (joined way.borrow-whole-then-total-2.new way.borrow-whole-then-total-3.new) more.in-Some-whole.field-0 =
+              λ rest.
+                (rw (known.view.ensures.value, more.in-Some-whole.is) at way.whole.ensures.moves)
+                  _ _ 0 known.requires.ready.main (r rest).1 (fewer (r rest).0.0 37 omega) in
+            rw more.p-is
+              (λ rest.
+                  running_on known.args.tables.now _ known.args.bits _ (r rest) (w rest)
+                    (omega ((v []).end, length-joined way.borrow-whole-then-total-2.new way.borrow-whole-then-total-3.new omega)),
+                omega ((v []).end, (w []).end))
+        | inr none ↦
+            let kept = way.whole.ensures.kept none.in-None-whole.is in
+            rw (none.p-is, kept.0, kept.1) (same, (v []).end.0)
+      ])
+      | inr way ↦ rw (way.low-is, way.high-is, way.p-is) (same, (v []).end.0)
+    ]
+
+pub marked-fast-steps-preserved : needs.marked-fast-steps-preserved-goal
+marked-fast-steps-preserved known = (twice known).0
+
+pub marked-fast-steps-smaller : needs.marked-fast-steps-smaller-goal
+marked-fast-steps-smaller known = omega (twice known).1
+
+length_fits : (known : needs.marked-fast-at-cast-far) → known.steps.p.total - 128 ≤ 20
+length_fits known =
+    let main = known.requires.ready.main in
+    (length_bits main.canonical.code
+        (as_length (entry_here main (runs known.at-refill-bits-requires-clause-reads []).1) omega)).2
+
+pub marked-fast-skip-requires : needs.marked-fast-skip-requires-goal
+marked-fast-skip-requires known = omega (length_fits known, known.refill-bits.ensures.reads.few)
+
+splits : (known : needs.marked-fast-at-split-next-requires-clause-split) (more : List ℕ)
+    → Splits known.args.tables.now.main known.args.tables.now.back (known.args.input.now ++ more)
+        (record known.steps.p { bits = known.refill-bits.result })
+        known.place-far.result
+splits known more =
+    let r = refilled known.at-cast more in
+    let (after, moved) = known.skip.ensures.reads _ _ r.0.0 in
+    let fits = length_fits known.at-cast-far in
+    let same = known.place-far.ensures.same.0 in
+    record {
+      entries = known.requires.ready.main;
+      distances = known.requires.ready.back;
+      first = (r.0.0, r.1, omega, omega);
+      second = (rw same (fewer after 28 omega),
+          rw (← known.view-2.ensures.value) (known.place-far.ensures.looked _ (fewer after 12 omega)),
+          known.if-total-then-end-last-2.is);
+      apart = rw same moved;
+    }
+
+pub marked-fast-split-next-requires-clause-split : needs.marked-fast-split-next-requires-clause-split-goal
+marked-fast-split-next-requires-clause-split known =
+    (known.args.input.now ++ [], rw (known.view.ensures.value, known.view-2.ensures.value) (splits known []))
+
+split_move : (known : needs.marked-fast-at-steps-preserved-2) (more : List ℕ)
+    → Moved known.args.tables.now.main
+        (lengths_of known.args.tables.now.back.code)
+        (known.args.input.now ++ more)
+        (record known.steps.p { bits = known.refill-bits.result })
+        (joined known.steps.high known.steps.low) 48 258 12 (joined known.borrow-split.new known.borrow-split-then-end-last.new) known.in-Some-split.field-0
+split_move known more =
+    (rw (known.view.ensures.value, known.view-2.ensures.value, known.in-Some-split.is) at
+        known.split-next.ensures.moves)
+      _ (splits known.at-split-next-requires-clause-split more)
+
+pub marked-fast-steps-preserved-2 : needs.marked-fast-steps-preserved-2-goal
+marked-fast-steps-preserved-2 known =
+    λ more.
+      running_on known.args.tables.now _ known.args.bits _ (refilled known.at-cast more) (split_move known more)
+        (omega (length-joined known.borrow-split.new known.borrow-split-then-end-last.new omega))
+
+pub marked-fast-steps-smaller-2 : needs.marked-fast-steps-smaller-2-goal
+marked-fast-steps-smaller-2 known = omega (split_move known []).end
+
+
+-- ---- marked
+
+pub marked-marked-returns-then-len-lt322-clause-went : needs.marked-marked-returns-then-len-lt322-clause-went-goal
+marked-marked-returns-then-len-lt322-clause-went known =
+    let args = known.args in
+    let long = length-joined args.high.old args.low.old omega in
+    rw (known.end-low, known.end-high)
+      (known.requires.reads, omega, omega (long, length-take-le args.end (joined args.high.old args.low.old) (omega long)), refl)
+
+pub marked-marked-fast-requires-clause-reads : needs.marked-marked-fast-requires-clause-reads-goal
+marked-marked-fast-requires-clause-reads known = λ more.
+    fewer (longer known.refill.ensures.reads (omega known.refill.ensures.stays) more) 12 omega
+
+pub marked-marked-returns-clause-went : needs.marked-marked-returns-clause-went-goal
+marked-marked-returns-clause-went known =
+    let went = known.fast.ensures.value [] in
+    let (r, on, inside, same) = rw (append-nil known.args.input.now) at went in
+    let stays = known.refill.ensures.stays in
+    rw (known.end-low, known.end-high) (r, omega (on, stays), inside, rw stays at same)

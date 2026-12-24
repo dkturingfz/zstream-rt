@@ -2,8 +2,11 @@ pub mod Rename
 pub mod Parts
 pub from Parts use *
 pub from Rattle.common.specs.Codes use Canonical, lengths_of
-pub from Rattle.common.specs.Reading use Reads
+pub from Rattle.common.specs.Reading use Reads, position, unread
 pub from Rattle.format.specs.Deflate use copy_back
 pub from Rattle.os.specs.Local use exit_limit
-pub from Rattle.symbols.specs.Entries use Ready
-pub from Rattle.splice.specs.Rename use AreMarks
+pub from Rattle.symbols.specs.Entries use Kept, Ready
+pub from Rattle.splice.specs.Rename use AreMarks, known_byte
+pub from Rattle.symbols.specs.Marked use joined
+pub from std.List use map
+pub from Rattle.lemmas.specs.Chained.Deflate use block

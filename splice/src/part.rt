@@ -1,6 +1,7 @@
 //! Decodes some of a stream's blocks, from any bit on.
 
 use common::Bits;
+use crate::planes::Planes;
 use symbols::{Tables, header};
 
 static LENGTH_BASES: [u16; 29] = [
@@ -47,29 +48,20 @@ fn symbol(input: &[u8], bits: Bits, code: &common::Code) -> Option<(Bits, usize)
     Some((bits.skip(length as u64), symbol))
 }
 
-fn copy(out: &mut Vec<u16>, run: usize, distance: usize)
-    requires { 1 ≤ distance × distance ≤ length out.old }
-    ensures { out.new ≡ specs.copy_back run distance out.old }
-{
-    let mut left = run;
-    'bytes: while left > 0 {
-        let next = out[out.len() - distance];
-        out.push(next);
-        left -= 1;
-    }
-}
-
 /// The symbols of a block, to its end
-fn symbols(tables: &Tables, input: &[u8], mut bits: Bits, out: &mut Vec<u16>) -> Option<Bits>
+fn symbols(tables: &Tables, input: &[u8], mut bits: Bits, out: &mut Planes) -> Option<Bits>
     requires ready { specs.Ready tables.now }
+    requires fits { specs.Fits out.old }
     requires reads { specs.Reads input.now bits 0 }
-    ensures { specs.Ends (specs.coded_from tables.now input.now bits out.old) input.now out.new result }
+    ensures ends { specs.Ends (specs.coded_from tables.now input.now bits (specs.numbers out.old)) input.now (specs.numbers out.new) result }
+    ensures fits { specs.Keeps out.old out.new }
 {
     let (main, back) = (&tables.main.code, &tables.back.code);
     'symbols: loop {
+        bits = out.go(tables, input, bits);
         let (after, value) = symbol(input, bits, main)?;
         if value < 256 {
-            out.push(value as u16);
+            out.push(value as u8);
             bits = after;
             continue;
         }
@@ -88,35 +80,53 @@ fn symbols(tables: &Tables, input: &[u8], mut bits: Bits, out: &mut Vec<u16>) ->
         }
         let (after, extra) = number(input, after, DISTANCE_EXTRAS[j])?;
         let distance = DISTANCE_BASES[j] as usize + extra;
-        if distance > out.len() {
+        if distance > out.end {
             return None;
         }
-        copy(out, run, distance);
+        out.copy(run, distance);
         bits = after;
     }
 }
 
+/// A block, after its first three bits
+fn block(kind: usize, tables: &mut Tables, input: &[u8], bits: Bits, out: &mut Planes) -> Option<Bits>
+    requires reads { specs.Reads input.now bits 0 }
+    requires fits { specs.Fits out.old }
+    requires kept { specs.Kept tables.old }
+    ensures ends {
+        specs.Ends (specs.block kind (specs.unread input.now bits) (specs.numbers out.old)) input.now (specs.numbers out.new) result
+    }
+    ensures fits { specs.Keeps out.old out.new }
+    ensures kept { specs.Kept tables.new }
+{
+    if kind == 0 {
+        return out.stored(input, bits);
+    }
+    let start = if kind == 1 {
+        tables.set_fixed();
+        bits
+    } else if kind == 2 {
+        tables.grow(input.len());
+        header(input, bits, tables)?
+    } else {
+        return None;
+    };
+    symbols(tables, input, start, out)
+}
+
 /// The blocks from `bits` on, until one ends at the bit `until` or after it, or is the last. It gives whether it was.
-pub fn blocks(input: &[u8], mut bits: Bits, until: usize, out: &mut Vec<u16>) -> Option<(Bits, bool)>
+pub fn blocks(input: &[u8], mut bits: Bits, until: usize, out: &mut Planes) -> Option<(Bits, bool)>
     requires reads { specs.Reads input.now bits 0 }
     requires small { length input.now ≤ 2 ^ 60 }
-    ensures { specs.Parted input.now bits out.old out.new result }
+    requires fits { specs.Fits out.old }
+    ensures parted { specs.Parted input.now bits (specs.numbers out.old) (specs.numbers out.new) result }
+    ensures fits { specs.Keeps out.old out.new }
 {
     let mut tables = Tables::new();
     tables.grow(input.len());
     'blocks: loop {
         let (after, head) = number(input, bits, 3)?;
-        let kind = head >> 1;
-        let start = if kind == 1 {
-            tables.set_fixed();
-            after
-        } else if kind == 2 {
-            tables.grow(input.len());
-            header(input, after, &mut tables)?
-        } else {
-            return None;
-        };
-        bits = symbols(&tables, input, start, out)?;
+        bits = block(head >> 1, &mut tables, input, after, out)?;
         if head & 1 == 1 {
             return Some((bits, true));
         }

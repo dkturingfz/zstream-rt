@@ -1,0 +1,100 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed for zstream
+
+-- Output in two slices of bytes, for numbers above a byte. What is done to both is done to the numbers.
+from Rattle.format.specs.Bytes use little_endian
+from Rattle.format.specs.Deflate use copy_back
+from Rattle.lemmas.specs.Base use
+    List, [], ap, ap₂, get_or, length, refl, suc, sym, take, zero, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌,
+    ◌∙◌, ◌∷◌, ◌≡◌, ◌≤◌, length-append, length-take, length-take
+
+unfoldable pub joined : (high low : List ℕ) → List ℕ
+joined [] _ = []
+joined (h ∷ high) [] = []
+joined (h ∷ high) (l ∷ low) = (h * 256 + l) ∷ joined high low
+
+pub length-joined : (high low : List ℕ) → length high ≡ length low → length (joined high low) ≡ length low
+unfolding joined
+length-joined [] [] e = refl
+length-joined [] (l ∷ low) e = absurd omega
+length-joined (h ∷ high) [] e = absurd omega
+length-joined (h ∷ high) (l ∷ low) e = ap suc (length-joined high low omega)
+
+pub take-joined : (n : ℕ) (high low : List ℕ) → take n (joined high low) ≡ joined (take n high) (take n low)
+unfolding joined
+take-joined zero high low = refl
+take-joined (suc n) [] low = refl
+take-joined (suc n) (h ∷ high) [] = refl
+take-joined (suc n) (h ∷ high) (l ∷ low) = ap ((h * 256 + l) ∷◌) (take-joined n high low)
+
+pub joined-append : (high low high' low' : List ℕ)
+    → length high ≡ length low
+    → joined (high ++ high') (low ++ low') ≡ joined high low ++ joined high' low'
+unfolding joined
+joined-append [] [] high' low' e = refl
+joined-append [] (l ∷ low) high' low' e = absurd omega
+joined-append (h ∷ high) [] high' low' e = absurd omega
+joined-append (h ∷ high) (l ∷ low) high' low' e = ap ((h * 256 + l) ∷◌) (joined-append high low high' low' omega)
+
+pub get_or-joined : (high low : List ℕ) (i : ℕ)
+    → length high ≡ length low
+    → get_or (joined high low) i 0 ≡ get_or high i 0 * 256 + get_or low i 0
+unfolding joined
+get_or-joined [] [] i e = refl
+get_or-joined [] (l ∷ low) i e = absurd omega
+get_or-joined (h ∷ high) [] i e = absurd omega
+get_or-joined (h ∷ high) (l ∷ low) zero e = refl
+get_or-joined (h ∷ high) (l ∷ low) (suc i) e = get_or-joined high low i omega
+
+-- literals
+pub zeros-joined : (n word : ℕ) → joined (take n (little_endian 2 0)) (take n (little_endian 2 word)) ≡ take n (little_endian 2 word)
+unfolding joined little_endian
+zeros-joined n word = sym (take-joined n (little_endian 2 0) (little_endian 2 word)) ∙ ap (take n) (ap₂ (λ a b. [ a, b ]) omega omega)
+
+pub copy_back-joined : (n d : ℕ) (high low : List ℕ)
+    → length high ≡ length low
+    → joined (copy_back n d high) (copy_back n d low) ≡ copy_back n d (joined high low)
+unfolding copy_back joined
+copy_back-joined zero d high low e = refl
+copy_back-joined (suc n) d high low e =
+    let i = length low - d in
+    let h = get_or high (length high - d) 0 in
+    let l = get_or low i 0 in
+    copy_back-joined n d (high ++ [ h ]) (low ++ [ l ]) (omega (length-append high [ h ], length-append low [ l ]))
+    ∙ ap (copy_back n d) (
+        joined-append high low [ h ] [ l ] e
+        ∙ ap (λ x. joined high low ++ [ x ]) (
+            ap (λ j. get_or high (j - d) 0 * 256 + l) e
+            ∙ sym (get_or-joined high low i e)
+            ∙ ap (λ j. get_or (joined high low) (j - d) 0) (sym (length-joined high low e))))
+
+-- a match, copied in both
+pub both_copied : (end to run d : ℕ) (high low high' low' : List ℕ)
+    → length high ≡ length low
+    → take to high' ≡ copy_back run d (take end high)
+    → take to low' ≡ copy_back run d (take end low)
+    → take to (joined high' low') ≡ copy_back run d (take end (joined high low))
+both_copied end to run d high low high' low' e of_high of_low =
+    take-joined to high' low' ∙ ap₂ joined of_high of_low
+    ∙ copy_back-joined run d (take end high) (take end low) (omega (length-take end high, length-take end low))
+    ∙ ap (copy_back run d) (sym (take-joined end high low))
+
+-- known bytes and a match, written in both
+pub both_written : (end to run d count word : ℕ) (high low high' low' : List ℕ)
+    → length high ≡ length low
+    → take to high' ≡ copy_back run d (take end high ++ take count (little_endian 2 0))
+    → take to low' ≡ copy_back run d (take end low ++ take count (little_endian 2 word))
+    → take to (joined high' low') ≡ copy_back run d (take end (joined high low) ++ take count (little_endian 2 word))
+both_written end to run d count word high low high' low' e of_high of_low =
+    let zeros = take count (little_endian 2 0) in
+    let bytes = take count (little_endian 2 word) in
+    let same : length (take end high) ≡ length (take end low) = omega (length-take end high, length-take end low) in
+    let filled : length zeros ≡ length bytes =
+      omega (length-take count (little_endian 2 0), length-take count (little_endian 2 word)) in
+    take-joined to high' low' ∙ ap₂ joined of_high of_low
+    ∙ copy_back-joined run d (take end high ++ zeros) (take end low ++ bytes)
+        (omega (length-append (take end high) zeros, length-append (take end low) bytes))
+    ∙ ap (copy_back run d) (
+        joined-append (take end high) (take end low) zeros bytes same
+        ∙ ap₂ ◌++◌ (sym (take-joined end high low)) (zeros-joined count word))

@@ -1,0 +1,124 @@
+//! A part's output: what stands in it are bytes, or marks from 32768 on for what the part can't know.
+
+use common::{Bits, SLACK, copy_exact, stored};
+use symbols::{Tables, marked, symbols};
+
+/// How far back a match may reach
+pub const WINDOW: usize = 32768;
+
+/// The numbers up to `end`. Their low bytes are in `low`, and with `marks` what is above is in `high`.
+#[derive(Drop)]
+pub struct Planes {
+    pub low: Vec<u8>,
+    pub high: Vec<u8>,
+    pub end: usize,
+    pub marks: bool,
+}
+
+impl Planes {
+    /// For a part that starts at the start
+    pub fn new() -> Planes
+        ensures { specs.Fits result × (specs.numbers result ≡ []) }
+    {
+        Planes { low: Vec::new(), high: Vec::new(), end: 0, marks: false }
+    }
+
+    /// For one that starts in the middle
+    pub fn marked() -> Planes
+        ensures { specs.Fits result × (result.marks ≡ true) × specs.AreMarks (specs.numbers result) }
+    {
+        let (mut low, mut high) = (Vec::new(), Vec::new());
+        let mut end = 0;
+        'marks: while end < WINDOW {
+            low.push((end % 256) as u8);
+            high.push((128 + end / 256) as u8);
+            end += 1;
+        }
+        Planes { low, high, end, marks: true }
+    }
+
+    /// Makes room for that many.
+    fn grow(&mut self, room: usize)
+        requires fits { specs.Fits self.old }
+        requires room { room ≤ 65536 }
+        ensures fits { specs.Keeps self.old self.new }
+        ensures same { specs.numbers self.new ≡ specs.numbers self.old }
+        ensures room { (self.new.end ≡ self.old.end) × self.new.end + room ≤ length self.new.low }
+    {
+        let len = self.low.len();
+        if len - self.end < room {
+            let more = len + len / 2 + 65536;
+            self.low.resize_with_copies(more, 0);
+            if self.marks {
+                self.high.resize_with_copies(more, 0);
+            }
+        }
+    }
+
+    /// Takes the symbols that are easy.
+    #[inline(always)]
+    pub fn go(&mut self, tables: &Tables, input: &[u8], bits: Bits) -> Bits
+        requires fits { specs.Fits self.old }
+        requires ready { specs.Ready tables.now }
+        requires reads { specs.Reads input.now bits 0 }
+        ensures fits { specs.Keeps self.old self.new }
+        ensures reads { specs.Reads input.now result 0 × specs.position bits ≤ specs.position result }
+        ensures same {
+            specs.coded_from tables.now input.now bits (specs.numbers self.old)
+            ≡ specs.coded_from tables.now input.now result (specs.numbers self.new)
+        }
+    {
+        let (after, end) = if self.marks {
+            marked(tables, input, bits, &mut self.low, &mut self.high, self.end)
+        } else {
+            symbols(tables, input, bits, &mut self.low, self.end)
+        };
+        self.end = end;
+        after
+    }
+
+    pub fn push(&mut self, byte: u8)
+        requires { specs.Fits self.old }
+        ensures { specs.Keeps self.old self.new × (specs.numbers self.new ≡ specs.numbers self.old ++ (byte ∷ [])) }
+    {
+        self.grow(SLACK);
+        self.low[self.end] = byte;
+        if self.marks {
+            self.high[self.end] = 0;
+        }
+        self.end += 1;
+    }
+
+    pub fn copy(&mut self, run: usize, distance: usize)
+        requires fits { specs.Fits self.old }
+        requires near { run ≤ 258 × 1 ≤ distance × distance ≤ self.old.end }
+        ensures { specs.Keeps self.old self.new × (specs.numbers self.new ≡ specs.copy_back run distance (specs.numbers self.old)) }
+    {
+        self.grow(SLACK);
+        let end = copy_exact(&mut self.low, self.end, run, distance);
+        if self.marks {
+            copy_exact(&mut self.high, self.end, run, distance);
+        }
+        self.end = end;
+    }
+
+    pub fn stored(&mut self, input: &[u8], bits: Bits) -> Option<Bits>
+        requires fits { specs.Fits self.old }
+        requires reads { specs.Reads input.now bits 0 }
+        ensures ends {
+            specs.Ends (specs.block 0 (specs.unread input.now bits) (specs.numbers self.old)) input.now (specs.numbers self.new) result
+        }
+        ensures fits { specs.Keeps self.old self.new }
+    {
+        self.grow(65536);
+        let Ok((after, end)) = stored(input, bits, &mut self.low, self.end) else { return None };
+        if end < self.end {
+            return None;
+        }
+        if self.marks {
+            self.high[self.end..end].fill(0);
+        }
+        self.end = end;
+        Some(after)
+    }
+}

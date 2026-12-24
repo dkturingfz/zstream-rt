@@ -1,0 +1,134 @@
+-- Two parts put together, with only the low bytes kept
+from Rattle.lemmas.specs.Base use
+    [], suc, zero, ap, ap₂, ◌∷◌, ext_get_or, get_elem?, get_or, get_or-drop, get_or-take, inl, inr, length, length-take, length-drop, length-take-le, take-take, no_ltb, yes_ltb, refl, some, sym, subst,
+    drop, take, true, false, List, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌++◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌<◌, ◌^◌, ◌⊎◌
+from Rattle.format.specs.Bytes use little_endian
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Words use pick_no, pick_yes
+from Rattle.splice.crate.proofs.Lemmas.Numbers use length-numbers
+from Rattle.splice.specs.Parts use Fits, numbers
+from Rattle.splice.specs.Rename use Renames, get_or-map, known, known_byte, known_low, low_byte
+from Rattle.splice.types use planes-Planes as Planes
+from Rattle.symbols.specs.Marked use get_or-joined, joined, length-joined, take-joined
+from native.List use get_elem?-eq-get_or, get_or-eq_default, length-map, map-drop, map-take
+from std.Bool use Bool
+from std.List use map, map-append
+
+abbrev pub Bytes : List ℕ → Type 0
+Bytes xs = (i : ℕ) → get_or xs i 0 < 256
+
+pub are_bytes : (xs : List ℕ) → ((i x : ℕ) → get_elem? xs i ≡ some x → x < 2 ^ 8) → Bytes xs
+are_bytes xs h i =
+    let cases : (i < length xs) ⊎ (length xs ≤ i) = omega in
+    elim cases [
+      | inl inside ↦ omega (h i (get_or xs i 0) (get_elem?-eq-get_or xs 0 inside))
+      | inr past ↦ omega (get_or-eq_default xs 0 past)
+    ]
+
+keeps : Renames low_byte
+keeps x h = omega
+
+whole_low : (marks : Bool) (high low : List ℕ) (i : ℕ)
+    → Bytes low
+    → (marks ≡ true → length high ≡ length low)
+    → low_byte (get_or (pick marks (joined high low) low) i 0) ≡ get_or low i 0
+unfolding pick
+whole_low true high low i small even = ap low_byte (get_or-joined high low i (even refl)) ∙ omega (small i)
+whole_low false high low i small even = omega (small i)
+
+-- The low slice has all that there is, if there are only bytes.
+pub low_numbers : (p : Planes) → Fits p → Bytes p.low → map low_byte (numbers p) ≡ take p.end p.low
+low_numbers p fits small =
+    let all = pick p.marks (joined p.high p.low) p.low in
+    let long = length-map (numbers p) low_byte ∙ length-numbers p fits in
+    ext_get_or 0 (map low_byte (numbers p)) (take p.end p.low) (long ∙ sym (length-take-le p.end p.low fits.0)) λ i h.
+      get_or-map low_byte keeps (numbers p) i
+      ∙ ap low_byte (get_or-take p.end all i 0 (omega (h, long)))
+      ∙ whole_low p.marks p.high p.low i small fits.1
+      ∙ sym (get_or-take p.end p.low i 0 (omega (h, long)))
+
+-- A mark may be looked up in the low bytes too.
+known_low_byte : (window : List ℕ) (x : ℕ) → known_byte (map low_byte window) x ≡ low_byte (known window x)
+known_low_byte window x =
+    let cases : (x < 32768) ⊎ (32768 ≤ x) = omega in
+    elim cases [
+      | inl below ↦ ap low_byte (pick_yes _ _ _ (yes_ltb below) ∙ sym (pick_yes _ _ _ (yes_ltb below)))
+      | inr mark ↦
+          ap low_byte (pick_no _ _ _ (no_ltb mark) ∙ get_or-map low_byte keeps window (x - 32768)) ∙ omega
+          ∙ ap low_byte (sym (pick_no _ _ _ (no_ltb mark)))
+    ]
+
+pub map_known : (window xs : List ℕ) → map (known_byte (map low_byte window)) xs ≡ map low_byte (map (known window) xs)
+map_known window [] = refl
+map_known window (x ∷ xs) = ap₂ ◌∷◌ (known_low_byte window x) (map_known window xs)
+
+pub put_together : (before after : Planes) (window low : List ℕ)
+    → Fits before
+    → 32768 ≤ before.end
+    → Bytes before.low
+    → Fits after
+    → after.marks ≡ true
+    → window ≡ drop (before.end - 32768) (take before.end before.low)
+    → low ≡ map (known_byte window) (joined (take after.end after.high) (take after.end after.low))
+    → let n = length (numbers before) - 32768 in
+      take (before.end - 32768) before.low ++ low
+        ≡ map low_byte (take n (numbers before) ++ map (known (drop n (numbers before))) (numbers after))
+unfolding pick
+put_together before after window low fits long small fits' marks is made =
+    let f = low_byte in
+    let B = numbers before in
+    let A = numbers after in
+    let n = length B - 32768 in
+    let same : n ≡ before.end - 32768 = ap (◌- 32768) (length-numbers before fits) in
+    let bytes : map f B ≡ take before.end before.low = low_numbers before fits small in
+    let last : window ≡ map f (drop n B) =
+      is ∙ ap (drop (before.end - 32768)) (sym bytes) ∙ ap (λ m. drop m (map f B)) (sym same) ∙ sym (map-drop f n B) in
+    let all : joined (take after.end after.high) (take after.end after.low) ≡ A =
+      sym (take-joined after.end after.high after.low)
+      ∙ ap (λ m. take after.end (pick m (joined after.high after.low) after.low)) (sym marks) in
+    let early : map f (take n B) ≡ take (before.end - 32768) before.low =
+      map-take f n B ∙ ap (take n) bytes ∙ ap (λ m. take m (take before.end before.low)) same
+      ∙ take-take (before.end - 32768) before.end before.low omega in
+    ap₂ ◌++◌ (sym early) (made ∙ ap₂ (λ w xs. map (known_byte w) xs) last all ∙ map_known (drop n B) A)
+    ∙ sym (map-append f (take n B) (map (known (drop n B)) A))
+
+-- one place of the output, where the marks are replaced from front to back
+mod _ (window high old : List ℕ) (small : Bytes old) (i above : ℕ) (is : get_or high i 0 ≡ above) where
+  pub known_there : above < 128 → get_or old i 0 ≡ known_byte window (get_or high i 0 * 256 + get_or old i 0)
+  known_there h =
+      omega ∙ ap low_byte (sym (pick_yes _ _ _ (yes_ltb (omega (is, small i)))))
+  pub mark_there : (x : ℕ)
+      → 128 ≤ above
+      → x < 256
+      → get_or window ((above - 128) * 256 + get_or old i 0) 0 ≡ x
+      → x ≡ known_byte window (get_or high i 0 * 256 + get_or old i 0)
+  mark_there x h small' found =
+      omega ∙ ap low_byte (sym found ∙ ap (λ j. get_or window j 0) omega ∙ sym (pick_no _ _ _ (no_ltb omega)))
+
+pub replaced : (window high old new : List ℕ)
+    → length high ≡ length old
+    → length new ≡ length old
+    → ((i : ℕ) → i < length old → get_or new i 0 ≡ known_byte window (get_or high i 0 * 256 + get_or old i 0))
+    → new ≡ map (known_byte window) (joined high old)
+replaced window high old new even long all =
+    let f = known_byte window in
+    let xs = joined high old in
+    ext_get_or 0 new (map f xs) (long ∙ sym (length-map xs f ∙ length-joined high old even)) λ i h.
+      all i (omega (h, long)) ∙ ap f (sym (get_or-joined high old i even))
+      ∙ sym (get_or-map f (λ x l. ap low_byte (known_low window x l) ∙ keeps x l) xs i)
+
+zeros : (n j : ℕ) → get_or (little_endian n 0) j 0 ≡ 0
+zeros zero j = refl
+zeros (suc n) zero = refl
+zeros (suc n) (suc j) = zeros n j
+
+-- eight places without a mark
+pub none_above : (high : List ℕ) (i j : ℕ)
+    → take 8 (drop i high) ≡ little_endian 8 0
+    → i ≤ j
+    → j < i + 8
+    → get_or high j 0 ≡ 0
+none_above high i j is a b =
+    ap (λ k. get_or high k 0) {x = j} {y = i + (j - i)} omega
+    ∙ sym (get_or-drop i high (j - i) 0) ∙ sym (get_or-take 8 (drop i high) (j - i) 0 omega)
+    ∙ ap (λ xs. get_or xs (j - i) 0) is ∙ zeros 8 (j - i)

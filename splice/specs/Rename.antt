@@ -181,7 +181,7 @@ AreMarks marks = (length marks ≡ 32768) × ((k : ℕ) → k < 32768 → get_or
 abbrev pub known : (window : List ℕ) → ℕ → ℕ
 known window x = pick (ltb x 32768) x (get_or window (x - 32768) 0)
 
-known_low : (window : List ℕ) → Renames (known window)
+pub known_low : (window : List ℕ) → Renames (known window)
 known_low window b l = pick_yes _ _ _ (yes_ltb omega)
 
 known_marks : (window marks : List ℕ)
@@ -220,3 +220,19 @@ spliced bs mid before window marks all rest b l are first second =
     join n (some p) none all rest h k = absurd h
     join n (some p) (some q) all rest h k =
         rw (h.1, h.2, k.0, k.1) refl
+
+-- ---- bytes
+
+abbrev pub low_byte : ℕ → ℕ
+low_byte x = x % 256
+
+abbrev pub known_byte : (window : List ℕ) → ℕ → ℕ
+known_byte window x = low_byte (known window x)
+
+-- A stream gives only bytes, since to take the low bytes is a renaming too.
+pub only_bytes : (bs out rest : List ℕ) → IsBits bs → stream bs [] ≡ some (out, rest) → map low_byte out ≡ out
+only_bytes bs out rest b is =
+    let same : Renamed low_byte (length bs) (stream bs []) (stream bs []) =
+      stream_ren low_byte (λ x h. omega) [] bs b in
+    let on : Renamed low_byte (length bs) (some (out, rest)) (some (out, rest)) = rw is at same in
+    sym on.0

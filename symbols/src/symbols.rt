@@ -11,11 +11,11 @@ use crate::tables::{Tables, distances, lengths, literals};
 
 /// What a loop keeps at hand of a table.
 #[derive(Clone, Copy)]
-struct View<'a> {
-    table: &'a Table,
-    mask: u64,
-    steps: &'a [Step],
-    totals: &'a [u8],
+pub struct View<'a> {
+    pub table: &'a Table,
+    pub mask: u64,
+    pub steps: &'a [Step],
+    pub totals: &'a [u8],
     ghost room: { specs.HasRoom table.now table.now.bits },
     ghost same: {
         (mask ≡ 2 ^ table.now.bits - 1) × (steps.now ≡ table.now.steps) × (totals.now ≡ table.now.totals)
@@ -41,7 +41,7 @@ fn write(window: &mut [u8], end: usize, step: &Step, distance: usize) -> usize
 }
 
 #[inline(always)]
-fn view(table: &Table) -> View<'_>
+pub fn view(table: &Table) -> View<'_>
     requires { specs.HasRoom table.now table.now.bits }
     ensures { result.table.now ≡ table.now }
 {
@@ -55,15 +55,15 @@ fn view(table: &Table) -> View<'_>
 
 /// A place in the input and the output, with the index of the next entry and its total.
 #[derive(Clone, Copy)]
-struct Place {
-    bits: Bits,
-    at: usize,
-    total: u64,
-    end: usize,
+pub struct Place {
+    pub bits: Bits,
+    pub at: usize,
+    pub total: u64,
+    pub end: usize,
 }
 
 #[inline(always)]
-fn place(view: View<'_>, bits: Bits, end: usize) -> Place
+pub fn place(view: View<'_>, bits: Bits, end: usize) -> Place
     ensures same { (result.bits ≡ bits) × (result.end ≡ end) }
     ensures fits { result.at < length view.steps.now × result.total < 2 ^ 8 }
     ensures looked { (input : List ℕ) → specs.Reads input bits 12 → specs.Looked view.table.now input result }
