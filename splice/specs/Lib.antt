@@ -16,4 +16,4 @@ pub from Rattle.symbols.specs.Marked use joined
 pub from std.List use map
 pub from Rattle.lemmas.specs.Chained.Deflate use block
 pub from std.Option use some
-pub from Rattle.lemmas.specs.Base use get_elem?
+pub from Rattle.lemmas.specs.Base use drop, get_elem?

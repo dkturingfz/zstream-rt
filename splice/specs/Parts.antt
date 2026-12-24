@@ -55,10 +55,12 @@ Ends d input out (some b) = Reads input b 0 × (d ≡ some (out, unread input b)
 abbrev pub going : (last : Bool) (rest out : List ℕ) → Decoded
 going last rest out = pick last (some (out, rest)) (stream rest out)
 
+-- They are the same whatever comes after the input.
 abbrev pub Parted : (input : List ℕ) (b : Bits) (before after : List ℕ) → Option (Bits × Bool) → Type 0
 Parted input b before after none = Unit {0}
 Parted input b before after (some p) =
-    Reads input p.0 0 × (stream (unread input b) before ≡ going p.1 (unread input p.0) after)
+    Reads input p.0 0
+    × ((more : List ℕ) → stream (unread (input ++ more) b) before ≡ going p.1 (unread (input ++ more) p.0) after)
 
 -- `out` is what the stream that the input starts with decodes to.
 abbrev pub Decodes : (input out : List ℕ) → Type 0

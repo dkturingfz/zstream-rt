@@ -105,7 +105,9 @@ fn block(kind: usize, tables: &mut Tables, input: &[u8], bits: Bits, out: &mut P
     requires fits { specs.Fits out.old }
     requires kept { specs.Kept tables.old }
     ensures ends {
-        specs.Ends (specs.block kind (specs.unread input.now bits) (specs.numbers out.old)) input.now (specs.numbers out.new) result
+        (more : List ℕ)
+        → specs.Ends (specs.block kind (specs.unread (input.now ++ more) bits) (specs.numbers out.old)) (input.now ++ more) (specs.numbers out.new)
+            result
     }
     ensures fits { specs.Keeps out.old out.new }
     ensures kept { specs.Kept tables.new }

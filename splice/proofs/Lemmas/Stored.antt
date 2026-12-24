@@ -1,8 +1,8 @@
 -- A stored block adds bytes that don't depend on what was before.
 from Rattle.format.specs.Parser use ◌==◌
 from Rattle.lemmas.specs.Base use
-    [], ap, ap₂, drop, inl, inr, length, length-append, length-take, length-take-le, none, refl, replicate, some, subst, suc, sym, take, take_at, take-take, length-replicate, true, false, zero,
-    List, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌∙◌, ◌∷◌, ◌^◌, ◌≡◌, ◌≤◌
+    [], ap, ap₂, drop, length, length-append, length-take, none, refl, replicate, some, subst, sym, take, take_at,
+    take-take, length-replicate, true, false, List, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌∙◌, ◌∷◌, ◌^◌, ◌≡◌, ◌≤◌
 from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_bits, with_number
 from Rattle.lemmas.specs.Chained.Deflate use Decoded, block, stored_block
 from Rattle.lemmas.specs.Readers use bits_both, number_both, pick_both

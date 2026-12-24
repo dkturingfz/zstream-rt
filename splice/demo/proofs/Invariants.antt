@@ -1,7 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌≤◌
 from Rattle.demo.crate.given use main-given
 from Rattle.splice.specs.Rounds use IsSound
+from native.List use length
 
 abbrev pub main {𝓁} : main-given {𝓁, _}
-main = record { loop-rounds = λ now. IsSound now.rounds; loop-k = λ now. IsSound now.rounds; }
+main = record {
+  loop-rounds = λ now. IsSound now.rounds × now.len ≤ length now.input;
+  loop-whole = λ now. now.len ≤ length now.input;
+  loop-k = λ now. IsSound now.rounds;
+}

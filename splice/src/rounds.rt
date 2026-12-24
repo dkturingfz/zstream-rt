@@ -33,19 +33,22 @@ pub struct Rounds {
     size: usize,
 }
 
-fn go_on(mut planes: Planes, input: &[u8], place: &Place, until: usize) -> Option<Head>
+/// If there isn't enough of the input to go on with, the head has nothing new, and stays where it is.
+fn go_on(mut planes: Planes, input: &[u8], place: &Place, until: usize) -> Head
     requires fits { specs.Fits planes }
     requires small { length input.now ≤ 2 ^ 60 }
     ensures { specs.Heads input.now place.now result }
 {
-    if place.last {
-        return Some(Head { planes: Planes::new(), skip: 0, at: place.at, last: true });
+    planes.begin(&place.window);
+    let skip = place.window.len();
+    if !place.last
+        && let Some(bits) = starting(input, place.at)
+        && let Some((bits, last)) = blocks(input, bits, until, &mut planes)
+    {
+        return Head { planes, skip, at: bits.next * 8 - bits.count as usize, last };
     }
     planes.begin(&place.window);
-    let bits = starting(input, place.at)?;
-    let (bits, last) = blocks(input, bits, until, &mut planes)?;
-    let at = bits.next * 8 - bits.count as usize;
-    Some(Head { planes, skip: place.window.len(), at, last })
+    Head { planes, skip, at: place.at, last: place.last }
 }
 
 /// Each lane on a thread of its own, and the head on this one
@@ -56,7 +59,7 @@ fn run(
     place: &Place,
     first: usize,
     size: usize,
-) -> (Vec<Lane>, Option<Head>)
+) -> (Vec<Lane>, Head)
     requires whole { specs.AreWhole lanes }
     requires fits { specs.Fits planes }
     requires small { length input.now ≤ 2 ^ 60 }
@@ -93,7 +96,7 @@ fn link(mut lanes: Vec<Lane>, place: Place) -> (Vec<Lane>, Place)
         (input : List ℕ)
         → specs.Turned input lanes
         → (specs.AreWhole result.0 × (specs.given result.0 ≡ specs.given lanes))
-          × (specs.Moves input place result.1 (specs.waiting result.0)
+          × (((more : List ℕ) → specs.Moves (input ++ more) place result.1 (specs.waiting result.0))
             × (place.last ≡ true → (result.1.last ≡ true) × (specs.waiting result.0 ≡ [])))
     }
 {
@@ -132,36 +135,42 @@ impl Rounds {
         }
     }
 
-    /// One more round, if the stream is valid so far
-    pub fn next(self, input: &[u8]) -> Option<Rounds>
-        requires { specs.IsSound self }
-        ensures {
-            (now : _)
-            → result ≡ Some now
-            → specs.IsSound now
-              × ((d : specs.Decoded) (out : List ℕ)
-                → specs.Holds input.now d self out
-                → specs.Holds input.now d now (out ++ specs.gives now))
+    /// One more round, with as much of the input as there is
+    pub fn next(self, input: &[u8]) -> Rounds
+        requires sound { specs.IsSound self }
+        requires small { length input.now ≤ 2 ^ 60 }
+        ensures sound { specs.IsSound result }
+        ensures holds {
+            (more : List ℕ) (d : specs.Decoded) (out : List ℕ)
+            → specs.Holds (input.now ++ more) d self out
+            → specs.Holds (input.now ++ more) d result (out ++ specs.gives result)
         }
         total_if { specs.exit_limit 0 < this-call.lock_limit }
     {
-        if input.len() > 1 << 60 {
-            return None;
-        }
         let Rounds { lanes, head, place, size } = self;
         // To decode with the window known is faster, and no marks are left to be looked up.
         let first = size.saturating_mul(5) / 2;
         let (lanes, head) = run(lanes, head.planes, input, &place, first, size);
-        let head = head?;
-        let mut place = place;
-        if !place.last {
-            let end = head.planes.end;
-            let mut window = Vec::new();
-            window.extend_from_copies(&head.planes.low[end.saturating_sub(WINDOW)..end]);
-            place = Place { at: head.at, last: head.last, window };
+        let end = head.planes.end;
+        let mut window = Vec::new();
+        window.extend_from_copies(&head.planes.low[end.saturating_sub(WINDOW)..end]);
+        let (lanes, place) = link(lanes, Place { at: head.at, last: head.last, window });
+        Rounds { lanes, head, place, size }
+    }
+
+    /// How many bytes at the start of the input aren't needed any more. The next input has to start after them.
+    pub fn pass(&mut self) -> usize
+        ensures sound { specs.IsSound self.old → specs.IsSound self.new }
+        ensures gives { specs.pieces_of self.new ≡ specs.pieces_of self.old }
+        ensures holds {
+            (input : List ℕ) (d : specs.Decoded) (out : List ℕ)
+            → specs.Holds input d self.old out
+            → specs.Holds (specs.drop result input) d self.new out
         }
-        let (lanes, place) = link(lanes, place);
-        Some(Rounds { lanes, head, place, size })
+    {
+        let bytes = self.place.at / 8;
+        self.place.at %= 8;
+        bytes
     }
 
     /// How many pieces a round gives

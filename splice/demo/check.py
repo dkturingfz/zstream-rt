@@ -6,6 +6,7 @@ Usage: check.py DEMO
 import random
 import subprocess
 import sys
+import threading
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 
@@ -23,6 +24,29 @@ def decode(demo, stream, setting):
     return done.returncode == 0, done.stdout
 
 
+def decode_slowly(demo, stream, setting, rng):
+    """The input comes in small pieces."""
+    with subprocess.Popen([demo, *map(str, setting)], bufsize=0, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
+
+        def feed():
+            at = 0
+            with p.stdin:
+                while at < len(stream):
+                    at += p.stdin.write(stream[at : at + rng.randint(1, 5000)])
+
+        feeder = threading.Thread(target=feed)
+        feeder.start()
+        out = p.stdout.read()
+        feeder.join()
+    return p.returncode == 0, out
+
+
+def one_block(data):
+    """All of the data, below 144, as literals of the fixed code: one block, whatever its size"""
+    codes = bytes(int(f"{0x30 + byte:08b}"[::-1], 2) for byte in data)
+    return (int.from_bytes(codes, "little") << 3 | 3).to_bytes(len(data) + 2, "little")
+
+
 def reference(stream):
     d = zlib.decompressobj(-15)
     try:
@@ -32,13 +56,16 @@ def reference(stream):
     return out if d.eof else None
 
 
-def check(demo, name, data, level, strategy, memory):
-    rng = random.Random(f"{name} {level} {strategy} {memory}")
-    stream = raw(data, level, strategy, memory)
+def check(demo, name, data, stream):
+    rng = random.Random(name)
     assert reference(stream) == data
     for setting in SETTINGS:
         done, out = decode(demo, stream, setting)
-        assert done and out == data, f"{name} {level} {strategy} {memory} {setting}: wrong output"
+        assert done and out == data, f"{name} {setting}: wrong output"
+
+    setting = rng.choice(SETTINGS)
+    done, out = decode_slowly(demo, stream, setting, rng)
+    assert done and out == data, f"{name} {setting}: wrong output when it comes slowly"
 
     # What is cut off has no end, and what was written of it is right.
     cut = rng.randrange(len(stream))
@@ -57,7 +84,7 @@ def check(demo, name, data, level, strategy, memory):
         want = reference(bytes(broken))
         assert done == (want is not None) and (not done or out == want), f"{name} {setting}: bit {at}"
         refused += not done
-    return len(SETTINGS), refused
+    return len(SETTINGS) + 1, refused
 
 
 def main():
@@ -79,8 +106,11 @@ def main():
         ("noise", noise),
     )
     kinds = ((1, 0, 9), (6, 0, 8), (9, 0, 1), (6, zlib.Z_FIXED, 8), (6, zlib.Z_HUFFMAN_ONLY, 4))
+    # The last is more than the first input holds, so more has to be read before anything is decoded.
+    streams = [(f"{name} {kind}", data, raw(data, *kind)) for name, data in samples for kind in kinds]
+    streams.append(("one block", text, one_block(text)))
     with ThreadPoolExecutor(2) as pool:
-        jobs = [pool.submit(check, demo, name, data, *kind) for name, data in samples for kind in kinds]
+        jobs = [pool.submit(check, demo, *stream) for stream in streams]
         results = [job.result() for job in jobs]
     print(f"{sum(r[0] for r in results)} runs gave the whole output, {sum(r[1] for r in results)} damaged streams were refused")
 

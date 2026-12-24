@@ -1,23 +1,21 @@
 -- What one step of a part does to the rest of the stream.
-from Rattle.common.specs.Codes use lengths_of
-from Rattle.common.specs.Reading use Reads, position, unread
+from Rattle.common.specs.Reading use Reads, position
 from Rattle.common.types use bits-Bits as Bits
 from Rattle.format.specs.Bits use bits, from_lsb, lsb
 from Rattle.format.specs.Deflate use copy_back
 from Rattle.format.specs.Parser use and_then, ◌==◌
 from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
 from Rattle.lemmas.specs.Base use
-    List, [], ap, drop, drop-append-le, get_or, inl, inr, leb, length, length-append, length-drop, refl, some, subst, suc, sym,
-    take, take-append-le, take_all, yes_leb, zero, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+    List, [], ap, drop, drop-append-le, inl, inr, length, length-append, length-drop, refl, some, subst, sym, take,
+    take-append-le, take_all, yes_leb, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from Rattle.lemmas.specs.BitLaws use bits-append, length-bits, with_number-lsb
 from Rattle.lemmas.specs.Chained.Bits use pick, with_number
-from Rattle.lemmas.specs.Chained.Deflate use block
+from Rattle.lemmas.specs.Chained.Deflate use block, Decoded
 from Rattle.lemmas.specs.Chained.Huffman use decode
 from Rattle.lemmas.specs.Num use ahead, length-ahead, num, num-take
 from Rattle.lemmas.specs.Steps use coded, copied, copied_distance, coded_length, stream, stream_head
 from Rattle.lemmas.specs.Words use pick_yes
-from Rattle.splice.specs.Parts use Ends, going
-from Rattle.lemmas.specs.Chained.Deflate use Decoded
+from Rattle.splice.specs.Parts use Ends
 from std.Option use Option
 
 mod _ (ws ds : List (List ℕ)) where

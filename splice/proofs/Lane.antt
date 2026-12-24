@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Lane {𝓁} ⦃this_target : ThisTarget⦄ where
 from std.List use map
 from Rattle.lemmas.specs.Base use
-    [], ap, drop, get_or, inl, inr, length, refl, sym, take, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌
+    [], ap, drop, get_or, inl, inr, length, refl, sym, take, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌
 from Rattle.lemmas.specs.Chained.Bits use pick
 from Rattle.lemmas.specs.Num use ahead
 from Rattle.lemmas.specs.Steps use stream
@@ -61,8 +61,8 @@ lane-impl-Piece-attempt-returns-clause-found k _ =
     let (_, there) = k.starting-bits.ensures.value _ k.in-Some.is in
     let (_, same) = rw k.in-Some-blocks.is at k.blocks-bits.ensures.parted in
     let (_, marks', on) = k.blocks-bits.ensures.fits in
-    rw k.end-self (marks' ∙ marks, (numbers k.borrow-mark.new, are, (
-      ap (λ at. stream (ahead k.args.input.now at) (numbers k.borrow-mark.new)) (sym there) ∙ same,
+    rw k.end-self (marks' ∙ marks, (numbers k.borrow-mark.new, are, λ more. (
+      ap (λ at. stream (ahead (k.args.input.now ++ more) at) (numbers k.borrow-mark.new)) (sym there) ∙ same more,
       omega (on, length-numbers k.borrow-mark.new k.mark.ensures.value.0, length-numbers k.borrow-blocks.new k.blocks-bits.ensures.fits.0))))
 
 pub lane-impl-Piece-settle-returns : needs.lane-impl-Piece-settle-returns-goal

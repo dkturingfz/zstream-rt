@@ -1,0 +1,201 @@
+-- What a block decodes to doesn't change when more input comes after it.
+from Rattle.common.specs.Reading use position, unread
+from Rattle.common.types use bits-Bits as Bits
+from Rattle.format.specs.Bits use bits, from_lsb
+from Rattle.format.specs.Deflate use copy_back
+from Rattle.format.specs.Huffman use word
+from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
+from Rattle.lemmas.specs.Base use
+    Bool, List, [], ap, append_assoc, false, true, drop, drop-append-le, get_or, leb, length, length-append, ltb,
+    none-ne-some, some-injective, refl, suc, sym, zero, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌==◌, ◌^◌, ◌∙◌, ◌∷◌, ◌≡◌,
+    ◌≤◌
+from Rattle.lemmas.specs.BitLaws use bits-append, length-bits
+from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_bits, with_number
+from Rattle.lemmas.specs.Chained.Deflate use Decoded, coded_block, decode_one, stored_block, block
+from Rattle.lemmas.specs.Chained.Huffman use bind, decode, decode_from, follows, or_else, with_code, words
+from Rattle.lemmas.specs.HuffmanLaws use
+    Code as IsCode, Starts, decode_is, decode_takes, get_or-words, length-words, follows_was
+from Rattle.lemmas.specs.Look use length-word
+from Rattle.lemmas.specs.Num use ahead
+from Rattle.lemmas.specs.Steps use coded
+from Rattle.common.specs.Codes use lengths_of
+from Rattle.splice.crate.proofs.Lemmas.Steps use longer
+from Rattle.splice.specs.Parts use Ends, coded_from
+from Rattle.symbols.types use tables-Tables as Tables
+from std.Option use Option, none, some
+
+-- the word that was found
+found : (ws : List (List ℕ)) (bs : List ℕ) (s v : ℕ) (r : List ℕ)
+    → decode_from s ws bs ≡ some (v, r)
+    → (i : ℕ) × (v ≡ s + i) × (i < length ws) × (0 < length (get_or ws i [])) × (bs ≡ get_or ws i [] ++ r)
+unfolding decode_from or_else
+found [] bs s v r e = absurd (none-ne-some {A = ℕ × List ℕ} (v, r) e)
+found (w ∷ ws) bs s v r e = go (follows w bs) refl (found ws bs (suc s) v r)
+  where
+    go : (o : Option (List ℕ))
+        → follows w bs ≡ o
+        → (decode_from (suc s) ws bs ≡ some (v, r)
+          → (i : ℕ) × (v ≡ suc s + i) × (i < length ws) × (0 < length (get_or ws i [])) × (bs ≡ get_or ws i [] ++ r))
+        → (i : ℕ) × (v ≡ s + i) × (i < length (w ∷ ws)) × (0 < length (get_or (w ∷ ws) i [])) × (bs ≡ get_or (w ∷ ws) i [] ++ r)
+    go none is later =
+        let (i, at, inside, some_bits, there) = later (rw is at e) in (suc i, omega at, omega inside, some_bits, there)
+    go (some r') is later =
+        let same = some-injective {A = ℕ × List ℕ} (s, r') (v, r) (rw is at e) in
+        let (some_bits, there) = rw (ap (λ (p : ℕ × List ℕ). p.1) same) at (follows_was w bs r' is) in
+        (0, omega (ap (λ (p : ℕ × List ℕ). p.0) same), omega, some_bits, there)
+
+decode_more : {ls : List ℕ} → IsCode ls
+    → (bs more : List ℕ) (v : ℕ) (r : List ℕ)
+    → decode (words ls) bs ≡ some (v, r)
+    → decode (words ls) (bs ++ more) ≡ some (v, r ++ more)
+unfolding decode Starts
+decode_more {ls} c bs more v r e =
+    let (i, is, inside, some_bits, starts) = found (words ls) bs zero v r e in
+    let is : v ≡ i = omega is in
+    let small : v < length ls = omega (inside, length-words ls) in
+    let word_is : get_or (words ls) i [] ≡ word ls v = ap (λ n. get_or (words ls) n []) (sym is) ∙ get_or-words ls v small in
+    let long : length (word ls v) ≡ get_or ls v zero = length-word ls v in
+    decode_is c (bs ++ more) v (r ++ more)
+      (get_or ls v zero - 1, (small, omega (some_bits, ap length word_is, long)),
+        ap (◌++ more) (starts ∙ ap (◌++ r) word_is) ∙ append_assoc (word ls v) r more)
+
+mod _ (more : List ℕ) where
+  -- `y` is what `x` is, with `more` left over too.
+  Grows : (x y : Decoded) → Type 0
+  Grows none y = Unit {0}
+  Grows (some p) y = y ≡ some (p.0, p.1 ++ more)
+
+  neither : {y : Decoded} → Grows none y
+  unfolding Grows
+  neither = tt
+
+  both : (out r : List ℕ) → Grows (some (out, r)) (some (out, r ++ more))
+  unfolding Grows
+  both out r = refl
+
+  grown : {x y : Decoded} {out r : List ℕ} → Grows x y → x ≡ some (out, r) → y ≡ some (out, r ++ more)
+  unfolding Grows
+  grown h is = rw is at h
+
+  picks : (c : Bool) {x x' y y' : Decoded} → Grows x x' → Grows y y' → Grows (pick c x y) (pick c x' y')
+  unfolding pick
+  picks true a b = a
+  picks false a b = b
+
+  bits_more : (k : ℕ) (bs : List ℕ) (K K' : List ℕ → List ℕ → Decoded)
+      → ((xs r : List ℕ) → length r + k ≡ length bs → Grows (K xs r) (K' xs (r ++ more)))
+      → Grows (with_bits k bs K) (with_bits k (bs ++ more) K')
+  unfolding with_bits
+  bits_more zero bs K K' h = h [] bs omega
+  bits_more (suc k) [] K K' h = neither
+  bits_more (suc k) (b ∷ bs) K K' h =
+      bits_more k bs (λ xs. K (b ∷ xs)) (λ xs. K' (b ∷ xs)) λ xs r l. h (b ∷ xs) r omega
+
+  number_more : (k : ℕ) (bs : List ℕ) (K K' : ℕ → List ℕ → Decoded)
+      → ((e : ℕ) (r : List ℕ) → length r + k ≡ length bs → Grows (K e r) (K' e (r ++ more)))
+      → Grows (with_number k bs K) (with_number k (bs ++ more) K')
+  unfolding with_number
+  number_more k bs K K' h =
+      bits_more k bs (λ xs. K (from_lsb xs)) (λ xs. K' (from_lsb xs)) λ xs. h (from_lsb xs)
+
+  code_more : {ls : List ℕ} → IsCode ls
+      → (bs : List ℕ) (K K' : ℕ → List ℕ → Decoded)
+      → ((v : ℕ) (r : List ℕ) → length r < length bs → Grows (K v r) (K' v (r ++ more)))
+      → Grows (with_code (words ls) bs K) (with_code (words ls) (bs ++ more) K')
+  unfolding with_code bind
+  code_more {ls} c bs K K' h = go (decode (words ls) bs) refl
+    where
+      go : (d : Option (ℕ × List ℕ)) → decode (words ls) bs ≡ d → Grows (bind d K) (bind (decode (words ls) (bs ++ more)) K')
+      go none e = neither
+      go (some p) e =
+          rw (decode_more c bs more p.0 p.1 e) (h p.0 p.1 (decode_takes (words ls) bs p.0 p.1 e))
+
+  mod _ {ls ds : List ℕ} (c : IsCode ls) (c' : IsCode ds) where
+    block_more : (f g : ℕ) (bs out : List ℕ)
+        → length bs < f
+        → length bs + length more < g
+        → Grows (coded_block (words ls) (words ds) f bs out) (coded_block (words ls) (words ds) g (bs ++ more) out)
+    unfolding coded_block decode_one
+    block_more zero g bs out hf hg = absurd omega
+    block_more (suc f) zero bs out hf hg = absurd omega
+    block_more (suc f) (suc g) bs out hf hg =
+        let on : ℕ → List ℕ → List ℕ → Decoded = λ h. coded_block (words ls) (words ds) h in
+        let copied : (h len k e : ℕ) → List ℕ → Decoded = λ h len k e r.
+          pick (leb (distance_base k + e) (length out)) (on h r (copy_back len (distance_base k + e) out)) none in
+        let distance : (h len k : ℕ) → List ℕ → Decoded = λ h len k r.
+          pick (leb k 29) (with_number (distance_extra k) r (copied h len k)) none in
+        let matched : (h v e : ℕ) → List ℕ → Decoded = λ h v e r.
+          with_code (words ds) r (distance h (length_base (v - 257) + e)) in
+        code_more c bs _ _ λ v r₁ l₁.
+          picks (ltb v 256) (block_more f g r₁ _ omega omega) (
+            picks (v == 256) (both out r₁) (
+              picks (leb (v - 257) 28)
+                (number_more (length_extra (v - 257)) r₁ (matched f v) (matched g v) λ e r₂ l₂.
+                  let len = length_base (v - 257) + e in
+                  code_more c' r₂ (distance f len) (distance g len) λ k r₃ l₃.
+                    picks (leb k 29)
+                      (number_more (distance_extra k) r₃ (copied f len k) (copied g len k) λ e' r₄ l₄.
+                        picks (leb (distance_base k + e') (length out))
+                          (block_more f g r₄ (copy_back len (distance_base k + e') out) omega omega) neither)
+                      neither)
+                neither))
+
+    pub coded_more : (bs out out' r : List ℕ)
+        → coded (words ls) (words ds) bs out ≡ some (out', r)
+        → coded (words ls) (words ds) (bs ++ more) out ≡ some (out', r ++ more)
+    coded_more bs out out' r is =
+        grown (block_more (suc (length bs)) (suc (length (bs ++ more))) bs out omega (omega (length-append bs more))) is
+
+  stored_block_more : (bs out : List ℕ)
+      → length more % 8 ≡ 0
+      → Grows (stored_block bs out) (stored_block (bs ++ more) out)
+  unfolding stored_block
+  stored_block_more bs out even =
+      let n = length bs % 8 in
+      let checked : ℕ → ℕ → List ℕ → Decoded = λ len nlen r.
+        pick (len + nlen == 2 ^ 16 - 1) (with_bits (len * 8) r λ xs r'. some (out ++ bytes_of len xs, r')) none in
+      let sized : ℕ → List ℕ → Decoded = λ len r. with_number 16 r (checked len) in
+      rw (ap (λ i. drop i (bs ++ more)) {x = length (bs ++ more) % 8} {y = n} (omega (length-append bs more, even))
+            ∙ drop-append-le n bs more omega)
+        (number_more 16 (drop n bs) sized sized λ len r₁ _.
+          number_more 16 r₁ (checked len) (checked len) λ nlen r₂ _.
+            picks (len + nlen == 2 ^ 16 - 1) (bits_more (len * 8) r₂ _ _ λ xs r₃ _. both (out ++ bytes_of len xs) r₃) neither)
+
+  pub stored_more : (bs out out' r : List ℕ)
+      → length more % 8 ≡ 0
+      → stored_block bs out ≡ some (out', r)
+      → stored_block (bs ++ more) out ≡ some (out', r ++ more)
+  stored_more bs out out' r even is = grown (stored_block_more bs out even) is
+
+pub unread_more : (input more : List ℕ) (b : Bits)
+    → position b ≤ length input * 8
+    → unread (input ++ more) b ≡ unread input b ++ bits more
+unfolding ahead
+unread_more input more b inside =
+    ap (drop (position b)) (bits-append input more)
+    ∙ drop-append-le (position b) (bits input) (bits more) (omega (length-bits input))
+
+mod _ (input : List ℕ) (b : Bits) (out out' : List ℕ) (inside : position b ≤ length input * 8) where
+  pub stored_ends : (r : Option Bits)
+      → Ends (block 0 (unread input b) out) input out' r
+      → (more : List ℕ)
+      → Ends (block 0 (unread (input ++ more) b) out) (input ++ more) out' r
+  unfolding block
+  stored_ends none is more = tt
+  stored_ends (some b') (reads, is) more =
+      (longer input more b' reads,
+        rw (unread_more input more b inside, unread_more input more b' (omega (reads.inside, reads.counted)))
+          (stored_more (bits more) (unread input b) out out' (unread input b') (omega (length-bits more)) is))
+
+  pub coded_ends : (t : Tables)
+      → IsCode (lengths_of t.main.code)
+      → IsCode (lengths_of t.back.code)
+      → (r : Option Bits)
+      → Ends (coded_from t input b out) input out' r
+      → (more : List ℕ)
+      → Ends (coded_from t (input ++ more) b out) (input ++ more) out' r
+  coded_ends t c c' none is more = tt
+  coded_ends t c c' (some b') (reads, is) more =
+      (longer input more b' reads,
+        rw (unread_more input more b inside, unread_more input more b' (omega (reads.inside, reads.counted)))
+          (coded_more (bits more) c c' (unread input b) out out' (unread input b') is))

@@ -8,7 +8,11 @@
 //! known only when `is_done` says so: what an invalid stream gave until then may be wrong.
 //!
 //! The buffers are used again from round to round. A piece ends at the first end of a block that is far enough on, so one
-//! huge block makes a huge piece. The whole input has to be there.
+//! huge block makes a huge piece.
+//!
+//! The input may come in parts. Each round gets what there is from the place on that the last `pass` gave, and what a round
+//! gives holds whatever comes after that. If `pass` gives 0 before all is done, the next round needs more input than this
+//! one had; if there is no more, the stream isn't valid. That last sentence is tested, not proved.
 
 #![targets("x86_64-linux")]
 #![total]

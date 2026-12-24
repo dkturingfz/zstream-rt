@@ -4,12 +4,13 @@ from Rattle.common.specs.Codes use lengths_of
 from Rattle.common.specs.Lemmas.Reading use fewer, peek
 from Rattle.common.specs.Reading use Reads, position, unread
 from Rattle.common.types use bits-Bits as Bits
+from Rattle.format.specs.Bits use bits, lsb
 from Rattle.format.specs.Tables use
     distance_base, distance_bases, distance_extra, distance_extras, length_base, length_bases, length_extra,
     length_extras
 from Rattle.lemmas.specs.Base use
-    List, [], append-nil, bit_and, and_mask, ap, inl, inr, no_eqb, yes_eqb, length, pow_mono, refl, some, sym, ℕ,
-    ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌∙◌, ◌≡◌, ◌≤◌
+    List, [], append-nil, append_assoc, bit_and, and_mask, ap, inl, inr, no_eqb, yes_eqb, length, pow_mono, refl,
+    some, sym, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌∙◌, ◌≡◌, ◌≤◌
 from Rattle.format.specs.Parser use ◌==◌
 from Rattle.lemmas.specs.Chained.Bits use pick
 from Rattle.lemmas.specs.Chained.Deflate use block
@@ -24,6 +25,7 @@ use Rattle.splice.crate.needs {𝓁} as needs
 from Rattle.lemmas.specs.Words use pick_no, pick_yes
 from Rattle.splice.specs.Parts use coded_from, numbers
 from Rattle.symbols.specs.Entries use Kept, Ready
+from Rattle.splice.crate.proofs.Lemmas.More use coded_ends, stored_ends, unread_more
 from Rattle.splice.crate.proofs.Lemmas.Steps use blocked, ends_from, longer, matched
 
 pub part-number-returns : needs.part-number-returns-goal
@@ -103,66 +105,96 @@ started : (k : needs.part-block-at-symbols-requires-clause-ready)
     → Reads k.args.input.now k.if-kind-eq1.start 0
       × Ready k.if-kind-eq1.tables
       × Kept k.if-kind-eq1.tables
-      × (block k.args.kind (unread k.args.input.now k.args.bits) (numbers k.args.out.old)
-        ≡ coded_from k.if-kind-eq1.tables k.args.input.now k.if-kind-eq1.start (numbers k.args.out.old))
+      × ((more : List ℕ)
+        → block k.args.kind (unread (k.args.input.now ++ more) k.args.bits) (numbers k.args.out.old)
+          ≡ coded_from k.if-kind-eq1.tables (k.args.input.now ++ more) k.if-kind-eq1.start (numbers k.args.out.old))
 started k =
     let input = k.args.input.now in
     elim k.if-kind-eq1.branch [
       | inl way ↦
           let (ready, ls, ds) = way.set_fixed.ensures.ready in
           rw (way.tables-is, way.start-is, way.if-kind-eq1.is, ls, ds)
-            (k.requires.reads, ready, way.set_fixed.ensures.kept, block_fixed _ _)
+            (k.requires.reads, ready, way.set_fixed.ensures.kept, λ more. block_fixed _ _)
       | inr way ↦
           let (ready, read) = rw way.in_ok-start.is at way.header-start.ensures.read in
-          let whole = read [] in
-          let (after, is) = rw (append-nil input) at whole in
-          rw (way.tables-is, way.start-is, way.if-kind-eq2.is) (after, ready, way.header-start.ensures.kept, block_dynamic _ _ _ _ _ is)
+          rw (way.tables-is, way.start-is, way.if-kind-eq2.is)
+            (rw (append-nil input) at (read []).0, ready, way.header-start.ensures.kept,
+              λ more. block_dynamic _ _ _ _ _ (read more).1)
     ]
 
 pub part-block-symbols-requires-clause-reads : needs.part-block-symbols-requires-clause-reads-goal
 part-block-symbols-requires-clause-reads k = (started k).0
 
-pub part-block-returns-clause-ends : needs.part-block-returns-clause-ends-goal
-part-block-returns-clause-ends k =
-    ends_from _ _ _ _ k.symbols.result (started k.at-symbols-requires-clause-ready).3 k.symbols.ensures.ends
+-- where a reader is
+within : {input : List ℕ} {b : Bits} → Reads input b 0 → position b ≤ length input * 8
+within r = omega (r.inside, r.counted)
 
-done : (k : needs.part-blocks-at-block-bits-requires-clause-reads) (out : List ℕ) (b : Bits)
-    → let input = k.args.input.now in
+pub part-block-returns-then-kind-eq0-clause-ends : needs.part-block-returns-then-kind-eq0-clause-ends-goal
+part-block-returns-then-kind-eq0-clause-ends k =
+    rw k.if-kind-eq0.is
+      (stored_ends k.args.input.now k.args.bits _ _ (within k.requires.reads) k.stored.result k.stored.ensures.ends)
+
+pub part-block-returns-clause-ends : needs.part-block-returns-clause-ends-goal
+part-block-returns-clause-ends k more =
+    let (reads, ready, _, same) = started k.at-symbols-requires-clause-ready in
+    ends_from _ _ _ _ k.symbols.result (same more)
+      (coded_ends k.args.input.now k.if-kind-eq1.start _ _ (within reads) k.if-kind-eq1.tables ready.main.canonical.code
+        ready.back.canonical.code k.symbols.result k.symbols.ensures.ends more)
+
+done : (k : needs.part-blocks-at-block-bits-requires-clause-reads) (more out : List ℕ) (b : Bits)
+    → let input = k.args.input.now ++ more in
       block (k.in_ok-after.field-0.1 / 2) (unread input k.in_ok-after.field-0.0) (numbers k.blocks.out) ≡ some (out, unread input b)
       → stream (unread input k.args.bits) (numbers k.args.out.old)
         ≡ pick (bit_and k.in_ok-after.field-0.1 1 == 1) (some (out, unread input b)) (stream (unread input b) out)
-done k out b gives =
-    let (_, small, _, is) = rw k.in_ok-after.is at k.number-after.ensures.value in
-    k.blocks.invariant.3
-    ∙ blocked _ _ _ _ _ _ small is gives
+done k more out b gives =
+    let input = k.args.input.now in
+    let now = k.blocks.bits in
+    let after = k.in_ok-after.field-0.0 in
+    let (reads, small, _, is) = rw k.in_ok-after.is at k.number-after.ensures.value in
+    let is' : unread (input ++ more) now ≡ lsb 3 k.in_ok-after.field-0.1 ++ unread (input ++ more) after =
+      unread_more input more now (within k.blocks.invariant.0) ∙ ap (◌++ bits more) is
+      ∙ append_assoc (lsb 3 k.in_ok-after.field-0.1) (unread input after) (bits more)
+      ∙ ap (lsb 3 k.in_ok-after.field-0.1 ++◌) (sym (unread_more input more after (within reads))) in
+    k.blocks.invariant.3 more
+    ∙ blocked _ _ _ _ _ _ small is' gives
     ∙ rw (and_mask k.in_ok-after.field-0.1 1) refl
 
 pub part-blocks-returns-then-head-eq1-clause-parted : needs.part-blocks-returns-then-head-eq1-clause-parted-goal
 unfolding pick
 part-blocks-returns-then-head-eq1-clause-parted k =
-    let (reads, gives) = rw k.in_ok-bits.is at k.block-bits.ensures.ends in
-    (reads,
-      done k.at-block-bits-requires-clause-reads (numbers k.borrow-block-2.new) k.in_ok-bits.field-0 gives ∙ pick_yes _ _ _ (yes_eqb k.if-head-eq1.is)
-        ∙ rw k.end-out refl)
+    let gives = rw k.in_ok-bits.is at k.block-bits.ensures.ends in
+    (rw (append-nil k.args.input.now) at (gives []).0,
+      λ more. done k.at-block-bits-requires-clause-reads more (numbers k.borrow-block-2.new) k.in_ok-bits.field-0 (gives more).1
+        ∙ pick_yes _ _ _ (yes_eqb k.if-head-eq1.is) ∙ rw k.end-out refl)
 
 pub part-blocks-returns-then-end-gt16777216-clause-parted : needs.part-blocks-returns-then-end-gt16777216-clause-parted-goal
 unfolding pick
 part-blocks-returns-then-end-gt16777216-clause-parted k =
-    let (reads, gives) = rw k.in_ok-bits.is at k.block-bits.ensures.ends in
-    (reads,
-      done k.at-block-bits-requires-clause-reads (numbers k.borrow-block-2.new) k.in_ok-bits.field-0 gives ∙ pick_no _ _ _ (no_eqb k.if-head-eq1.is)
-        ∙ rw k.end-out refl)
+    let gives = rw k.in_ok-bits.is at k.block-bits.ensures.ends in
+    (rw (append-nil k.args.input.now) at (gives []).0,
+      λ more. done k.at-block-bits-requires-clause-reads more (numbers k.borrow-block-2.new) k.in_ok-bits.field-0 (gives more).1
+        ∙ pick_no _ _ _ (no_eqb k.if-head-eq1.is) ∙ rw k.end-out refl)
 
 pub part-blocks-blocks-preserved : needs.part-blocks-blocks-preserved-goal
 part-blocks-blocks-preserved k =
-    let (reads, gives) = rw k.in_ok-bits.is at k.block-bits.ensures.ends in
+    let gives = rw k.in_ok-bits.is at k.block-bits.ensures.ends in
     let (fits, marks, on) = k.block-bits.ensures.fits in
-    (reads, (fits, marks ∙ k.blocks.invariant.1.1, omega (k.blocks.invariant.1.2, on)), k.block-bits.ensures.kept,
-      done k.at-block-bits-requires-clause-reads (numbers k.borrow-block-2.new) k.in_ok-bits.field-0 gives ∙ pick_no _ _ _ (no_eqb k.if-head-eq1.is))
+    (rw (append-nil k.args.input.now) at (gives []).0, (fits, marks ∙ k.blocks.invariant.1.1, omega (k.blocks.invariant.1.2, on)),
+      k.block-bits.ensures.kept,
+      λ more. done k.at-block-bits-requires-clause-reads more (numbers k.borrow-block-2.new) k.in_ok-bits.field-0 (gives more).1
+        ∙ pick_no _ _ _ (no_eqb k.if-head-eq1.is))
 
 pub part-blocks-blocks-smaller : needs.part-blocks-blocks-smaller-goal
 part-blocks-blocks-smaller k =
     let (after, _, moved, _) = rw k.in_ok-after.is at k.number-after.ensures.value in
-    let (reads, gives) = rw k.in_ok-bits.is at k.block-bits.ensures.ends in
+    let (reads, gives) = rw (append-nil k.args.input.now) at ((rw k.in_ok-bits.is at k.block-bits.ensures.ends) []) in
     omega (block_follows _ _ _ _ gives, length-ahead, moved,
       after.inside, after.counted, reads.inside, reads.counted)
+
+pub part-blocks-overflow_mul-next : needs.part-blocks-overflow_mul-next-goal
+part-blocks-overflow_mul-next k =
+    let reads = rw (append-nil k.args.input.now) at ((rw k.in_ok-bits.is at k.block-bits.ensures.ends) []).0 in
+    omega (reads.inside, k.requires.small)
+
+pub part-blocks-overflow_sub-next : needs.part-blocks-overflow_sub-next-goal
+part-blocks-overflow_sub-next k = ((rw k.in_ok-bits.is at k.block-bits.ensures.ends) []).0.counted

@@ -1,12 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Part {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ◌*◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌
 from Rattle.common.specs.Reading use Reads, position, unread
 from Rattle.lemmas.specs.Steps use stream
 from Rattle.splice.crate.given {𝓁} use part-blocks-given, part-symbols-given
 from Rattle.splice.specs.Parts use Keeps, coded_from, numbers
 from Rattle.symbols.specs.Entries use Kept
 from native.List use length
+from std.List use List, ◌++◌
 from std.Path use ◌≡◌
 
 abbrev pub part-symbols : part-symbols-given
@@ -27,6 +28,8 @@ part-blocks = record {
       Reads input now.bits 0
       × Keeps now.args.out.old now.out.old
       × Kept now.tables
-      × (stream (unread input now.args.bits) (numbers now.args.out.old) ≡ stream (unread input now.bits) (numbers now.out.old));
+      × ((more : List ℕ)
+        → stream (unread (input ++ more) now.args.bits) (numbers now.args.out.old)
+          ≡ stream (unread (input ++ more) now.bits) (numbers now.out.old));
   blocks-measure = λ now. length now.input * 8 - position now.bits;
 }

@@ -1,8 +1,9 @@
 -- How far the stream is decoded, from piece to piece
 from Rattle.lemmas.specs.Base use
-    [], ap, append-nil, append_assoc, drop, inl, inr, length, length-take-le, refl, subst, sym, take, false, List,
-    ℕ, ◌+◌, ◌-◌, ◌++◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+    [], ap, append-nil, append_assoc, drop, inl, inr, length, length-drop, length-take-le, refl, subst, sym, take,
+    false, List, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌+◌, ◌-◌, ◌++◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Num use ahead, ahead-bytes, ahead-drop
 from Rattle.splice.crate.proofs.Lemmas.Numbers use length-numbers
 from Rattle.splice.crate.proofs.Lemmas.Rounds use stepped, window_on
 from Rattle.splice.specs.Parts use Fits, numbers
@@ -12,7 +13,6 @@ from Rattle.splice.types use lane-Piece as Piece, rounds-Head as Head, rounds-Pl
 from native.List use length-map
 from std.Bool use Bool
 from std.List use map
-from std.Option use some
 
 pub stays : (input : List ℕ) (at : Place) → Moves input at at []
 stays input at d out stands = (out, stands, λ _ _ _. sym (append-nil out))
@@ -47,7 +47,7 @@ ran_on f input at before after at' last n low going_on is ran size d out (stands
     (pre ++ map f after, (now, window_on pre (map f after) n (size ∙ sym long) near),
       λ o r valid. adds o r valid ∙ ap (◌++ drop (length at.window) (map f after)) (sym whole))
 
-pub piece_on : (input : List ℕ) (p : Piece) (at : Place) (full window : List ℕ)
+pub piece_on : (input more : List ℕ) (p : Piece) (at : Place) (full window : List ℕ)
     → Found input p
     → Fits p.planes
     → p.start ≡ at.at
@@ -56,28 +56,53 @@ pub piece_on : (input : List ℕ) (p : Piece) (at : Place) (full window : List �
     → IsFull full
     → drop 32768 full ≡ at.window
     → window ≡ drop (p.planes.end - 32768) (map (looked full) (numbers p.planes))
-    → Moves input at (record { at = p.at; last = p.last; window = window }) (drop 32768 (map (looked full) (numbers p.planes)))
-piece_on input p at full window (_, (marks, are, ran)) fits start going_on long is known made =
+    → Moves (input ++ more) at (record { at = p.at; last = p.last; window = window }) (drop 32768 (map (looked full) (numbers p.planes)))
+piece_on input more p at full window (_, (marks, are, ran)) fits start going_on long is known made =
     let f = looked full in
     let after = numbers p.planes in
-    rw made (subst (λ n. Moves input at (record { at = p.at; last = p.last; window = drop (p.planes.end - 32768) (map f after) }) (drop n (map f after))) long
-      (ran_on f input at marks after p.at p.last p.planes.end is.1 going_on (looked_marks full marks is are ∙ known)
-        (rw (← start) ran) (sym (length-numbers p.planes fits))))
+    rw made (subst (λ n. Moves (input ++ more) at (record { at = p.at; last = p.last; window = drop (p.planes.end - 32768) (map f after) }) (drop n (map f after))) long
+      (ran_on f (input ++ more) at marks after p.at p.last p.planes.end is.1 going_on (looked_marks full marks is are ∙ known)
+        (rw (← start) (ran more)) (sym (length-numbers p.planes fits))))
 
 same : (xs : List ℕ) → map (λ x. x) xs ≡ xs
 same [] = refl
 same (x ∷ xs) = ap (x ∷◌) (same xs)
 
-pub head_on : (input : List ℕ) (at : Place) (h : Head) (window : List ℕ)
-    → Heads input at (some h)
-    → at.last ≡ false
+nothing : (xs : List ℕ) → length xs ≡ 0 → xs ≡ []
+nothing [] is = refl
+nothing (x ∷ xs) is = absurd omega
+
+-- the head's end is a window
+kept_on : (input : List ℕ) (at : Place) (n : ℕ)
+    → n ≡ length at.window
+    → Moves input at (record { at = at.at; last = at.last; window = drop (n - 32768) at.window }) []
+kept_on input at n size d out (stands, (pre, whole, reach)) =
+    (out, (stands,
+        rw (sym whole) at
+          (window_on pre at.window n size (elim reach [ | inl l ↦ inl (omega l) | inr e ↦ inr e ]))),
+      λ _ _ _. sym (append-nil out))
+
+pub head_on : (input more : List ℕ) (at : Place) (h : Head) (window : List ℕ)
+    → Heads input at h
     → window ≡ drop (h.planes.end - 32768) (take h.planes.end h.planes.low)
-    → Moves input at (record { at = h.at; last = h.last; window = window }) (fresh h)
-unfolding pick
-head_on input at h window heads going_on made =
+    → Moves (input ++ more) at (record { at = h.at; last = h.last; window = window }) (fresh h)
+head_on input more at h window (fits, _, skip, way) made =
     let after = take h.planes.end h.planes.low in
-    let (fits, _, (skip, ran)) = rw going_on at heads in
-    rw (made, skip)
-      (rw (same after) at
-        (ran_on (λ x. x) input at at.window after h.at h.last h.planes.end (λ _ _. refl) going_on (same at.window) ran
-          (sym (length-take-le h.planes.end h.planes.low fits.0))))
+    let drop_all : drop (length at.window) at.window ≡ [] = nothing (drop (length at.window) at.window) (omega (length-drop (length at.window) at.window)) in
+    let long : h.planes.end ≡ length after = sym (length-take-le h.planes.end h.planes.low fits.0) in
+    elim way [
+      | inl (there, last, all) ↦
+          rw (made, skip, there, last, all, drop_all)
+            (kept_on (input ++ more) at h.planes.end (long ∙ ap length all))
+      | inr (going_on, ran) ↦
+          rw (made, skip)
+            (rw (same after) at
+              (ran_on (λ x. x) (input ++ more) at at.window after h.at h.last h.planes.end (λ _ _. refl) going_on (same at.window)
+                (ran more) long))
+    ]
+
+pub passed : (input : List ℕ) (at : ℕ) → ahead (drop (at / 8) input) (at % 8) ≡ ahead input at
+unfolding ahead
+passed input at =
+    ap (drop (at % 8)) (sym (ahead-bytes input (at / 8))) ∙ ahead-drop input (at / 8 * 8) (at % 8)
+    ∙ ap (ahead input) {x = at / 8 * 8 + at % 8} {y = at} omega

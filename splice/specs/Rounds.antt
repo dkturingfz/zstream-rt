@@ -11,9 +11,9 @@ from Rattle.splice.specs.Rename use AreMarks, IsFull, looked
 from Rattle.splice.types use
     lane-Lane as Lane, lane-Piece as Piece, rounds-Head as Head, rounds-Place as Place, rounds-Rounds as Rounds
 from native.List use drop, length, take
-from std.Bool use Bool, true
+from std.Bool use Bool, false, true
 from std.List use List, [], map, ◌++◌, ◌∷◌
-from std.Option use Option, none, some
+from std.Option use some
 from std.Path use ◌≡◌
 
 -- ---- a piece
@@ -27,9 +27,12 @@ abbrev pub Ran : (input : List ℕ) (at : ℕ) (before after : List ℕ) (at' : 
 Ran input at before after at' last =
     (stream (ahead input at) before ≡ going last (ahead input at') after) × length before ≤ length after
 
+-- It is so whatever comes after the input.
 abbrev pub Found : List ℕ → Piece → Type 0
 Found input p =
-    (p.planes.marks ≡ true) × ((marks : List ℕ) × AreMarks marks × Ran input p.start marks (numbers p.planes) p.at p.last)
+    (p.planes.marks ≡ true)
+    × ((marks : List ℕ) × AreMarks marks
+      × ((more : List ℕ) → Ran (input ++ more) p.start marks (numbers p.planes) p.at p.last))
 
 abbrev pub Finds : List ℕ → Piece → Type 0
 Finds input p = IsFull p.full × Fits p.planes × (p.used ≡ true → Found input p)
@@ -103,11 +106,10 @@ gives r = concat (pieces_of r)
 abbrev pub IsSound : Rounds → Type 0
 IsSound r = AreWhole r.lanes × Fits r.head.planes × r.head.skip ≤ r.head.planes.end
 
--- what the thread that needs no guess has
-abbrev pub Heads : (input : List ℕ) → Place → Option Head → Type 0
-Heads input at none = Unit {0}
-Heads input at (some h) =
-    Fits h.planes × h.skip ≤ h.planes.end
-    × pick at.last (h.planes.end ≡ 0)
-        ((h.skip ≡ length at.window)
-          × Ran input at.at at.window (take h.planes.end h.planes.low) h.at h.last)
+-- what the thread that needs no guess has: some blocks more, or it is where it was
+abbrev pub Heads : (input : List ℕ) → Place → Head → Type 0
+Heads input at h =
+    let all = take h.planes.end h.planes.low in
+    Fits h.planes × h.skip ≤ h.planes.end × (h.skip ≡ length at.window)
+    × ((h.at ≡ at.at) × (h.last ≡ at.last) × (all ≡ at.window)
+      ⊎ (at.last ≡ false) × ((more : List ℕ) → Ran (input ++ more) at.at at.window all h.at h.last))

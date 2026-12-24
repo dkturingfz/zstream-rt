@@ -1,5 +1,7 @@
 //! `demo THREADS SIZE` decodes the raw deflate stream from standard input in rounds, in which each thread but one gets about
 //! SIZE bytes of the input. It exits with 0 only if the stream is valid; what it wrote before it exits with 1 may be wrong.
+//!
+//! It reads as it decodes, so it holds only a few times THREADS * SIZE bytes, unless a block is larger.
 
 #![targets("x86_64-linux")]
 
@@ -11,16 +13,37 @@ fn main() -> u8 {
     let mut arguments = env::args().skip(1);
     let threads = arguments.next().unwrap().parse::<usize>().unwrap();
     let size = arguments.next().unwrap().parse::<usize>().unwrap();
-    let mut input = Vec::new();
-    io::stdin().read_to_end(&mut input).unwrap();
+    let mut file = io::stdin();
     let mut out = io::stdout();
     let mut rounds = splice::Rounds::new(threads, size);
+    // The first `len` bytes are input that is still needed.
+    let mut input: Vec<u8> = Vec::zeroed(threads.saturating_add(2).saturating_mul(size).saturating_add(65536));
+    let mut len = 0;
+    let mut whole = false;
     while !rounds.is_done() {
-        let Some(next) = rounds.next(&input) else { return 1 };
-        rounds = next;
+        while !whole && len < input.len() {
+            let n = file.read(&mut input[len..]).unwrap();
+            whole = n == 0;
+            len += n;
+        }
+        if len > 1 << 60 {
+            return 1;
+        }
+        rounds = rounds.next(&input[..len]);
         for k in 0..rounds.len() {
             out.write_all(rounds.piece(k)).unwrap();
         }
+        let passed = rounds.pass();
+        if passed == 0 && !rounds.is_done() {
+            // It needs more input than there was.
+            if whole {
+                return 1;
+            }
+            let more = input.len().saturating_mul(2);
+            input.resize_with_copies(more, 0);
+        }
+        input.copy_within(passed..len, 0);
+        len -= passed;
     }
     0
 }
