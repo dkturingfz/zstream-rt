@@ -70,6 +70,7 @@ impl Unzlib {
               ≡ specs.prepend (take result.wrote out.new) (self.new (drop result.read input.now ++ rest))
         }
         ensures status { specs.Stops (length input.now) (length out.new) self.new result }
+        ensures drains { specs.Drains result.status self.new }
     {
         self.state.feed(input, out)
     }
@@ -80,6 +81,7 @@ impl State {
         requires { specs.Fine self.old }
         ensures fed { specs.Feeds input.now self.old self.new result.read out.new result.wrote }
         ensures status { specs.Stops (length input.now) (length out.new) (specs.future self.new) result }
+        ensures settled { specs.Settles result.status self.new }
     {
         let (mut read, mut wrote) = (0, 0);
         'parts: loop {

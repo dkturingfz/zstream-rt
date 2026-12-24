@@ -3,32 +3,25 @@ from RattleGenerated.Prelude use ThisTarget
 mod Feeding ⦃this_target : ThisTarget⦄ where
 
 from Rattle.unzlib.crate.needs use
-    impl-State-feed-parts-init-goal,
-    impl-State-feed-split_at-requires-goal,
-    impl-State-feed-split_at_mut-requires-goal,
-    impl-State-feed-split_at-in-Body-requires-goal,
-    impl-State-feed-split_at-in-Body-2-requires-goal,
-    impl-State-feed-overflow_add-read-goal,
-    impl-State-feed-overflow_add-wrote-goal,
-    impl-State-feed-parts-preserved-goal,
-    impl-State-feed-parts-smaller-goal,
-    impl-State-feed-in_bounds-input-goal,
-    impl-State-feed-byte-requires-clause-fine-goal,
-    impl-State-feed-byte-requires-clause-taken-goal,
-    impl-State-feed-parts-preserved-2-goal,
-    impl-State-feed-parts-smaller-2-goal,
-    impl-State-feed-returns-clause-fed-goal,
-    impl-State-feed-returns-clause-status-goal
-from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌<◌
-from Rattle.lemmas.specs.Base use [], ap, drop, inl, inr, length, length-append, length-drop, length-take, refl, subst, take, ◌++◌, ◌∙◌, ◌≡◌, ◌⊎◌
-from Rattle.unzlib.specs.Feeding use begins, fails, part_fed
+    impl-State-feed-parts-init-goal, impl-State-feed-split_at-requires-goal, impl-State-feed-split_at_mut-requires-goal,
+    impl-State-feed-split_at-in-Body-requires-goal, impl-State-feed-split_at-in-Body-2-requires-goal,
+    impl-State-feed-overflow_add-read-goal, impl-State-feed-overflow_add-wrote-goal,
+    impl-State-feed-parts-preserved-goal, impl-State-feed-parts-smaller-goal, impl-State-feed-in_bounds-input-goal,
+    impl-State-feed-byte-requires-clause-fine-goal, impl-State-feed-byte-requires-clause-taken-goal,
+    impl-State-feed-parts-preserved-2-goal, impl-State-feed-parts-smaller-2-goal,
+    impl-State-feed-returns-clause-fed-goal, impl-State-feed-returns-clause-status-goal,
+    impl-State-feed-returns-clause-settled-goal
+from Prim.Native.Nat use ◌+◌
+from Rattle.lemmas.specs.Base use
+    [], ap, drop, inl, inr, length, length-append, length-drop, length-take, refl, subst, ◌++◌, ◌∙◌
+from Rattle.unzlib.specs.Feeding use begins, part_fed
 from Rattle.unzlib.specs.Rest use body_ends, body_fails
 from Rattle.unzlib.specs.State use Fine, future, rank, rank_small
 from Rattle.unzlib.specs.Taking use waits_for
 from Rattle.unzlib.types use Mode
 from Rattle.zinflate.specs.Moves use prepend, prepend_none, prepend_twice
 from Rattle.zinflate.specs.Parts use fed_byte
-from Rattle.zinflate.specs.State use Means
+from Rattle.zinflate.specs.State use Drains, Means
 
 pub impl-State-feed-parts-init {𝓁} : impl-State-feed-parts-init-goal {𝓁}
 impl-State-feed-parts-init known =
@@ -165,4 +158,24 @@ impl-State-feed-returns-clause-status known =
                 | inr (inl h) ↦ rw h.is tt
                 | inr (inr h) ↦ rw h.is tt
               ]) known.parts.invariant.fine)
+    ])
+
+pub impl-State-feed-returns-clause-settled {𝓁} : impl-State-feed-returns-clause-settled-goal {𝓁}
+impl-State-feed-returns-clause-settled known =
+    rw known.end-self (elim known.match-mode.branch [
+      | inl way ↦ rw way.status-is tt
+      | inr (inl way) ↦ rw way.status-is tt
+      | inr (inr (inl way)) ↦ rw (way.self-mode-is, way.self-body-is, way.status-is) (elim way.match-status.branch [
+          | inl end ↦ rw end.status-is tt
+          | inr end ↦ rw end.status-is (elim end.in_default.is [
+              | inl h ↦ rw (h.is, end.self-mode-is, way.in-Body.is)
+                  (subst (λ status. Drains status way.borrow-feed-in-Body.new) h.is way.feed-part.ensures.drains)
+              | inr h ↦ rw h.is tt
+            ])
+        ])
+      | inr (inr (inr way)) ↦ rw (way.self-mode-is, way.status-is, way.self-body-is) (elim way.in_default-mode.is [
+          | inl h ↦ rw h.is tt
+          | inr (inl h) ↦ rw h.is tt
+          | inr (inr h) ↦ rw h.is tt
+        ])
     ])

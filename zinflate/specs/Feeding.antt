@@ -12,7 +12,7 @@ from Rattle.zinflate.specs.Moves use future as future_of
 from Rattle.zinflate.specs.Resume use resume
 from Rattle.zinflate.specs.Shift use Resumable
 from Rattle.zinflate.specs.State use
-    State, Ended, Fine, Follows, Runs_to, Sends, Slides, Suits, coming, future, idle, place, place_of, written
+    State, Ended, Fine, Follows, Runs_to, Sends, Slides, Suits, Waiting, coming, future, idle, place, place_of, written
 from Rattle.zinflate.specs.Waits use Valid, Waits
 from Rattle.zinflate.types use bits-Bits as Bits, decode-Flow as Flow, decode-Mode as Mode
 from native.List use drop-append_of_le, drop-take, take-take
@@ -259,6 +259,13 @@ starts s head clear empty rest =
 pub waits : (s : State) → Fine s → Waits (place s) s.bits.word s.bits.count → future s [] ≡ none
 waits s fine h = future_waits (place s) (written s) s.sent s.bits.word s.bits.count
     (suits_valid s.mode s fine.suits) h
+
+-- A decoder that waits for input, and has handed out all that it wrote
+pub drained : (s : State) → Fine s → s.sent ≡ s.end → Waits (place s) s.bits.word s.bits.count → Waiting (future s)
+drained s fine sent h =
+    (place s, written s, s.bits.word, s.bits.count, suits_valid s.mode s fine.suits, h,
+      λ more. ap (λ n. future_of (place s) (written s) n s.bits.word s.bits.count more)
+        {x = s.sent} {y = length (written s)} (omega (sent, length-take s.end s.window, fine.inside)))
 
 pub ended_sent : (input : List ℕ) (s s' : State) (at : ℕ) (out out' : List ℕ) (wrote n : ℕ) (f : Flow)
     → Sends s s' out wrote out' n → Ended input s at f → Ended input s' at f

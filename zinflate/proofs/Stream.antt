@@ -11,6 +11,7 @@ from Rattle.zinflate.crate.needs use
     stream-impl-State-direct-returns-then-len-lt258-goal, stream-impl-State-direct-run-flow-requires-clause-fine-goal,
     stream-impl-State-direct-returns-in-Stop-goal, stream-impl-State-direct-returns-goal,
     stream-impl-State-feed-turns-init-goal, stream-impl-State-feed-returns-then-sent-end-clause-same-goal,
+    stream-impl-State-feed-returns-in-Short-clause-drains-goal,
     stream-impl-State-feed-returns-in-Short-clause-same-goal,
     stream-impl-State-feed-returns-in-Short-clause-status-goal, stream-impl-State-feed-returns-in-Stop-clause-same-goal,
     stream-impl-State-feed-returns-in-Stop-clause-status-goal, stream-impl-State-feed-turns-preserved-goal,
@@ -22,7 +23,7 @@ from Rattle.lemmas.specs.Base use
     List, ap, drop, inl, inr, length, length-drop, length-take, subst, sym, take, ◌∙◌, ◌≡◌, ◌⊎◌
 from Rattle.lemmas.specs.Paste use paste, take-paste
 from Rattle.zinflate.specs.Buffer use length-paste
-from Rattle.zinflate.specs.Feeding use Fed, ended_ran, ended_sent, ends_bad, ends_done, fed_sends, waits
+from Rattle.zinflate.specs.Feeding use Fed, drained, ended_ran, ended_sent, ends_bad, ends_done, fed_sends, waits
 from Rattle.zinflate.specs.Direct use directs, directs_none, directs_stops, entered, enters
 from Rattle.zinflate.specs.Moves use future_starts
 from Rattle.zinflate.specs.Stored use fed_turns
@@ -275,6 +276,16 @@ stream-impl-State-feed-returns-in-Short-clause-status known =
       known.in-Short.is (still known.at-overflow_add-wrote) in
     rw (known.end-window, known.end-self) (short.0,
       waits (join known.borrow-send-2.new known.turns.window) (after_send known.at-overflow_add-wrote).fine short.1)
+
+pub stream-impl-State-feed-returns-in-Short-clause-drains {𝓁} :
+    stream-impl-State-feed-returns-in-Short-clause-drains-goal {𝓁}
+stream-impl-State-feed-returns-in-Short-clause-drains known =
+    let s = join known.borrow-send-2.new known.turns.window in
+    let short = subst (Ended known.args.input.now s known.turns.at) known.in-Short.is
+        (still known.at-overflow_add-wrote) in
+    let fine = (after_send known.at-overflow_add-wrote).fine in
+    rw (known.end-window, known.end-self)
+      (drained s fine (omega (fine.inside, known.if-sent-end.is)) short.1)
 
 pub stream-impl-State-feed-returns-in-Stop-clause-same {𝓁} : stream-impl-State-feed-returns-in-Stop-clause-same-goal {𝓁}
 stream-impl-State-feed-returns-in-Stop-clause-same known =

@@ -8,5 +8,5 @@ pub mod Steps
 unfoldable pub from Reference use flag, gunzip
 unfoldable pub from Rest use prepend
 pub from Rest use after_comment, after_extra, after_name, content, fits
-pub from State use Enters, Fine, IsByte, Stops, Takes, future
+pub from State use Drains, Enters, Fine, IsByte, Settles, Stops, Takes, future
 pub from Feeding use Feeds

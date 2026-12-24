@@ -29,6 +29,6 @@ pub from Rattle.symbols.specs.Entries use Kept, Ready
 pub from native.List use get_or
 pub from Stored use Opens, Passes
 pub from State use
-    Directs, Fine, IsClean, Leaves, Runs_to, SameButCodes, Sends, Slides, Steps, Stops, Suits,
-        TakesNumber, TakesSymbol, rank,
+    Directs, Drains, Fine, IsClean, Leaves, Runs_to, SameButCodes, Sends, Slides, Steps, Stops, Suits,
+        TakesNumber, TakesSymbol, Waiting, rank,
     distances_of, future, join, literals_of, place_of

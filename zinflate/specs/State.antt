@@ -20,7 +20,7 @@ from std.Option use none-ne-some, some-injective
 from std.Path use ap
 from Rattle.zinflate.specs.Resume use
     Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Raw, RunExtra, Runs, StoredCheck, StoredLen, Symbol, Triples
-from Rattle.zinflate.specs.Waits use Waits
+from Rattle.zinflate.specs.Waits use Valid, Waits
 from Rattle.zinflate.types use
     bits-Bits as Bits, bits-Found as Found, decode-Flow as Flow, decode-Mode as Mode, decode-State as Core,
     stream-Progress as Progress, stream-Status as Status
@@ -284,6 +284,17 @@ pub record Directs (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' :
       (future s' (drop at' input ++ more))
 
 -- ---- how `feed` ends
+
+-- All that was decoded is handed out, and what comes next needs more bits than there are: `rest` goes on from a place
+-- with the output so far and `c` loaded bits, `w`, that `Waits` says are too few for it.
+abbrev pub Waiting : (rest : List ℕ → Decoded) → Type 0
+Waiting rest =
+    (p : Place) × (out : List ℕ) × (w c : ℕ) × Valid p c × Waits p w c
+    × ((more : List ℕ) → rest more ≡ future_of p out (length out) w c more)
+
+abbrev pub Drains : Status → (rest : List ℕ → Decoded) → Type 0
+Drains Status.NeedInput rest = Waiting rest
+Drains _ rest = Unit {0}
 
 mod _ (input out : ℕ) (rest : List ℕ → Decoded) where
   abbrev pub Means : Progress → Status → Type 0

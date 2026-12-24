@@ -87,6 +87,8 @@ fn main() -> u8 {
 
     let room = out.len();
     loop {
+        // Standard output keeps back what comes after the last line.
+        io::stdout().flush().unwrap();
         let len = io::stdin().read(&mut input).unwrap();
         if len == 0 {
             return if decoder.is_complete() { 0 } else { 2 };

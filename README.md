@@ -31,6 +31,10 @@ So the parts together are what the reference gives for the whole input, however 
 `gunzip/specs/Reference.antt` as its reference. `Gunzip::is_complete` says whether the file may end where the decoder
 stands. `Unzlib`'s reference is `Zlib.stream`, of Rattle's `examples/zlib`.
 
+When `feed` returns `NeedInput`, it holds nothing back: it has handed out all that it decoded, and the bits that are
+left are too few for the next step (`Waiting` in each `specs/State.antt`). So what a sender has flushed should come out
+without more input. That is tried and not proved: the contract speaks of the decoder's steps, not of the sender.
+
 `reset` makes a decoder stand for its reference again, in the memory it has. For many small files that is faster than a
 new decoder for each.
 
@@ -46,6 +50,7 @@ new decoder for each.
 | Each byte of a zlib stream's header and checksum | Proved, of the model |
 | The Rattle code of all six libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
 | The program `//unpack`, against zlib | Tried on random streams with `unpack/differential.py`, and on all of the fixed codes with `unpack/fixed.py` |
+| Messages that zlib has flushed come out of `//unpack` at once | Tried with `unpack/flush.py` |
 | The program `examples/zcat`, from its reads to its writes | Proved, and tried with its `check.py` |
 
 ## Using it from your own module
@@ -105,6 +110,10 @@ streams are zlib's own and ones that no compressor writes, whole or damaged, and
 All that the fixed codes can say is tried one by one:
 
     python3 unpack/fixed.py bazel-bin/unpack/unpack
+
+And messages are sent down a pipe, to see that none is held back:
+
+    python3 unpack/flush.py bazel-bin/unpack/unpack
 
 GitHub runs all of this for each push (`.github/workflows/ci.yml`). Building the compiler takes too long there, so it takes
 the compiler from a release of this repository, and checks its SHA-256. Its verdict relies on that file, which was built

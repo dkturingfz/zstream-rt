@@ -3,32 +3,25 @@ from RattleGenerated.Prelude use ThisTarget
 mod Feeding ⦃this_target : ThisTarget⦄ where
 
 from Rattle.gunzip.crate.needs use
-    impl-State-feed-parts-init-goal,
-    impl-State-feed-split_at-requires-goal,
-    impl-State-feed-split_at_mut-requires-goal,
-    impl-State-feed-split_at-in-Body-requires-goal,
-    impl-State-feed-split_at-written-requires-goal,
-    impl-State-feed-overflow_add-read-goal,
-    impl-State-feed-overflow_add-wrote-goal,
-    impl-State-feed-parts-preserved-goal,
-    impl-State-feed-parts-smaller-goal,
-    impl-State-feed-in_bounds-input-goal,
-    impl-State-feed-byte-requires-clause-fine-goal,
-    impl-State-feed-byte-requires-clause-taken-goal,
-    impl-State-feed-parts-preserved-2-goal,
-    impl-State-feed-parts-smaller-2-goal,
-    impl-State-feed-returns-clause-fed-goal,
-    impl-State-feed-returns-clause-status-goal
-from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌<◌
-from Rattle.lemmas.specs.Base use ap, drop, inl, inr, length, length-append, length-drop, length-take, refl, subst, take, ◌++◌, ◌∙◌, ◌≡◌, ◌⊎◌
-from Rattle.gunzip.specs.Feeding use begins, fails, part_fed
+    impl-State-feed-parts-init-goal, impl-State-feed-split_at-requires-goal, impl-State-feed-split_at_mut-requires-goal,
+    impl-State-feed-split_at-in-Body-requires-goal, impl-State-feed-split_at-written-requires-goal,
+    impl-State-feed-overflow_add-read-goal, impl-State-feed-overflow_add-wrote-goal,
+    impl-State-feed-parts-preserved-goal, impl-State-feed-parts-smaller-goal, impl-State-feed-in_bounds-input-goal,
+    impl-State-feed-byte-requires-clause-fine-goal, impl-State-feed-byte-requires-clause-taken-goal,
+    impl-State-feed-parts-preserved-2-goal, impl-State-feed-parts-smaller-2-goal,
+    impl-State-feed-returns-clause-fed-goal, impl-State-feed-returns-clause-status-goal,
+    impl-State-feed-returns-clause-settled-goal
+from Prim.Native.Nat use ◌+◌
+from Rattle.lemmas.specs.Base use
+    ap, drop, inl, inr, length, length-append, length-drop, length-take, refl, subst, ◌++◌, ◌∙◌
+from Rattle.gunzip.specs.Feeding use begins, part_fed
 from Rattle.gunzip.specs.Steps use body_ends, body_fails, prepend_none
 from Rattle.gunzip.specs.State use Fine, future, rank, rank_small
 from Rattle.gunzip.types use Mode
 from Rattle.gunzip.specs.Rest use prepend
 from Rattle.gunzip.specs.Whole use prepend_same
 from Rattle.zinflate.specs.Parts use fed_byte
-from Rattle.zinflate.specs.State use Means as StopMeans
+from Rattle.zinflate.specs.State use Drains, Means as StopMeans
 
 pub impl-State-feed-parts-init {𝓁} : impl-State-feed-parts-init-goal {𝓁}
 impl-State-feed-parts-init known =
@@ -173,4 +166,26 @@ impl-State-feed-returns-clause-status known =
           ])
       | inr (inr way) ↦ rw (way.read-is, way.status-is)
           (omega (way.if-read-len.is, way.len.ensures.value, known.parts.invariant.inside))
+    ])
+
+pub impl-State-feed-returns-clause-settled {𝓁} : impl-State-feed-returns-clause-settled-goal {𝓁}
+impl-State-feed-returns-clause-settled known =
+    rw known.end-self (elim known.match-mode.branch [
+      | inl way ↦ rw way.status-is tt
+      | inr (inl way) ↦ rw (way.self-mode-is, way.self-body-is, way.status-is) (elim way.match-status.branch [
+          | inl end ↦ rw (end.status-is, end.self-mode-is, way.in-Body.is)
+              (subst (λ status. Drains status way.borrow-feed-in-Body.new) end.in-NeedInput.is way.feed-part.ensures.drains)
+          | inr (inl end) ↦ rw end.status-is tt
+          | inr (inr end) ↦ rw end.status-is tt
+        ])
+      | inr (inr way) ↦ rw (way.self-mode-is, way.status-is, way.self-body-is) (elim way.in_default.is [
+          | inl h ↦ rw h.is tt
+          | inr (inl h) ↦ rw h.is tt
+          | inr (inr (inl h)) ↦ rw h.is tt
+          | inr (inr (inr (inl h))) ↦ rw h.is tt
+          | inr (inr (inr (inr (inl h)))) ↦ rw h.is tt
+          | inr (inr (inr (inr (inr (inl h))))) ↦ rw h.is tt
+          | inr (inr (inr (inr (inr (inr (inl h)))))) ↦ rw h.is tt
+          | inr (inr (inr (inr (inr (inr (inr h)))))) ↦ rw h.is tt
+        ])
     ])

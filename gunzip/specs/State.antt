@@ -7,7 +7,7 @@ from Rattle.gunzip.specs.Rest use
     Answer, body_from, check_from, comment_from, extra_from, extra_high, extra_low, fixed_from, members, name_from,
     trailer_from
 from Rattle.gunzip.types use Mode, Progress, State, Status
-from Rattle.zinflate.specs.State use Leaves
+from Rattle.zinflate.specs.State use Leaves, Waiting as Waits_for
 from std.Bool use Bool, ◌&&◌
 from std.List use List, ◌∷◌
 from std.Option use Option, none
@@ -89,3 +89,19 @@ rank_small (Mode.HeaderCrc x) = omega
 rank_small Mode.Body = omega
 rank_small (Mode.Trailer x) = omega
 rank_small Mode.Bad = omega
+
+-- Nothing that was decoded is held back. Only the body gives output, and it waits for more bits than there are.
+abbrev pub Settled : Mode → (body : Body) → Type 0
+Settled Mode.Body body = Waits_for body
+Settled _ body = Unit {0}
+
+abbrev pub Settles : Status → State → Type 0
+Settles Status.NeedInput s = Settled s.mode s.body
+Settles _ s = Unit {0}
+
+abbrev pub Waiting : (rest : List ℕ → Answer) → Type 0
+Waiting rest = (s : State) × Settled s.mode s.body × ((more : List ℕ) → rest more ≡ future s more)
+
+abbrev pub Drains : Status → (rest : List ℕ → Answer) → Type 0
+Drains Status.NeedInput rest = Waiting rest
+Drains _ rest = Unit {0}
