@@ -4,7 +4,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.zinflate.crate.given use
     table-impl-Table-look_long-given, bits-impl-Bits-number-given, bits-impl-Bits-symbol-given,
     decode-impl-State-repeat-given, decode-impl-State-set_first-given, stream-impl-State-feed-given,
-    stream-impl-State-run-given, decode-impl-State-burst-given, decode-impl-State-burst_lengths-given, table-fill-given
+    stream-impl-State-pass-given, stream-impl-State-run-given, decode-impl-State-burst-given,
+    decode-impl-State-burst_lengths-given, table-fill-given
 from Rattle.zinflate.specs.Burst use Grown, Held
 from Rattle.zinflate.specs.Resume use Runs
 from Rattle.zinflate.specs.Table use Quick, code_lengths, lengths_of
@@ -13,8 +14,9 @@ from Rattle.lemmas.specs.HeaderLaws use AllLe
 from native.List use get_or, replicate, take
 from Rattle.zinflate.specs.Loading use Near
 from Rattle.zinflate.specs.Feeding use Fed
+from Rattle.zinflate.specs.Stored use Passing
 from Rattle.zinflate.specs.State use Follows, Loads, place, work, written
-from RattleGenerated.Prelude use length, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use length, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 
 abbrev pub bits-impl-Bits-number {𝓁} : bits-impl-Bits-number-given {𝓁, _}
 bits-impl-Bits-number = record {
@@ -51,6 +53,13 @@ stream-impl-State-run = record {
   steps-measure = λ now. work (length now.input) now.self now.at;
 }
 
+abbrev pub stream-impl-State-pass {𝓁} : stream-impl-State-pass-given {𝓁, _}
+stream-impl-State-pass = record {
+  blocks = λ now. Passing now.input.now now.self.old now.args.at.old now.at.old now.last now.left now.args.out.old now.args.start
+    now.out.old now.wrote;
+  blocks-measure = λ now. length now.input - now.at;
+}
+
 -- A turn writes something, or it began with nothing to write and ends with some.
 abbrev pub stream-impl-State-feed {𝓁} : stream-impl-State-feed-given {𝓁, _}
 stream-impl-State-feed = record {
@@ -60,13 +69,10 @@ stream-impl-State-feed = record {
 
 abbrev pub table-fill {𝓁} : table-fill-given {𝓁, _}
 table-fill = record {
-  lengths = λ now. 1 ≤ now.bits × Quick now.kind (code_lengths now.code.now) now.quick.old;
-  lengths-measure = λ now. 11 - now.bits;
-  symbols = λ now. get_or now.code.now.first now.bits 0 ≤ now.k × Quick now.kind (code_lengths now.code.now) now.quick.old;
+  lengths = λ now. now.bits ≤ 10 × Quick now.kind (code_lengths now.code.now) now.bits now.quick.old;
+  lengths-measure = λ now. 10 - now.bits;
+  symbols = λ now. get_or now.code.now.first now.bits 0 ≤ now.k × Quick now.kind (code_lengths now.code.now) now.bits now.quick.old;
   symbols-measure = λ now. get_or now.code.first (now.bits + 1) 0 - now.k;
-  places = λ now. now.at % 2 ^ now.bits ≡ get_or now.code.now.words now.k 0 % 2 ^ now.bits
-    × Quick now.kind (code_lengths now.code.now) now.quick.old;
-  places-measure = λ now. 1024 - now.at;
 }
 
 abbrev pub decode-impl-State-burst {𝓁} : decode-impl-State-burst-given {𝓁, _}

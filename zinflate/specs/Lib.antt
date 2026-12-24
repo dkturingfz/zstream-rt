@@ -11,6 +11,7 @@ pub mod Parts
 pub mod Resume
 pub mod Shift
 pub mod State
+pub mod Stored
 pub mod Stepping
 pub mod Table
 pub mod Turn
@@ -27,6 +28,7 @@ pub from Rattle.lemmas.specs.Look use At
 pub from Rattle.lemmas.specs.HeaderLaws use AllLe
 pub from Turn use Ready, Starts, Turned, Turns
 pub from native.List use get_or
+pub from Stored use Opens, Passes
 pub from State use
     Fine, IsClean, Leaves, Runs_to, SameButBack, SameButCodes, Sends, Slides, Steps, Stops, Suits, TakesNumber, TakesSymbol, rank,
     future, place_of

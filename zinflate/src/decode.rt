@@ -40,6 +40,8 @@ pub enum Mode {
     Bad,
 }
 
+/// The window that a decoder begins with, which is enough for a small stream and soon cleared
+pub const SMALL: usize = 1 << 15;
 /// Five times as far as a match can reach, so that what is kept moves to the start only once for 128 KiB of output
 pub const WINDOW: usize = 5 << 15;
 /// How much output there is to be before it is handed out, which is while the caches still have it
@@ -186,7 +188,7 @@ impl State {
         if left >= 8 {
             return;
         }
-        'loads: while WINDOW - self.end >= ROOM && self.end - self.sent < PART {
+        'loads: while self.window.len() - self.end >= ROOM && self.end - self.sent < PART {
             let Some((next, _)) = input.split_at(*at).1.split_first_chunk::<8>() else { break };
             // What `word` has above its `left` bits is 0, or the same as here.
             word |= u64::from_le_bytes(*next) << left;
@@ -212,7 +214,7 @@ impl State {
     #[inline(always)]
     fn literals(&mut self, word: u64, left: usize) -> (u32, u64, usize)
         requires ready { specs.Ready self.old }
-        requires room { self.old.end + 260 ≤ 163840 }
+        requires room { self.old.end + 260 ≤ length self.old.window }
         requires enough { 45 ≤ left }
         ensures turned { specs.Turned self.old word left self.new result.1 result.2 }
         ensures end { self.new.end ≤ self.old.end + 3 }
@@ -258,7 +260,7 @@ impl State {
     #[inline(always)]
     fn take_match(&mut self, first: u32, word: u64, left: usize) -> Option<(u64, usize)>
         requires ready { specs.Ready self.old }
-        requires room { self.old.end + 322 ≤ 163840 }
+        requires room { self.old.end + 322 ≤ length self.old.window }
         requires first { specs.Starts self.old first word }
         requires plain { first / 4096 % 2 ≢ 1 }
         ensures { specs.Turns self.old word left self.new result }
@@ -364,10 +366,10 @@ impl State {
         if *at == input.len() {
             return Flow::Short;
         }
-        if self.end == WINDOW {
+        if self.end == self.window.len() {
             return Flow::Full;
         }
-        let n = left.min(input.len() - *at).min(WINDOW - self.end).min(PART);
+        let n = left.min(input.len() - *at).min(self.window.len() - self.end).min(PART);
         put(&mut self.window, self.end, input.split_at(*at).1.split_at(n).0);
         *at += n;
         self.end += n;
@@ -380,7 +382,7 @@ impl State {
         requires at { at.old ≤ length input.now }
         ensures { specs.Steps input.now self.old at.old self.new at.new result }
     {
-        if WINDOW - self.end < MOST {
+        if self.window.len() - self.end < MOST {
             return Flow::Full;
         }
         match self.bits.symbol(&self.main.code, input, at) {

@@ -29,7 +29,7 @@ from Rattle.zinflate.specs.Resume use Place, Runs, resume
 from Rattle.zinflate.specs.Buffer use ahead
 from Rattle.zinflate.specs.State use Suits, place, place_of, rank, written
 from Rattle.zinflate.specs.Table use Gives, lengths_of, number, one_shifted
-from Rattle.zinflate.specs.Turn use Turned, Turns, far_least, literal_turn, match_turn, run_long, turned_twice
+from Rattle.zinflate.specs.Turn use Turns, far_least, literal_turn, match_turn, run_long, turned_twice
 from Rattle.zinflate.types use decode-Mode as Mode, decode-State as State, table-Kind as Kind
 from native.Bits use bit_and-two-pow-sub-one
 from native.List use length-set
@@ -91,7 +91,7 @@ decode-impl-State-take_match-copy-end-requires-clause-room known =
     omega (known.number-run.ensures.value,
       run_long s ready known.args.word (known.args.first % 64) known.args.first omega
         (known.requires.first known.if-first-eq0.is) known.requires.plain,
-      known.requires.room, ap length known.deref_mut-else-run-le32.ensures.before, ready.size)
+      known.requires.room, ap length known.deref_mut-else-run-le32.ensures.before)
 
 pub decode-impl-State-take_match-copy-end-requires-clause-distance {𝓁} : decode-impl-State-take_match-copy-end-requires-clause-distance-goal {𝓁}
 decode-impl-State-take_match-copy-end-requires-clause-distance known =
@@ -110,18 +110,18 @@ decode-impl-State-take_match-returns known =
       known.number-distance.ensures.value ∙ ap (number second) after in
     let run = known.number-run.ensures.value in
     let both = known.after-if-run-le32 in
-    let wrote : (length both.self-window ≡ 163840) × (both.value ≡ s.end + known.number-run.result)
+    let wrote : (length both.self-window ≡ length s.window) × (both.value ≡ s.end + known.number-run.result)
           × (take both.value both.self-window ≡ copy_back known.number-run.result known.number-distance.result (take s.end s.window)) =
       elim both.branch [
         | inl way ↦ rw (way.self-window-is, way.value-is)
             (ap length (sym way.deref_mut.ensures.after) ∙ way.deref_mut.range-last_length
-                ∙ ap length way.deref_mut.ensures.before ∙ known.requires.ready.size,
+                ∙ ap length way.deref_mut.ensures.before,
               way.copy_short-end.ensures.end,
               ap (take way.copy_short-end.result) (sym way.deref_mut.ensures.after) ∙ way.copy_short-end.ensures.written
                 ∙ ap (λ l. copy_back known.number-run.result known.number-distance.result (take s.end l)) way.deref_mut.ensures.before)
         | inr way ↦ rw (way.self-window-is, way.value-is)
             (ap length (sym way.deref_mut-else-run-le32.ensures.after) ∙ way.deref_mut-else-run-le32.range-last_length
-                ∙ ap length way.deref_mut-else-run-le32.ensures.before ∙ known.requires.ready.size,
+                ∙ ap length way.deref_mut-else-run-le32.ensures.before,
               way.copy-end.ensures.end,
               ap (take way.copy-end.result) (sym way.deref_mut-else-run-le32.ensures.after) ∙ way.copy-end.ensures.written
                 ∙ ap (λ l. copy_back known.number-run.result known.number-distance.result (take s.end l)) way.deref_mut-else-run-le32.ensures.before)
@@ -157,7 +157,7 @@ pub decode-impl-State-burst-loads-init {𝓁} : decode-impl-State-burst-loads-in
 decode-impl-State-burst-loads-init known =
     let fine = known.requires.fine in
     (held_starts known.args.input.now known.args.self.old known.args.at.old fine.clean known.if-left-ge8.is known.requires.at,
-      record { state = refl; range = omega fine.inside; size = fine.sizes.0; })
+      record { state = refl; range = omega fine.inside; size = refl; })
 
 pub decode-impl-State-burst-loads-preserved {𝓁} : decode-impl-State-burst-loads-preserved-goal {𝓁}
 decode-impl-State-burst-loads-preserved known =
@@ -238,7 +238,7 @@ decode-impl-State-burst_lengths-lengths-init known =
     (subst (λ (p : Place). Held known.args.input.now s known.args.at.old p (written s) s.bits.word s.bits.count known.args.at.old)
         (ap (λ (m : Mode). place_of m s) known.in-Runs.is)
         (held_starts known.args.input.now s known.args.at.old fine.clean known.if-left-ge8.is known.requires.at),
-      suits.2, fine.sizes.2, suits.1)
+      suits.2, fine.sizes.1, suits.1)
 
 pub decode-impl-State-burst_lengths-lengths-preserved {𝓁} : decode-impl-State-burst_lengths-lengths-preserved-goal {𝓁}
 decode-impl-State-burst_lengths-lengths-preserved known =
@@ -332,6 +332,6 @@ decode-impl-State-burst_lengths-returns known =
         ]
     ] in
     rw (known.end-self, known.end-at, known.split.ensures.value.0)
-      (held_ends input start at0 p out end.word end.left end.at held _ fine known.if-left-ge8.is refl refl refl
-        (fine.sizes.0, fine.sizes.1, was.2) (refl, omega, fine.inside.1)
+      (held_ends input start at0 p out end.word end.left end.at held _ fine known.if-left-ge8.is refl refl refl refl
+        (fine.sizes.0, was.2) (refl, omega, fine.inside.1)
         (suits.0, was.3, was.1, suits.3) (ap rank (sym known.in-Runs.is)))

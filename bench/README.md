@@ -17,38 +17,41 @@ The number in a name is the level. `members` is `source` as members of 65280 byt
 
 | File | zstream | zlib | zlib-rs | zlib-rs, native |
 | --- | ---: | ---: | ---: | ---: |
-| binary.1.gz | 417 | 207 | 339 | 379 |
-| binary.6.gz | 499 | 227 | 401 | 433 |
-| binary.9.gz | 505 | 229 | 423 | 427 |
-| json.1.gz | 920 | 373 | 682 | 661 |
-| json.6.gz | 600 | 321 | 575 | 538 |
-| json.9.gz | 665 | 323 | 544 | 583 |
-| members.6.gz | 1018 | 393 | 863 | 892 |
-| random.1.gz | 4545 | 2495 | 4486 | 5991 |
-| random.6.gz | 4987 | 2578 | 4420 | 6278 |
-| random.9.gz | 5232 | 2704 | 4696 | 6721 |
-| repeat.1.gz | 9010 | 3297 | 7338 | 13437 |
-| repeat.6.gz | 6793 | 1769 | 1389 | 1286 |
-| repeat.9.gz | 6998 | 1955 | 1360 | 1199 |
-| source.1.gz | 966 | 383 | 786 | 788 |
-| source.6.gz | 1139 | 427 | 912 | 950 |
-| source.9.gz | 1152 | 439 | 854 | 929 |
+| binary.1.gz | 422 | 200 | 311 | 341 |
+| binary.6.gz | 499 | 226 | 395 | 424 |
+| binary.9.gz | 495 | 231 | 369 | 448 |
+| json.1.gz | 901 | 379 | 550 | 685 |
+| json.6.gz | 650 | 348 | 473 | 552 |
+| json.9.gz | 637 | 333 | 498 | 595 |
+| members.6.gz | 912 | 363 | 772 | 949 |
+| random.1.gz | 4592 | 2226 | 4079 | 4655 |
+| random.6.gz | 4578 | 2269 | 4132 | 5742 |
+| random.9.gz | 4973 | 2340 | 4311 | 6026 |
+| repeat.1.gz | 8001 | 3265 | 6813 | 13015 |
+| repeat.6.gz | 6269 | 1603 | 1277 | 1113 |
+| repeat.9.gz | 6061 | 1525 | 1322 | 1282 |
+| source.1.gz | 899 | 328 | 690 | 849 |
+| source.6.gz | 1006 | 385 | 796 | 1013 |
+| source.9.gz | 1008 | 389 | 818 | 1002 |
 
 The machine is shared, and the same program may differ by 10% from one table to the next. On ordinary
-files zstream is a little ahead of both builds of zlib-rs. `random` is stored blocks, where the native build is a third
-faster than zstream, or more.
+files zstream is as fast as the native build of zlib-rs, or up to a quarter faster. `random` is stored blocks, where that
+build is up to 40% faster, probably for its CRC most of all: it uses an instruction for that which Rattle doesn't offer.
 
-Small files are slow, as each needs its tables. This is JSON as one member, with a new decoder each time, in microseconds:
+Small files are slower, as each needs its tables. This is JSON as one member, with a new decoder each time, in
+microseconds:
 
 | Bytes | zstream | zlib | zlib-rs | zlib-rs, native |
 | ---: | ---: | ---: | ---: | ---: |
-| 200 | 7.1 | 2.2 | 1.8 | 1.7 |
-| 1000 | 8.7 | 4.4 | 3.3 | 3.5 |
-| 4000 | 10.6 | 8.6 | 6.2 | 6.4 |
-| 16000 | 22.4 | 29.4 | 20.5 | 18.5 |
+| 200 | 2.9 | 2.2 | 1.6 | 1.9 |
+| 1000 | 4.3 | 4.2 | 3.2 | 3.6 |
+| 4000 | 8.6 | 8.3 | 7.8 | 6.2 |
+| 16000 | 18.2 | 30.6 | 19.3 | 20.7 |
 
 From 2 KiB on the CRC uses no tables: each byte is added to four later ones, 32 at a time, by a sparse multiple of the
 polynomial, and only the last 608 bytes of these sums go through the tables. A Huffman code of up to ten bits is found in
 one look at a table, with what its symbol stands for and how many extra bits follow, and longer ones by a search. Up to
 three literals and a match are decoded from a word that is filled up from eight bytes of input at a time, while there are
-as many. Output is handed out about every 16 KiB, while the caches still have it.
+as many. Output is handed out about every 16 KiB, while the caches still have it. Stored blocks go straight
+from the input to the output, and only their last 32 KiB to the window. A window begins with 32 KiB and becomes 160 KiB
+when it is full, so small files need less memory to clear.

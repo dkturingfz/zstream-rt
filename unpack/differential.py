@@ -19,7 +19,7 @@ OK, INVALID, SHORT, MORE = range(4)
 
 def some_data():
     size = random.choice([0, 1, 50, 3000, 70000, 300000])
-    kind = random.randrange(4)
+    kind = random.randrange(5)
     if kind == 0:
         return random.randbytes(size)
     if kind == 1:
@@ -27,6 +27,15 @@ def some_data():
     if kind == 2:
         parts = [random.randbytes(random.randint(1, 300)) for _ in range(20)]
         return b"".join(random.choices(parts, k=size // 100 + 1))[:size]
+    if kind == 3:
+        # Stored blocks, and matches that reach back into them
+        out = bytearray()
+        while len(out) < size:
+            out += random.randbytes(random.choice([100, 20000, 100000]))
+            for _ in range(random.randint(1, 200)):
+                at = random.randrange(max(0, len(out) - 32000), len(out))
+                out += out[at : at + random.randint(3, 400)]
+        return bytes(out)
     return bytes([random.randrange(256)]) * size
 
 

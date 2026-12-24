@@ -1,0 +1,342 @@
+-- Stored blocks that go straight to the output.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.format.specs.Bits use bits, lsb
+from Rattle.lemmas.specs.Base use
+    Bool, List, Option, [], ap, append-nil, append_assoc, drop, drop-drop, drop_at, get_elem?, get_or, length,
+    length-append, length-drop, length-take, inl, inr, none, refl, some, subst, sym, take, take-append-drop, take_all,
+    false, yes_eqb, ◌++◌, ◌==◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from native.List use drop-append_of_le, drop-take
+from Rattle.lemmas.specs.BitLaws use length-bits, length-lsb, lsb-append, lsb-mod
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Paste use paste, take-paste, take-paste_below
+from Rattle.lemmas.specs.Words use pick_no, pick_yes
+from Rattle.zinflate.specs.Buffer use ahead, length-paste
+from Rattle.zinflate.specs.Feeding use Fed, fed_runs, fed_sends, fed_slides, take_two
+from Rattle.zinflate.specs.Moves use
+    future_reads, future_sends, future_slides, prepend, prepend_none, prepend_twice, raw_end, raw_go
+from Rattle.zinflate.specs.Moves use future as future_of
+from Rattle.zinflate.specs.Next use number_go, with_head
+from Rattle.zinflate.specs.Resume use Bad, Done, Head, Raw, StoredCheck, StoredLen, resume
+from Rattle.zinflate.specs.State use
+    Fine, Follows, Sends, Slides, Suits, coming, future, place, place_of, rest_of, written
+from Rattle.zinflate.specs.Stepping use elem_drop, elem_take, zero_word
+from Rattle.zinflate.types use decode-Mode as Mode, decode-State as State
+
+abbrev pub Opens : (bytes : List ℕ) → Option (Bool × ℕ) → Type 0
+Opens bytes none = Unit {0}
+Opens bytes (some (last, len)) = 5 ≤ length bytes × len < 65536
+    × ((out more : List ℕ)
+      → resume Head out (bits (bytes ++ more)) ≡ resume (Raw last len) out (bits (drop 5 bytes ++ more)))
+
+two_bytes : (a b : ℕ) (rest : List ℕ) → a < 256 → lsb 8 a ++ (lsb 8 b ++ rest) ≡ lsb 16 (a + 256 * b) ++ rest
+two_bytes a b rest small =
+    sym (append_assoc (lsb 8 a) (lsb 8 b) rest)
+    ∙ ap (λ l. l ++ rest)
+        ((λ i. (sym (lsb-mod 8 a) ∙ ap (λ x. lsb 8 x) {x = a % 2 ^ 8} {y = (a + 256 * b) % 2 ^ 8} omega ∙ lsb-mod 8 (a + 256 * b)) i
+            ++ lsb 8 (high i))
+          ∙ lsb-append 8 8 (a + 256 * b))
+  where
+    high : b ≡ (a + 256 * b) / 2 ^ 8
+    high = omega
+
+opens : (a b c d e : ℕ) (rest out : List ℕ)
+    → a % 8 < 2
+    → b < 256 × c < 256 × d < 256 × e < 256
+    → b + 256 * c + (d + 256 * e) ≡ 65535
+    → resume Head out (bits (a ∷ b ∷ c ∷ d ∷ e ∷ rest)) ≡ resume (Raw (a % 2 == 1) (b + 256 * c)) out (bits rest)
+unfolding pick
+opens a b c d e rest out kind small check =
+    let len = b + 256 * c in
+    let nlen = d + 256 * e in
+    let last = a % 2 == 1 in
+    let r2 = lsb 16 nlen ++ bits rest in
+    let r1 = lsb 16 len ++ r2 in
+    let tail : bits (b ∷ c ∷ d ∷ e ∷ rest) ≡ r1 =
+      ap (λ l. lsb 8 b ++ (lsb 8 c ++ l)) (two_bytes d e (bits rest) small.2) ∙ two_bytes b c r2 small.0 in
+    let v = a % 8 in
+    let r3 = lsb 5 (a / 2 ^ 3) ++ r1 in
+    ap (λ l. resume Head out (lsb 8 a ++ l)) tail
+    ∙ ap (λ l. resume Head out (l ++ r1)) (sym (lsb-append 3 5 a))
+    ∙ ap (resume Head out) (append_assoc (lsb 3 a) (lsb 5 (a / 2 ^ 3)) r1)
+    ∙ ap (λ l. resume Head out (l ++ (lsb 5 (a / 2 ^ 3) ++ r1))) (sym (lsb-mod 3 a))
+    ∙ number_go Head out v r3 tt omega
+    ∙ ap (λ k. resume (with_head (v % 2 == 1) k) out (pick (k == 0) (drop (length r3 % 8) r3) r3)) {x = v / 2} {y = 0} omega
+    ∙ ap (resume (StoredLen (v % 2 == 1)) out)
+        (ap (λ n. drop n r3) {x = length r3 % 8} {y = 5}
+            (omega (length-append (lsb 5 (a / 2 ^ 3)) r1, length-lsb 5 (a / 2 ^ 3), ap length tail,
+              length-bits (b ∷ c ∷ d ∷ e ∷ rest)))
+          ∙ drop_at (lsb 5 (a / 2 ^ 3)) r1 5 (length-lsb 5 (a / 2 ^ 3)))
+    ∙ number_go (StoredLen (v % 2 == 1)) out len r2 tt omega
+    ∙ number_go (StoredCheck (v % 2 == 1) len) out nlen (bits rest) tt omega
+    ∙ ap (λ p. resume p out (bits rest)) (pick_yes (len + nlen == 2 ^ 16 - 1) (Raw (v % 2 == 1) len) Bad (yes_eqb check))
+    ∙ ap (λ x. resume (Raw (x == 1) len) out (bits rest)) {x = v % 2} {y = a % 2} omega
+
+pub opens_head : (head bytes : List ℕ)
+    → length head ≡ 5
+    → take 5 bytes ≡ head
+    → ((i x : ℕ) → get_elem? bytes i ≡ some x → x < 256)
+    → get_or head 0 0 % 8 < 2
+    → get_or head 1 0 + 256 * get_or head 2 0 + (get_or head 3 0 + 256 * get_or head 4 0) ≡ 65535
+    → Opens bytes (some (get_or head 0 0 % 2 == 1, get_or head 1 0 + 256 * get_or head 2 0))
+opens_head (a ∷ b ∷ c ∷ d ∷ e ∷ []) bytes size front small kind check =
+    let is : bytes ≡ a ∷ b ∷ c ∷ d ∷ e ∷ drop 5 bytes =
+      sym (take-append-drop 5 bytes) ∙ ap (λ l. l ++ drop 5 bytes) front in
+    let at : (i x : ℕ) → get_elem? (a ∷ b ∷ c ∷ d ∷ e ∷ drop 5 bytes) i ≡ some x → x < 256 = λ i x h.
+      small i x (ap (λ l. get_elem? l i) is ∙ h) in
+    (omega (ap length is), omega (check, at 1 b refl),
+      λ out more. ap (λ l. resume Head out (bits (l ++ more))) is
+        ∙ opens a b c d e (drop 5 bytes ++ more) out kind (at 1 b refl, at 2 c refl, at 3 d refl, at 4 e refl) check)
+opens_head _ bytes size front small kind check = absurd (omega size)
+
+-- ---- the loop
+
+-- So far, from where it began: it took the input up to `at`, and wrote `out` up to `wrote`.
+pub record Passing (input : List ℕ) (s : State) (at0 at : ℕ) (last : Bool) (left : ℕ) (old : List ℕ) (start : ℕ)
+    (out : List ℕ) (wrote : ℕ) : Type 0 where
+  pub small : left < 65536
+  pub range : at0 ≤ at × at ≤ length input × start ≤ wrote × wrote ≤ length out
+  pub before : take start out ≡ take start old
+  pub same : (more : List ℕ)
+      → rest_of s (coming s.bits (drop at0 input ++ more))
+        ≡ resume (Raw last left) (written s ++ take (wrote - start) (drop start out)) (bits (drop at input ++ more))
+
+drop_more : (n at : ℕ) (input more : List ℕ)
+    → drop at input ++ more ≡ take n (drop at input) ++ (drop (at + n) input ++ more)
+drop_more n at input more =
+    ap (λ l. l ++ more) (sym (take-append-drop n (drop at input)) ∙ ap (λ l. take n (drop at input) ++ l) (drop-drop n at input))
+    ∙ append_assoc (take n (drop at input)) (drop (at + n) input) more
+
+mod _ (input : List ℕ) (s : State) (at0 : ℕ) (old : List ℕ) (start : ℕ) where
+  pub passing_starts : (left : ℕ)
+      → Fine s
+      → s.mode ≡ Mode.Raw left
+      → at0 ≤ length input × start ≤ length old
+      → Passing input s at0 at0 s.last left old start old start
+  passing_starts left fine e inside =
+      let suits = subst (λ m. Suits m s) e fine.suits in
+      record {
+        small = suits.1;
+        range = omega inside;
+        before = refl;
+        same = λ more.
+          (λ i. resume (place_of (e i) s) (written s)
+            (ahead (zero_word s.bits.word s.bits.count suits.0 fine.clean i) (suits.0 i) (drop at0 input ++ more)))
+          ∙ ap (λ l. resume (Raw s.last left) l (bits (drop at0 input ++ more)))
+              (sym (append-nil (written s)) ∙ ap (λ n. written s ++ take n (drop start old)) {x = 0} {y = start - start} omega);
+      }
+
+  mod _ (at : ℕ) (last : Bool) (left : ℕ) (out : List ℕ) (wrote : ℕ) (p : Passing input s at0 at last left old start out wrote) where
+    made_more : (n : ℕ) (out' : List ℕ) {xs : List ℕ}
+        → length xs ≡ n
+        → wrote + length xs ≤ length out
+        → out' ≡ paste wrote out xs
+        → take (wrote + n - start) (drop start out') ≡ take (wrote - start) (drop start out) ++ xs
+    made_more n out' {xs} long fits is =
+        sym (drop-take start (wrote + n) out')
+        ∙ ap (drop start) (ap (take (wrote + n)) is ∙ take-paste wrote out xs fits (wrote + n) (omega long))
+        ∙ drop-append_of_le start (take wrote out) xs (omega (length-take wrote out, p.range))
+        ∙ ap (λ l. l ++ xs) (drop-take start wrote out)
+
+    pub passing_copies : (n : ℕ) (out' : List ℕ)
+        → n ≤ left × at + n ≤ length input × wrote + n ≤ length out
+        → ((i x : ℕ) → get_elem? input i ≡ some x → x < 256)
+        → out' ≡ paste wrote out (take n (drop at input))
+        → Passing input s at0 (at + n) last (left - n) old start out' (wrote + n)
+    passing_copies n out' much bytes is =
+        let xs = take n (drop at input) in
+        let long : length xs ≡ n = omega (length-take n (drop at input), length-drop at input, much) in
+        let fits : wrote + length xs ≤ length out = omega (long, much) in
+        record {
+          small = omega p.small;
+          range = omega (p.range, much, ap length is, length-paste wrote out xs fits);
+          before = ap (take start) is ∙ take-paste_below wrote out xs fits start omega ∙ p.before;
+          same = λ more.
+            let rest = drop (at + n) input ++ more in
+            let made = written s ++ take (wrote - start) (drop start out) in
+            p.same more
+            ∙ ap (λ l. resume (Raw last left) made (bits l)) (drop_more n at input more)
+            ∙ raw_go last left xs made rest
+                (λ i x e. bytes (at + i) x (sym (elem_drop at input i) ∙ sym (elem_take n (drop at input) i x e) ∙ e))
+                (omega (long, much))
+            ∙ (λ i. resume (Raw last (left - long i)) (append_assoc (written s) (take (wrote - start) (drop start out)) xs i)
+                (bits rest))
+            ∙ ap (λ l. resume (Raw last (left - n)) (written s ++ l) (bits rest)) (sym (made_more n out' long fits is));
+        }
+
+    pub passing_opens : (next : Bool) (len : ℕ)
+        → left ≡ 0
+        → last ≡ false
+        → Opens (drop at input) (some (next, len))
+        → Passing input s at0 (at + 5) next len old start out wrote
+    passing_opens next len all_in more_come o = record {
+      small = o.1;
+      range = omega (p.range, o.0, length-drop at input);
+      before = p.before;
+      same = λ more.
+        let made = written s ++ take (wrote - start) (drop start out) in
+        p.same more
+        ∙ (λ i. resume (Raw (more_come i) (all_in i)) made (bits (drop at input ++ more)))
+        ∙ raw_end false made (bits (drop at input ++ more))
+        ∙ ap (λ q. resume q made (bits (drop at input ++ more))) (pick_no false Done Head tt)
+        ∙ o.2 made more
+        ∙ ap (λ l. resume (Raw next len) made (bits (l ++ more))) (drop-drop 5 at input);
+    }
+
+-- ---- the end
+
+pub record Passes (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) (old : List ℕ) (start : ℕ) (out : List ℕ)
+    (n : ℕ) : Type 0 where
+  pub fine : Fine s'
+  pub range : at ≤ at' × at' ≤ length input × start + n ≤ length out
+  pub sent : s'.sent ≡ s'.end
+  pub before : take start out ≡ take start old
+  pub same : (more : List ℕ)
+      → future s (drop at input ++ more) ≡ prepend (take n (drop start out)) (future s' (drop at' input ++ more))
+
+pub passes_none : (input : List ℕ) (s : State) (at : ℕ) (old : List ℕ) (start : ℕ)
+    → Fine s
+    → s.sent ≡ s.end
+    → at ≤ length input × start ≤ length old
+    → Passes input s at s at old start old 0
+passes_none input s at old start fine sent inside = record {
+  fine = fine; range = omega inside; sent = sent; before = refl;
+  same = λ more. sym (prepend_none (future s (drop at input ++ more)));
+}
+
+fed_passes : (input : List ℕ) (a s s' : State) (at at' : ℕ) (out out' : List ℕ) (wrote n : ℕ)
+    → Fed input a s at out wrote
+    → Passes input s at s' at' out wrote out' n
+    → Fed input a s' at' out' (wrote + n)
+fed_passes input a s s' at at' out out' wrote n f g = record {
+  fine = g.fine;
+  inside = (g.range.1, g.range.2);
+  same = λ more.
+    let r = future s' (drop at' input ++ more) in
+    f.same more
+    ∙ ap (prepend (take wrote out)) (g.same more)
+    ∙ prepend_twice (take wrote out) (take n (drop wrote out')) r
+    ∙ ap (λ l. prepend l r) (ap (λ l. l ++ take n (drop wrote out')) (sym g.before) ∙ take_two wrote n out');
+}
+
+-- One turn of `feed`: it hands out what there is, takes stored blocks, makes room and runs.
+pub fed_turns : (input : List ℕ) (a s sent passed slid ran : State) (at at' at'' : ℕ) (out out' out'' : List ℕ)
+      (wrote n wrote' m : ℕ) {count : ℕ}
+    → Fed input a s at out wrote
+    → Sends s sent out wrote out' n
+    → length out' ≡ length out
+    → wrote' ≡ wrote + n
+    → Passes input sent at passed at' out' wrote' out'' m
+    → Slides passed slid count
+    → Follows input slid at' ran at''
+    → Fed input a ran at'' out'' (wrote' + m)
+fed_turns input a s sent passed slid ran at at' at'' out out' out'' wrote n wrote' m f g long is p h r =
+    fed_runs input a slid at' ran at'' out'' (wrote' + m)
+      (fed_slides input a passed slid at' out'' (wrote' + m)
+        (fed_passes input a sent passed at at' out' out'' wrote' m
+          (subst (λ w. Fed input a sent at out' w) (sym is) (fed_sends input a s sent at out out' wrote n f g long)) p) h) r
+
+-- The state after stored blocks, with the last bytes that they gave
+abbrev pub passed : State → (last : Bool) (left : ℕ) (window : List ℕ) (end : ℕ) → State
+passed s last left window end = record {
+  bits = s.bits; mode = Mode.Raw left; last = last; main = s.main; back = s.back; given = s.given;
+  lengths = s.lengths; window = window; end = end; sent = end;
+}
+
+-- `s0` is what `slide` made `s` of.
+pub passing_ends : (input : List ℕ) (s0 s : State) (at0 at : ℕ) (last : Bool) (left first : ℕ) (old : List ℕ) (start : ℕ)
+      (out : List ℕ) (wrote kept : ℕ) (window : List ℕ)
+    → Slides s0 s 32768
+    → s.mode ≡ Mode.Raw first
+    → Passing input s at0 at last left old start out wrote
+    → kept ≤ wrote - start × kept ≤ 32768 × ((32768 ≤ kept) ⊎ (kept ≡ wrote - start))
+    → window ≡ paste s.end s.window (take kept (drop (wrote - kept) out))
+    → Passes input s0 at0 (passed s last left window (s.end + kept)) at old start out (wrote - start)
+passing_ends input s0 s at0 at last left first old start out wrote kept window slid e p count is = record {
+  fine = record {
+    clean = fine.clean;
+    loaded = inl (omega none_left);
+    sizes = fine.sizes;
+    inside = (omega, omega (ap length is, length-paste s.end s.window tail fits, slid.room, count));
+    suits = (none_left, p.small);
+  };
+  range = omega p.range;
+  sent = refl;
+  before = p.before;
+  same = λ more.
+    let rest0 = drop at0 input ++ more in
+    let rest = drop at input ++ more in
+    let on : drop (at - at0) rest0 ≡ rest =
+      drop-append_of_le (at - at0) (drop at0 input) more (omega (p.range, length-drop at0 input))
+      ∙ ap (λ l. l ++ more) (drop-drop (at - at0) at0 input ∙ ap (λ k. drop k input) {y = at} (omega p.range)) in
+    let P = Raw last left in
+    slid.same rest0
+    ∙ future_reads (place s) P (written s) (written s ++ made) s.sent s.bits.word s.bits.count 0 0 (at - at0) rest0
+        refl tt (inl omega) (omega (p.range, length-append (drop at0 input) more, length-drop at0 input))
+        (p.same more ∙ ap (λ l. resume P (written s ++ made) (bits l)) (sym on))
+    ∙ ap (future_of P (written s ++ made) s.sent 0 0) on
+    ∙ future_sends P (written s ++ made) s.sent n 0 0 rest tt
+        (omega (length-append (written s) made, all_long, made_long, slid.sent))
+    ∙ (λ i. prepend (handed i) (cut i rest))
+    ∙ λ i. prepend made (future_of P (kept_is i) (s.end + kept) (sym word_none i) (sym none_left i) rest);
+}
+  where
+    fine : Fine s
+    fine = slid.fine
+    n : ℕ
+    n = wrote - start
+    made : List ℕ
+    made = take n (drop start out)
+    tail : List ℕ
+    tail = take kept (drop (wrote - kept) out)
+    none_left : s.bits.count ≡ 0
+    none_left = (subst (λ m. Suits m s) e fine.suits).0
+    word_none : s.bits.word ≡ 0
+    word_none = zero_word s.bits.word s.bits.count none_left fine.clean
+    all_long : length (written s) ≡ s.end
+    all_long = omega (length-take s.end s.window, fine.inside)
+    made_long : length made ≡ n
+    made_long = omega (length-take n (drop start out), length-drop start out, p.range)
+    tail_long : length tail ≡ kept
+    tail_long = omega (length-take kept (drop (wrote - kept) out), length-drop (wrote - kept) out, p.range, count)
+    fits : s.end + length tail ≤ length s.window
+    fits = omega (tail_long, slid.room, count)
+    handed : take n (drop s.sent (written s ++ made)) ≡ made
+    handed = ap (take n) (drop_at (written s) made s.sent (omega (all_long, slid.sent)))
+      ∙ take_all n made (omega made_long)
+    kept_is : written s ++ tail ≡ take (s.end + kept) window
+    kept_is = sym (ap (take (s.end + kept)) is ∙ take-paste s.end s.window tail fits (s.end + kept) (omega tail_long))
+    front : List ℕ
+    front = take (n - kept) made
+    parts : made ≡ front ++ tail
+    parts = sym (take-append-drop (n - kept) made)
+      ∙ ap (λ l. front ++ l)
+          (drop-take (n - kept) n (drop start out)
+            ∙ (λ i. take (count_is i) (drop-drop (n - kept) start out i))
+            ∙ ap (λ k. take kept (drop k out)) {x = start + (n - kept)} {y = wrote - kept} (omega (p.range, count)))
+      where
+        count_is : n - (n - kept) ≡ kept
+        count_is = omega count
+    cut : future_of (Raw last left) (written s ++ made) (s.sent + n) 0 0
+      ≡ future_of (Raw last left) (written s ++ tail) (s.end + kept) 0 0
+    cut = elim count.2 [
+        | inl far ↦ λ i rest. (
+            let P = Raw last left in
+            let whole = written s ++ front in
+            (λ j. future_of P (one j) (long_one j) 0 0 rest)
+            ∙ future_slides P whole tail 0 0 rest tt (inl (omega (tail_long, far)))
+            ∙ sym (future_slides P (written s) tail 0 0 rest tt (inl (omega (tail_long, far))))
+            ∙ λ j. future_of P (written s ++ tail) (long_two j) 0 0 rest) i
+        | inr all ↦ λ i. future_of (Raw last left) (written s ++ same_tail all i) (same_end all i) 0 0
+      ]
+      where
+        one : written s ++ made ≡ (written s ++ front) ++ tail
+        one = ap (λ l. written s ++ l) parts ∙ sym (append_assoc (written s) front tail)
+        long_one : s.sent + n ≡ length ((written s ++ front) ++ tail)
+        long_one = omega (ap length one, length-append (written s) made, all_long, made_long, slid.sent)
+        long_two : length (written s ++ tail) ≡ s.end + kept
+        long_two = omega (length-append (written s) tail, all_long, tail_long)
+        same_tail : kept ≡ n → made ≡ tail
+        same_tail all = parts ∙ ap (λ k. take k made ++ tail) {x = n - kept} {y = 0} (omega all)
+        same_end : kept ≡ n → s.sent + n ≡ s.end + kept
+        same_end all = omega (all, slid.sent)

@@ -1,0 +1,96 @@
+-- Stored blocks that go straight to the output
+from RattleGenerated.Prelude use ThisTarget
+mod Stored ⦃this_target : ThisTarget⦄ where
+
+from Rattle.zinflate.crate.needs use
+    stream-impl-State-pass-returns-else-mode-goal, stream-impl-State-pass-blocks-init-goal,
+    stream-impl-State-pass-blocks-preserved-goal, stream-impl-State-pass-returns-goal, stream-stored-returns-goal
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌≤◌
+from RattleGenerated.Prelude use min
+from Rattle.core.specs.Sequences.Slice use Gets
+from Rattle.lemmas.specs.Base use ap, drop, inl, inr, length, length-take, subst, sym, take, ◌==◌, ◌∙◌, ◌≡◌, ◌⊎◌
+from Rattle.lemmas.specs.Ops use read
+from Rattle.lemmas.specs.Paste use paste
+from Rattle.zinflate.specs.Stored use
+    Opens, opens_head, passes_none, passing_copies, passing_ends, passing_opens, passing_starts
+from std.Option use some
+
+pub stream-impl-State-pass-returns-else-mode {𝓁} : stream-impl-State-pass-returns-else-mode-goal {𝓁}
+stream-impl-State-pass-returns-else-mode known =
+    rw (known.end-self, known.end-at, known.end-out)
+      (passes_none known.args.input.now known.args.self.old known.args.at.old known.args.out.old known.args.start
+        known.requires.fine known.requires.sent (known.requires.at, known.requires.start))
+
+pub stream-impl-State-pass-blocks-init {𝓁} : stream-impl-State-pass-blocks-init-goal {𝓁}
+stream-impl-State-pass-blocks-init known =
+    passing_starts known.args.input.now known.borrow-slide.new known.args.at.old known.args.out.old known.args.start
+      known.in-Raw.field-0 known.slide.ensures.value.fine (known.slide.ensures.value.mode ∙ known.in-Raw.is)
+      (known.requires.at, known.requires.start)
+
+pub stream-impl-State-pass-blocks-preserved {𝓁} : stream-impl-State-pass-blocks-preserved-goal {𝓁}
+stream-impl-State-pass-blocks-preserved known =
+    let input = known.args.input.now in
+    let s = known.borrow-slide.new in
+    let n = known.min-n.result in
+    let b = known.blocks in
+    let p = passing_copies input s known.args.at.old known.args.out.old known.args.start b.at b.last b.left b.out b.wrote
+      b.invariant n known.borrow-put.new
+      (omega (known.min-n.ensures.value, known.min.ensures.value, known.len.ensures.value, known.len-2.ensures.value,
+        b.invariant.range))
+      known.ranges.input-items
+      (known.put.ensures.value ∙ ap (paste b.wrote b.out) (known.split_at-2.ensures.front ∙ ap (take n) known.split_at.ensures.rest)) in
+    rw (known.wrote.is)
+      (passing_opens input s known.args.at.old known.args.out.old known.args.start (b.at + n) b.last (b.left - n)
+        known.borrow-put.new (b.wrote + n) p known.in-Some.field-0.0 known.in-Some.field-0.1
+        (omega (known.left.is, known.if-left-gt0.is)) known.if-last.is
+        (subst (λ l. Opens l (some known.in-Some.field-0)) known.split_at-3.ensures.rest
+          (subst (Opens known.split_at-3.result.1.now) known.in-Some.is known.stored-next.ensures.value)))
+
+pub stream-impl-State-pass-returns {𝓁} : stream-impl-State-pass-returns-goal {𝓁}
+stream-impl-State-pass-returns known =
+    let input = known.args.input.now in
+    let s = known.borrow-slide.new in
+    let n = known.min-n.result in
+    let b = known.blocks in
+    let k = known.min-kept.result in
+    let p = passing_copies input s known.args.at.old known.args.out.old known.args.start b.at b.last b.left b.out b.wrote
+      b.invariant n known.borrow-put.new
+      (omega (known.min-n.ensures.value, known.min.ensures.value, known.len.ensures.value, known.len-2.ensures.value,
+        b.invariant.range))
+      known.ranges.input-items
+      (known.put.ensures.value ∙ ap (paste b.wrote b.out) (known.split_at-2.ensures.front ∙ ap (take n) known.split_at.ensures.rest)) in
+    let least = known.min-kept.ensures.value in
+    let kept : k ≤ b.wrote + n - known.args.start × k ≤ 32768 × ((32768 ≤ k) ⊎ (k ≡ b.wrote + n - known.args.start)) =
+      (omega (least, known.wrote.is), omega least, either (omega (least, known.wrote.is))) in
+    rw (known.end-self, known.end-at, known.end-out, known.wrote.is, known.left.is)
+      (passing_ends input known.args.self.old s known.args.at.old (b.at + n) b.last (b.left - n) known.in-Raw.field-0
+        known.args.out.old known.args.start known.borrow-put.new (b.wrote + n) k known.borrow-deref_mut.new
+        known.slide.ensures.value (known.slide.ensures.value.mode ∙ known.in-Raw.is) p kept
+        (sym known.deref_mut.ensures.after ∙ known.put-2.ensures.value
+          ∙ (λ i. paste s.end (known.deref_mut.ensures.before i) (known.split_at-5.ensures.front i))
+          ∙ ap (λ l. paste s.end s.window (take k l))
+              (known.split_at-4.ensures.rest ∙ ap (λ w. drop (w - k) known.borrow-put.new) known.wrote.is)))
+  where
+    either : {a c : ℕ} → a ≡ min c 32768 → (32768 ≤ a) ⊎ (a ≡ c)
+    either e = omega e
+
+pub stream-stored-returns {𝓁} : stream-stored-returns-goal {𝓁}
+stream-stored-returns known =
+    let head = known.in_ok-head.field-0.0.now in
+    let gets = subst (Gets (5 ≤ length known.args.bytes.now)
+        (λ it. (it.0.now ≡ take 5 known.args.bytes.now) × (it.1.now ≡ drop 5 known.args.bytes.now)))
+      known.in_ok-head.is known.split_first_chunk-head.ensures.value in
+    let a = (read head 0 _ known.element-head-5.is).1 in
+    let b = (read head 1 _ known.element-head.is).1 in
+    let c = (read head 2 _ known.element-head-2.is).1 in
+    let d = (read head 3 _ known.element-head-3.is).1 in
+    let e = (read head 4 _ known.element-head-4.is).1 in
+    elim known.after-if-head-lt2.branch [
+      | inl way ↦ rw way.value-is
+          (subst (Opens known.args.bytes.now) (λ i. some (a i % 2 == 1, sym (known.len.is ∙ λ j. sym b j + 256 * sym c j) i))
+            (opens_head head known.args.bytes.now
+              (ap length gets.1.0 ∙ omega (length-take 5 known.args.bytes.now, gets.0)) (sym gets.1.0) known.ranges.bytes-items
+              (omega (a, way.if-head-lt2.is))
+              (omega (b, c, d, e, known.len.is, known.check.is, way.if-len-eq65535.is))))
+      | inr way ↦ rw way.value-is tt
+    ]

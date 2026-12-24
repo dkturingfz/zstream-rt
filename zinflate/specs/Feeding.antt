@@ -3,16 +3,15 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.format.specs.Deflate use inflate
 from Rattle.lemmas.specs.Base use
-    List, [], ap, drop, drop-drop, inl, inr, length, length-append, length-drop, length-take, none, refl, some, suc, subst, sym, take, zero,
-    take-append-drop, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌
+    List, [], ap, drop, drop-drop, inl, inr, length, length-append, length-drop, length-take, none, refl, some, suc,
+    subst, sym, take, zero, take-append-drop, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
 from Rattle.zinflate.specs.Moves use
     Loaded, future_ends, future_reads, future_sends, future_slides, future_starts, future_waits, prepend, prepend_none,
     prepend_twice
 from Rattle.zinflate.specs.Moves use future as future_of
 from Rattle.zinflate.specs.Resume use resume
 from Rattle.zinflate.specs.Shift use Resumable
-from Rattle.zinflate.specs.State use
-    Fine, Follows, Sends, Slides, Suits, coming, future, place, place_of, written
+from Rattle.zinflate.specs.State use Fine, Follows, Sends, Slides, Suits, coming, future, place, place_of, written
 from Rattle.zinflate.specs.Waits use Valid, Waits
 from Rattle.zinflate.types use bits-Bits as Bits, decode-Mode as Mode, decode-State as State
 from native.List use drop-append_of_le, drop-take, take-take
@@ -99,7 +98,7 @@ mod _ (input : List ℕ) (a : State) where
 
   pub fed_slides : (s s' : State) (at : ℕ) (out : List ℕ) (wrote : ℕ)
       → Fed input a s at out wrote
-      → Slides s s'
+      → {count : ℕ} → Slides s s' count
       → Fed input a s' at out wrote
   fed_slides s s' at out wrote f g = record {
     fine = g.fine; inside = f.inside;
@@ -184,7 +183,7 @@ sends s out wrote out' n fine inside less all before now = record {
   same = λ rest.
     future_sends (place s) (written s) s.sent n s.bits.word s.bits.count rest
       (suits_resumable s.mode s fine.suits)
-      (omega (less, length-take s.end s.window, fine.inside, fine.sizes))
+      (omega (less, length-take s.end s.window, fine.inside))
     ∙ (λ i. prepend (piece i)
         (future_of (same_place s.mode (s.sent + n) s i) (written s) (s.sent + n) s.bits.word s.bits.count rest));
 }
@@ -196,47 +195,52 @@ sends s out wrote out' n fine inside less all before now = record {
         ∙ ap (λ k. take k (drop s.sent s.window)) (min-eq_left omega)
         ∙ sym now
 
--- Only the last 32768 bytes are kept.
-pub slides : (s s' : State)
+-- Of what is written the last k bytes are kept, which are all, or all that a match can reach.
+pub slides : (s s' : State) (k count : ℕ)
     → Fine s
     → s.sent ≡ s.end
-    → 163840 < s.end + 258
-    → place s' ≡ place s
+    → k ≤ s.end × ((32768 ≤ k) ⊎ (k ≡ s.end))
+    → s'.mode ≡ s.mode × place s' ≡ place s
     → s'.bits ≡ s.bits
-    → s'.end ≡ 32768 × s'.sent ≡ 32768
-    → take 32768 s'.window ≡ take 32768 (drop (s.end - 32768) s.window)
+    → s'.end ≡ k × s'.sent ≡ k
+    → take k s'.window ≡ take k (drop (s.end - k) s.window)
+    → k + count ≤ length s'.window
     → Fine s'
-    → Slides s s'
-slides s s' fine sent full same_at bits' cut kept fine' = record {
+    → Slides s s' count
+slides s s' k count fine sent far same_at bits' cut kept room fine' = record {
   fine = fine';
-  room = omega cut;
+  mode = same_at.0;
+  room = omega (cut, room);
   sent = cut.1 ∙ sym cut.0;
   same = λ rest.
     (λ i. future_of (place s) (parts i) (long i) s.bits.word s.bits.count rest)
     ∙ future_slides (place s) pre base s.bits.word s.bits.count rest (suits_resumable s.mode s fine.suits)
-        (omega base_long)
-    ∙ λ i. future_of (sym same_at i) (base_is i) (ends_at i) (sym (ap (λ (b : Bits). b.word) bits') i)
+        (elim far.1 [
+          | inl h ↦ inl (omega (base_long, h))
+          | inr h ↦ inr (omega (length-take (s.end - k) (written s), h))
+        ])
+    ∙ λ i. future_of (sym same_at.1 i) (base_is i) (ends_at i) (sym (ap (λ (b : Bits). b.word) bits') i)
         (sym (ap (λ (b : Bits). b.count) bits') i) rest;
 }
   where
     pre : List ℕ
-    pre = take (s.end - 32768) (written s)
+    pre = take (s.end - k) (written s)
     base : List ℕ
-    base = drop (s.end - 32768) (written s)
+    base = drop (s.end - k) (written s)
     all_long : length (written s) ≡ s.end
-    all_long = omega (length-take s.end s.window, fine.inside, fine.sizes)
+    all_long = omega (length-take s.end s.window, fine.inside)
     parts : written s ≡ pre ++ base
-    parts = sym (take-append-drop (s.end - 32768) (written s))
+    parts = sym (take-append-drop (s.end - k) (written s))
     long : s.sent ≡ length (pre ++ base)
     long = sent ∙ sym all_long ∙ ap length parts
-    base_long : length base ≡ 32768
-    base_long = omega (length-drop (s.end - 32768) (written s), all_long)
+    base_long : length base ≡ k
+    base_long = omega (length-drop (s.end - k) (written s), all_long, far.0)
     base_is : base ≡ written s'
     base_is =
-        drop-take (s.end - 32768) s.end s.window
-        ∙ ap (λ k. take k (drop (s.end - 32768) s.window)) {x = s.end - (s.end - 32768)} {y = 32768} omega
+        drop-take (s.end - k) s.end s.window
+        ∙ ap (λ n. take n (drop (s.end - k) s.window)) {x = s.end - (s.end - k)} {y = k} (omega far.0)
         ∙ sym kept
-        ∙ ap (λ k. take k s'.window) (sym cut.0)
+        ∙ ap (λ n. take n s'.window) (sym cut.0)
     ends_at : length base ≡ s'.sent
     ends_at = base_long ∙ sym cut.1
 
@@ -260,7 +264,7 @@ ends_done s fine done sent rest =
     ∙ future_ends (written s) s.bits.word s.bits.count rest (few fine.loaded)
   where
     long : s.sent ≡ length (written s)
-    long = omega (sent, length-take s.end s.window, fine.inside, fine.sizes)
+    long = omega (sent, length-take s.end s.window, fine.inside)
     few : Loaded (place s) s.bits.word s.bits.count → s.bits.count < 8
     few (inl h) = h
     few (inr h) = absurd (subst (λ m. Waits (place_of m s) s.bits.word s.bits.count) done h)

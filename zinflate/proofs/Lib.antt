@@ -6,6 +6,7 @@ pub mod Blocks
 pub mod Codes
 pub mod Repeat
 pub mod Step
+pub mod Stored
 pub mod Stream
 pub mod Table
 pub mod Turn

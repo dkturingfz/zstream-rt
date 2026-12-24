@@ -3,25 +3,18 @@ from RattleGenerated.Prelude use ThisTarget
 mod Step ⦃this_target : ThisTarget⦄ where
 
 from Rattle.zinflate.crate.needs use
-    decode-impl-State-step-returns-in-StoredLen-goal,
-    decode-impl-State-step-returns-in-StoredCheck-goal,
-    decode-impl-State-step-returns-in-Counts-goal,
-    decode-impl-State-step-set_first-requires-clause-short-goal,
-    decode-impl-State-step-returns-in-Triples-goal,
-    decode-impl-State-step-returns-in-Nothing-goal,
-    decode-impl-State-step-returns-in-Runs-goal,
-    decode-impl-State-step-overflow_add-mode-in-LenExtra-goal,
-    decode-impl-State-step-returns-in-LenExtra-goal,
-    decode-impl-State-step-returns-in-Nothing-2-goal,
-    decode-impl-State-step-returns-in-Dist-goal,
-    decode-impl-State-step-overflow_add-distance-goal,
+    decode-impl-State-step-returns-in-StoredLen-goal, decode-impl-State-step-returns-in-StoredCheck-goal,
+    decode-impl-State-step-returns-in-Counts-goal, decode-impl-State-step-set_first-requires-clause-short-goal,
+    decode-impl-State-step-returns-in-Triples-goal, decode-impl-State-step-returns-in-Nothing-goal,
+    decode-impl-State-step-returns-in-Runs-goal, decode-impl-State-step-overflow_add-mode-in-LenExtra-goal,
+    decode-impl-State-step-returns-in-LenExtra-goal, decode-impl-State-step-returns-in-Nothing-2-goal,
+    decode-impl-State-step-returns-in-Dist-goal, decode-impl-State-step-overflow_add-distance-goal,
     decode-impl-State-step-returns-in-DistExtra-goal
-from Prim.Native.Nat use ◌+◌, ◌^◌, ◌<◌, ◌≤◌, ℕ, ◌*◌
+from Prim.Native.Nat use ◌+◌, ◌≤◌
 from Rattle.zinflate.specs.Table use lengths_of
 from Rattle.format.specs.Deflate use copy_back
 from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
-from Rattle.lemmas.specs.Base use
-    ap, false, inl, inr, length, pow_mono, refl, set, subst, sym, take, true, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.Base use ap, false, inl, inr, length, pow_mono, refl, set, subst, sym, take, true, ◌∙◌, ◌≡◌
 from Rattle.lemmas.specs.HeaderLaws use All-append, AllLe
 from Rattle.lemmas.specs.TableLaws use length_bounds
 from Rattle.lemmas.specs.Words use pick_no, pick_yes
@@ -29,7 +22,6 @@ from Rattle.zinflate.specs.Arms use
     copy_no, copy_yes, counts_no, counts_yes, dist_no, dist_nothing, dist_yes, given_more, len_extra, other_back,
     runs_nothing, runs_symbol, set_take, stored_len, stored_no, stored_yes, triples_last, triples_more
 from Rattle.zinflate.specs.State use Reads, Suits, Takes, TakesNumber, TakesSymbol
-from Rattle.zinflate.types use bits-Found as Found, decode-Mode as Mode
 
 pub decode-impl-State-step-returns-in-StoredLen {𝓁} : decode-impl-State-step-returns-in-StoredLen-goal {𝓁}
 decode-impl-State-step-returns-in-StoredLen known =
@@ -78,7 +70,7 @@ decode-impl-State-step-set_first-requires-clause-short known =
       subst (TakesNumber known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new 3) known.in-Some-number-3.is known.number-length.ensures.value in
     subst (λ n. AllLe 7 (take n (set known.args.self.old.given t.field-2 v)))
       (omega (known.if-got-count.is, suits.1))
-      (subst (AllLe 7) (sym (set_take known.args.self.old.given t.field-2 v (omega (suits.1, suits.2, known.requires.fine.sizes.1))))
+      (subst (AllLe 7) (sym (set_take known.args.self.old.given t.field-2 v (omega (suits.1, suits.2, known.requires.fine.sizes.0))))
         (All-append 7 (take t.field-2 known.args.self.old.given) _ suits.3 (omega took.small, tt)))
 
 pub decode-impl-State-step-returns-in-Triples {𝓁} : decode-impl-State-step-returns-in-Triples-goal {𝓁}
@@ -189,7 +181,7 @@ decode-impl-State-step-returns-in-DistExtra known =
           rw (way.value-is, way.self-window-is, way.self-end-is ∙ way.copy_exact-end.ensures.end, ← way.deref_mut.ensures.after)
             (copy_yes known.args.input.now known.args.self.old known.args.at.old b known.args.at.new known.requires.fine len k v way.deref_mut.result.new known.in-DistExtra.is took
               (omega (far, way.if-distance-end.is))
-              (way.deref_mut.range-last_length ∙ ap length way.deref_mut.ensures.before ∙ known.requires.fine.sizes.0)
+              (way.deref_mut.range-last_length ∙ ap length way.deref_mut.ensures.before)
               (ap (λ n. take n way.deref_mut.result.new) (sym way.copy_exact-end.ensures.end)
                 ∙ way.copy_exact-end.ensures.written
                 ∙ λ i. copy_back len (far i) (take known.args.self.old.end (way.deref_mut.ensures.before i))))

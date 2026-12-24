@@ -22,8 +22,8 @@ from Rattle.zinflate.types use
 
 -- what stays the same, or is known anew, in every step
 pub record Kept (s s' : State) : Type 0 where
-  pub sizes : length s'.window ≡ 163840 × length s'.given ≡ 19 × length s'.lengths ≡ 316
-  pub inside : s'.sent ≡ s.sent × s.end ≤ s'.end × s'.end ≤ 163840
+  pub sizes : length s'.window ≡ length s.window × length s'.given ≡ 19 × length s'.lengths ≡ 316
+  pub inside : s'.sent ≡ s.sent × s.end ≤ s'.end × s'.end ≤ length s'.window
   pub suits : Suits s'.mode s'
 
 rank_of : {m n : Mode} → m ≡ n → rank m ≡ rank n
@@ -35,15 +35,15 @@ stored_go : (last : Bool) (out r : List ℕ)
 unfolding pick
 stored_go last out r = refl
 
-zero_word : (w c : ℕ) → c ≡ 0 → w < 2 ^ c → w ≡ 0
+pub zero_word : (w c : ℕ) → c ≡ 0 → w < 2 ^ c → w ≡ 0
 zero_word w c e h = omega (subst (λ n. w < 2 ^ n) e h)
 
-elem_drop : (n : ℕ) (xs : List ℕ) (i : ℕ) → get_elem? (drop n xs) i ≡ get_elem? xs (n + i)
+pub elem_drop : (n : ℕ) (xs : List ℕ) (i : ℕ) → get_elem? (drop n xs) i ≡ get_elem? xs (n + i)
 elem_drop zero xs i = ap (get_elem? xs) {x = i} {y = 0 + i} omega
 elem_drop (suc n) [] i = refl
 elem_drop (suc n) (x ∷ xs) i = elem_drop n xs i ∙ ap (get_elem? (x ∷ xs)) {x = suc (n + i)} {y = suc n + i} omega
 
-elem_take : (n : ℕ) (xs : List ℕ) (i x : ℕ) → get_elem? (take n xs) i ≡ some x → get_elem? (take n xs) i ≡ get_elem? xs i
+pub elem_take : (n : ℕ) (xs : List ℕ) (i x : ℕ) → get_elem? (take n xs) i ≡ some x → get_elem? (take n xs) i ≡ get_elem? xs i
 elem_take zero xs i x e = absurd (none-ne-some x e)
 elem_take (suc n) [] i x e = refl
 elem_take (suc n) (y ∷ xs) zero x e = refl
@@ -62,12 +62,13 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (s' : State) (at
       fine = record {
         clean = clean;
         loaded = inl few;
-        sizes = kept.sizes;
+        sizes = (kept.sizes.1, kept.sizes.2);
         inside = omega (fine.inside, kept.inside);
         suits = kept.suits;
       };
       range = range;
       sent = (kept.inside.0, kept.inside.1);
+      size = kept.sizes.0;
       same = same;
     };
     ends = tt;
@@ -118,12 +119,13 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (s' : State) (at
       fine = record {
         clean = took.0.clean;
         loaded = inr (subst (λ m. Waits (place_of m s') s'.bits.word s'.bits.count) (sym bad) tt);
-        sizes = kept.sizes;
+        sizes = (kept.sizes.1, kept.sizes.2);
         inside = omega (fine.inside, kept.inside);
         suits = kept.suits;
       };
       range = took.0.range;
       sent = (kept.inside.0, kept.inside.1);
+      size = kept.sizes.0;
       same = λ more.
         symbol_none (place s) (written s) (coming s.bits (drop at input ++ more)) is (took.1 more)
         ∙ ap (λ m. resume (place_of m s') (written s') (coming s'.bits (drop at' input ++ more))) (sym bad);
@@ -143,12 +145,13 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (s' : State) (at
       fine = record {
         clean = had.0.clean;
         loaded = inr waits;
-        sizes = kept.sizes;
+        sizes = (kept.sizes.1, kept.sizes.2);
         inside = omega (fine.inside, kept.inside);
         suits = kept.suits;
       };
       range = had.0.range;
       sent = (kept.inside.0, kept.inside.1);
+      size = kept.sizes.0;
       same = λ more. ap (rest_of s) (had.0.same more)
         ∙ λ i. resume (same.0 i) (same.1 i) (coming s'.bits (drop at' input ++ more));
     };
@@ -236,7 +239,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (s' : State) (at
 
 pub follows_refl : (input : List ℕ) (s : State) (at : ℕ) → Fine s → at ≤ length input → Follows input s at s at
 follows_refl input s at fine l = record {
-  fine = fine; range = (omega, l); sent = (refl, omega); same = λ more. refl;
+  fine = fine; range = (omega, l); sent = (refl, omega); size = refl; same = λ more. refl;
 }
 
 pub follows_trans : (input : List ℕ) (a b c : State) (i j k : ℕ)
@@ -247,6 +250,7 @@ follows_trans input a b c i j k f g = record {
   fine = g.fine;
   range = omega (f.range, g.range);
   sent = omega (f.sent, g.sent);
+  size = g.size ∙ f.size;
   same = λ more. f.same more ∙ g.same more;
 }
 

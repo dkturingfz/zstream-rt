@@ -30,13 +30,12 @@ pub record Ready (s : State) : Type 0 where
   pub symbol : s.mode ≡ Mode.Symbol
   pub codes : Codes s
   pub room : Room s
-  pub size : length s.window ≡ 163840
 
 -- From the c bits of w it wrote some output, and c' bits are left, which are w'.
 pub record Turned (s : State) (w c : ℕ) (s' : State) (w' c' : ℕ) : Type 0 where
   pub state : s' ≡ grown s s'.window s'.end
-  pub range : s.end ≤ s'.end × s'.end ≤ 163840
-  pub size : length s'.window ≡ 163840
+  pub range : s.end ≤ s'.end × s'.end ≤ length s'.window
+  pub size : length s'.window ≡ length s.window
   pub fewer : c' ≤ c
   pub word : w' ≡ w / 2 ^ (c - c')
   pub same : (rest : List ℕ)
@@ -127,14 +126,14 @@ mod _ (s : State) (ready : Ready s) (w c v n : ℕ) (enough : n ≤ c) (a : At (
   turn_literal window small is =
       (record {
         state = refl;
-        range = omega ready.room;
-        size = ap length is ∙ length-set s.window s.end v ∙ ready.size;
+        range = omega (ready.room, ap length is, length-set s.window s.end v);
+        size = ap length is ∙ length-set s.window s.end v;
         fewer = omega;
         word = ap (λ k. w / 2 ^ k) {x = n} {y = c - (c - n)} omega;
         same = λ rest. rw (place_symbol s ready.symbol)
           (literal s.last ls ds ready.codes.0.sorted.code (written s) w c v n a enough small rest
             ∙ ap (λ out. resume (Symbol s.last ls ds) out (ahead (w / 2 ^ n) (c - n) rest))
-                (sym (ap (take (s.end + 1)) is ∙ set_take s.window s.end v (omega (ready.size, ready.room)))));
+                (sym (ap (take (s.end + 1)) is ∙ set_take s.window s.end v (omega ready.room))));
       }, omega (a.some, enough))
 
   mod _ (range : 257 ≤ v × v ≤ 285) where
@@ -161,7 +160,7 @@ mod _ (s : State) (ready : Ready s) (w c v n : ℕ) (enough : n ≤ c) (a : At (
         → At ds d m w2
         → d < 30
         → distance_base d + w2 / 2 ^ m % 2 ^ distance_extra d ≤ s.end
-        → length window ≡ 163840
+        → length window ≡ length s.window
         → end ≡ s.end + len
         → take end window ≡ copy_back len (distance_base d + w2 / 2 ^ m % 2 ^ distance_extra d) (written s)
         → Turned s w c (grown s window end) (w2 / 2 ^ m / 2 ^ distance_extra d) (c - n - e - m - distance_extra d)
@@ -171,7 +170,7 @@ mod _ (s : State) (ready : Ready s) (w c v n : ℕ) (enough : n ≤ c) (a : At (
         let out = written s in
         (record {
           state = refl;
-          range = omega (ends, match_long, ready.room);
+          range = omega (ends, match_long, ready.room, size);
           size = size;
           fewer = omega;
           word =
@@ -185,7 +184,7 @@ mod _ (s : State) (ready : Ready s) (w c v n : ℕ) (enough : n ≤ c) (a : At (
                   (omega long) far rest
               ∙ distance_bits s.last ls ds out len d (w2 / 2 ^ m) (c - n - e - m)
                   (omega long)
-                  (omega (length-take s.end s.window, ready.size, ready.room, inside)) rest
+                  (omega (length-take s.end s.window, ready.room, inside)) rest
               ∙ ap (λ o. resume (Symbol s.last ls ds) o
                     (ahead (w2 / 2 ^ m / 2 ^ f) (c - n - e - m - f) rest)) (sym wrote));
         }, omega (a.some, enough))
@@ -194,7 +193,7 @@ mod _ (s : State) (ready : Ready s) (w c v n : ℕ) (enough : n ≤ c) (a : At (
 
 pub turned_none : (s : State) (w c : ℕ) → Ready s → Turned s w c s w c
 turned_none s w c ready = record {
-  state = refl; range = omega ready.room; size = ready.size; fewer = omega;
+  state = refl; range = omega ready.room; size = refl; fewer = omega;
   word = sym (div-one w) ∙ ap (λ k. w / 2 ^ k) {x = 0} {y = c - c} omega; same = λ rest. refl;
 }
 
@@ -206,7 +205,7 @@ pub turned_twice : (s : State) (w c : ℕ) (s' : State) (w' c' : ℕ) (s'' : Sta
 turned_twice s w c s' w' c' s'' w'' c'' symbol a b = record {
   state = b.state ∙ ap (λ t. grown t s''.window s''.end) a.state;
   range = omega (a.range, b.range);
-  size = b.size;
+  size = b.size ∙ a.size;
   fewer = omega (a.fewer, b.fewer);
   word = b.word ∙ ap (λ x. x / 2 ^ (c' - c'')) a.word ∙ shifted w (c - c') (c' - c'')
     ∙ ap (λ k. w / 2 ^ k) {x = c - c' + (c' - c'')} {y = c - c''} (omega (a.fewer, b.fewer));
@@ -219,13 +218,12 @@ turned_twice s w c s' w' c' s'' w'' c'' symbol a b = record {
 pub ready_after : (s : State) (w c : ℕ) (s' : State) (w' c' : ℕ)
     → Ready s
     → Turned s w c s' w' c'
-    → s'.end + 258 ≤ 163840
+    → s'.end + 258 ≤ length s'.window
     → Ready s'
 ready_after s w c s' w' c' ready t room = record {
   symbol = ap (λ (y : State). y.mode) t.state ∙ ready.symbol;
   codes = subst (λ (y : State). Codes y) (sym t.state) ready.codes;
   room = room;
-  size = t.size;
 }
 
 -- ---- by the entries of the tables
@@ -295,7 +293,7 @@ mod _ (s : State) (ready : Ready s) (w c first : ℕ) (enough : first % 64 ≤ c
         → first % 64 + second % 64 ≤ c
         → Gives Kind.Back (lengths_of s.back) second (w / 2 ^ (first % 64))
         → number second (w / 2 ^ (first % 64)) ≤ s.end
-        → length window ≡ 163840
+        → length window ≡ length s.window
         → end ≡ s.end + number first w
         → take end window ≡ copy_back (number first w) (number second (w / 2 ^ (first % 64))) (written s)
         → Turned s w c (grown s window end) (w / 2 ^ (first % 64) / 2 ^ (second % 64)) (c - first % 64 - second % 64)

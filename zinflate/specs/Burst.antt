@@ -282,12 +282,13 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) where
         → s'.bits ≡ record { word = w % 2 ^ r; count = r; }
         → Rattle.zinflate.specs.State.place s' ≡ p
         → written s' ≡ out
-        → length s'.window ≡ 163840 × length s'.given ≡ 19 × length s'.lengths ≡ 316
-        → s'.sent ≡ s.sent × s.end ≤ s'.end × s'.end ≤ 163840
+        → length s'.window ≡ length s.window
+        → length s'.given ≡ 19 × length s'.lengths ≡ 316
+        → s'.sent ≡ s.sent × s.end ≤ s'.end × s'.end ≤ length s'.window
         → Suits s'.mode s'
         → rank s'.mode ≡ rank s.mode
         → Bursts input s at s' (f - j)
-    held_ends s' fine few bits_are at_p out_is sizes inside suits same_rank =
+    held_ends s' fine few bits_are at_p out_is same_size sizes inside suits same_rank =
         let m = f - j - at in
         let back_far : at + j ≤ f = omega (held.count, held.place, few) in
         let after = ahead (w / 2 ^ r) (c - r) (drop f input) in
@@ -317,6 +318,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) where
             };
             range = omega (back_far, held.place);
             sent = (inside.0, inside.1);
+            size = same_size;
             same = λ more.
               held.same more
               ∙ ap (resume p out)
@@ -333,27 +335,26 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) where
   -- Only the window and its end change.
   pub record Grown (s' : State) : Type 0 where
     pub state : s' ≡ grown s s'.window s'.end
-    pub range : s.end ≤ s'.end × s'.end ≤ 163840
-    pub size : length s'.window ≡ 163840
+    pub range : s.end ≤ s'.end × s'.end ≤ length s'.window
+    pub size : length s'.window ≡ length s.window
 
   mod _ (symbol : s.mode ≡ Mode.Symbol) (s' : State) (g : Grown s') where
     same_place : Rattle.zinflate.specs.State.place s' ≡ Rattle.zinflate.specs.State.place s
     same_place = ap (λ (y : State). place_of y.mode y) g.state
       ∙ place_symbol (grown s s'.window s'.end) symbol ∙ sym (place_symbol s symbol)
 
-    pub grown_ready : Fine s → s'.end + 258 ≤ 163840 → Ready s'
+    pub grown_ready : Fine s → s'.end + 258 ≤ length s'.window → Ready s'
     grown_ready fine room = record {
       symbol = ap (λ (y : State). y.mode) g.state ∙ symbol;
       codes = subst (λ (y : State). Codes y) (sym g.state) (subst (λ (m : Mode). Suits m s) symbol fine.suits);
       room = room;
-      size = g.size;
     }
 
     pub grown_more : (w c : ℕ) (s'' : State) (w' c' : ℕ) → Turned s' w c s'' w' c' → Grown s''
     grown_more w c s'' w' c' t = record {
       state = t.state ∙ ap (λ y. grown y s''.window s''.end) g.state;
       range = omega (g.range, t.range);
-      size = t.size;
+      size = t.size ∙ g.size;
     }
 
   pub held_turn : (symbol : s.mode ≡ Mode.Symbol) (s' : State) (w c f : ℕ) (s'' : State) (w' c' : ℕ)
@@ -386,8 +387,8 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) where
       } in
       held_ends (Rattle.zinflate.specs.State.place s') (written s') w c f held t
         fine few refl (place_symbol t is ∙ sym (place_symbol s' is)) refl
-        (g.size, ap (λ (y : State). length y.given) g.state ∙ fine.sizes.1,
-          ap (λ (y : State). length y.lengths) g.state ∙ fine.sizes.2)
+        g.size (ap (λ (y : State). length y.given) g.state ∙ fine.sizes.0,
+          ap (λ (y : State). length y.lengths) g.state ∙ fine.sizes.1)
         (ap (λ (y : State). y.sent) g.state, g.range.0, g.range.1)
         (subst (λ (m : Mode). Suits m t) (sym is)
           (subst (λ (y : State). Codes y) (sym g.state) (subst (λ (m : Mode). Suits m s) symbol fine.suits)))

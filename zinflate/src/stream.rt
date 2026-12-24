@@ -3,7 +3,7 @@
 use bytes::put;
 use core::marker::Model;
 use crate::bits::Bits;
-use crate::decode::{Flow, MOST, Mode, PART, State, WINDOW};
+use crate::decode::{Flow, MOST, Mode, PART, SMALL, State, WINDOW};
 use crate::table::Table;
 
 ghost { from Rattle.format.specs.Deflate use inflate };
@@ -56,7 +56,7 @@ impl Inflate {
                 back: Table::new(),
                 given: [0; 19],
                 lengths: [0; 316],
-                window: Vec::zeroed(WINDOW),
+                window: Vec::zeroed(SMALL),
                 end: 0,
                 sent: 0,
             },
@@ -109,7 +109,8 @@ impl State {
             if self.sent < self.end {
                 return Progress { read: at, wrote, status: Status::NeedOutput };
             }
-            self.slide();
+            wrote += self.pass(input, &mut at, out, wrote);
+            self.slide(MOST);
             let flow = self.run(input, &mut at);
             if self.sent < self.end {
                 continue;
@@ -137,18 +138,62 @@ impl State {
         n
     }
 
-    /// Makes room in the window for a match, and keeps what one can reach.
-    fn slide(&mut self)
+    /// Makes room for `count` bytes in the window, and keeps what a match can reach.
+    fn slide(&mut self, count: usize)
         requires fine { specs.Fine self.old }
         requires sent { self.old.sent ≡ self.old.end }
-        ensures { specs.Slides self.old self.new }
+        requires count { 258 ≤ count × count ≤ 32768 }
+        ensures { specs.Slides self.old self.new count }
     {
-        if WINDOW - self.end < MOST {
-            let from = self.end - REACH;
-            self.window.copy_within(from..self.end, 0);
-            self.end = REACH;
-            self.sent = REACH;
+        if self.window.len() - self.end < count {
+            let kept = self.end.min(REACH);
+            let from = self.end - kept;
+            if self.window.len() < WINDOW {
+                let mut window = Vec::zeroed(WINDOW);
+                put(&mut window, 0, self.window.split_at(from).1.split_at(kept).0);
+                self.window = window;
+            } else {
+                self.window.copy_within(from..self.end, 0);
+            }
+            self.end = kept;
+            self.sent = kept;
         }
+    }
+
+    /// Takes stored blocks from the input straight to `out`, and gives how much that is. The window gets only what a match
+    /// can reach.
+    fn pass(&mut self, input: &[u8], at: &mut usize, out: &mut [u8], start: usize) -> usize
+        requires fine { specs.Fine self.old }
+        requires sent { self.old.sent ≡ self.old.end }
+        requires at { at.old ≤ length input.now }
+        requires start { start ≤ length out.old }
+        ensures { specs.Passes input.now self.old at.old self.new at.new out.old start out.new result }
+    {
+        let Mode::Raw(mut left) = self.mode else { return 0 };
+        self.slide(REACH);
+        let mut last = self.last;
+        let mut wrote = start;
+        'blocks: loop {
+            let n = left.min(input.len() - *at).min(out.len() - wrote);
+            put(out, wrote, input.split_at(*at).1.split_at(n).0);
+            *at += n;
+            wrote += n;
+            left -= n;
+            if left > 0 || last {
+                break;
+            }
+            let Some((next, len)) = stored(input.split_at(*at).1) else { break };
+            last = next;
+            left = len;
+            *at += 5;
+        }
+        self.last = last;
+        self.mode = Mode::Raw(left);
+        let kept = (wrote - start).min(REACH);
+        put(&mut self.window, self.end, out.split_at(wrote - kept).1.split_at(kept).0);
+        self.end += kept;
+        self.sent = self.end;
+        wrote - start
     }
 
     /// Steps until one can't go on, or until there is a part to hand out.
@@ -167,4 +212,15 @@ impl State {
             }
         }
     }
+}
+
+/// Whether the stored block that `bytes` start with is the last, and its length. It is `None` if they start with
+/// anything else, or are too few.
+fn stored(bytes: &[u8]) -> Option<(bool, usize)>
+    ensures { specs.Opens bytes.now result }
+{
+    let (head, _) = bytes.split_first_chunk::<5>()?;
+    let len = head[1] as usize + 256 * head[2] as usize;
+    let check = head[3] as usize + 256 * head[4] as usize;
+    if head[0] % 8 < 2 && len + check == 0xffff { Some((head[0] % 2 == 1, len)) } else { None }
 }

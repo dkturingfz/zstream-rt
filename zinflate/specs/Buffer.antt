@@ -1,16 +1,19 @@
 -- The bits that were loaded and not yet taken, and how they join with the bytes to come.
 
+from native.List use lengths
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.format.specs.Bits use bits, from_lsb, lsb
 from Rattle.format.specs.Huffman use word
 from Rattle.lemmas.specs.Base use
-    List, ap, append_assoc, get_or, inl, inr, length, length-append, none, none-ne-some, pred, refl, some, some-injective, suc, sym, take,
-    take_at, zero, Option, [], ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
+    List, ap, append_assoc, get_or, inl, inr, length, length-append, none, none-ne-some, pred, refl, some,
+    some-injective, suc, sym, take, take_at, zero, Option, [], ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
 from Rattle.lemmas.specs.BitLaws use
     IsBits, append-IsBits, bits-bits, from_lsb-lsb, length-bits, length-lsb, lsb-IsBits, lsb-append, lsb-mod, lsb_joined
 from Rattle.lemmas.specs.Chained.Huffman use decode, decode_from, follows, or_else, words
-from Rattle.lemmas.specs.HuffmanLaws use Code, Has, Starts, decode_is, decode_no, follows_was, get_or-words, length-words
+from Rattle.lemmas.specs.HuffmanLaws use
+    Code, Has, Starts, decode_is, decode_no, follows_was, get_or-words, length-words
 from Rattle.lemmas.specs.Look use At, At-lsb, length-word
+from Rattle.lemmas.specs.Paste use paste
 
 -- the bits to come, of which c are in w
 abbrev pub ahead : (w c : ℕ) (rest : List ℕ) → List ℕ
@@ -145,3 +148,8 @@ mod _ (ls : List ℕ) (code : Code ls) (w c : ℕ) (rest : List ℕ) where
         | inl h ↦ let far : c < l = f v l (start v r s h) in absurd omega
         | inr h ↦ omega (length-ahead w c rest)
       ]
+
+pub length-paste : (at : ℕ) (whole part : List ℕ)
+    → at + length part ≤ length whole
+    → length (paste at whole part) ≡ length whole
+length-paste at whole part h = omega lengths

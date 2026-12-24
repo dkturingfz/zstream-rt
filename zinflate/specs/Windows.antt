@@ -2,7 +2,8 @@
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.lemmas.specs.Base use
-    List, ap, drop, drop_at, append_assoc, inl, inr, length, length-drop, length-take, refl, subst, sym, take, take_at, ◌++◌, ◌∙◌, ◌≡◌, ◌⊎◌
+    List, ap, drop, drop_at, append_assoc, inl, inr, length, length-drop, length-take, refl, subst, sym, take, take_at,
+    ◌++◌, ◌∙◌, ◌≡◌, ◌⊎◌
 from Rattle.lemmas.specs.Paste use paste, take-paste_below
 from Rattle.zinflate.specs.Feeding use sends, slides
 from Rattle.zinflate.specs.Moves use Loaded
@@ -26,7 +27,7 @@ in_window w n s = record {
   lengths = s.lengths; window = w; end = n; sent = n;
 }
 
-suits_window : (m : Mode) (w : List ℕ) (n : ℕ) (s : State) → n + 258 ≤ 163840 → Suits m s → Suits m (in_window w n s)
+suits_window : (m : Mode) (w : List ℕ) (n : ℕ) (s : State) → n + 258 ≤ length w → Suits m s → Suits m (in_window w n s)
 suits_window Mode.Head w n s room h = h
 suits_window Mode.StoredLen w n s room h = h
 suits_window (Mode.StoredCheck x) w n s room h = h
@@ -70,36 +71,36 @@ pub sends_paste : (s : State) (out : List ℕ) (wrote : ℕ) (n : ℕ)
 sends_paste s out wrote n fine inside less all =
     let part = take n (drop s.sent s.window) in
     let long : length part ≡ n =
-      omega (length-take n (drop s.sent s.window), length-drop s.sent s.window, fine.sizes, fine.inside, less) in
+      omega (length-take n (drop s.sent s.window), length-drop s.sent s.window, fine.inside, less) in
     sends s out wrote (paste wrote out part) n fine inside less all
       (take-paste_below wrote out part (omega (long, inside)) wrote omega)
       (ap (λ k. take k (drop wrote (paste wrote out part))) (sym long) ∙ paste_after wrote out part (omega (long, inside)))
 
-pub slides_moved : (s : State) (w : List ℕ)
+pub slides_moved : (s : State) (w : List ℕ) (k count : ℕ)
     → Fine s
     → s.sent ≡ s.end
-    → 163840 < s.end + 258
-    → length w ≡ 163840
-    → take 32768 w ≡ take 32768 (drop (s.end - 32768) s.window)
-    → Slides s (in_window w 32768 s)
-slides_moved s w fine sent full long kept =
-    slides s (in_window w 32768 s) fine sent full (sym (place_window s.mode w 32768 s)) refl (refl, refl) kept
+    → k ≤ s.end × ((32768 ≤ k) ⊎ (k ≡ s.end))
+    → k + count ≤ length w × 258 ≤ count
+    → take k w ≡ take k (drop (s.end - k) s.window)
+    → Slides s (in_window w k s) count
+slides_moved s w k count fine sent far room kept =
+    slides s (in_window w k s) k count fine sent far (refl, sym (place_window s.mode w k s)) refl (refl, refl) kept room.0
       (record {
         clean = fine.clean;
-        loaded = subst (λ p. Loaded p s.bits.word s.bits.count) (place_window s.mode w 32768 s) fine.loaded;
-        sizes = (long, fine.sizes.1, fine.sizes.2);
-        inside = (omega, omega);
-        suits = suits_window s.mode w 32768 s omega fine.suits;
+        loaded = subst (λ p. Loaded p s.bits.word s.bits.count) (place_window s.mode w k s) fine.loaded;
+        sizes = fine.sizes;
+        inside = (omega, omega room);
+        suits = suits_window s.mode w k s (omega room) fine.suits;
       })
 
-pub slides_none : (s : State) → Fine s → s.sent ≡ s.end → s.end + 258 ≤ 163840 → Slides s s
-slides_none s fine sent room = record { fine = fine; room = room; sent = sent; same = λ rest. refl; }
+pub slides_none : (s : State) (count : ℕ) → Fine s → s.sent ≡ s.end → s.end + count ≤ length s.window → Slides s s count
+slides_none s count fine sent room = record { fine = fine; mode = refl; room = room; sent = sent; same = λ rest. refl; }
 
 pub starts_fine : (s : State)
     → s.mode ≡ Mode.Head
     → s.bits.word ≡ 0 × s.bits.count ≡ 0
     → s.end ≡ 0 × s.sent ≡ 0
-    → length s.window ≡ 163840 × length s.given ≡ 19 × length s.lengths ≡ 316
+    → length s.given ≡ 19 × length s.lengths ≡ 316
     → Fine s
 starts_fine s head clear empty sizes = record {
   clean = rw (clear.0, clear.1) omega;
@@ -110,17 +111,17 @@ starts_fine s head clear empty sizes = record {
 }
 
 -- what `slide` moves to the front
-pub moved_front : (old new : List ℕ) (a b : ℕ) (rest : List ℕ)
-    → b ≡ a + 32768
+pub moved_front : (old new : List ℕ) (a b k : ℕ) (rest : List ℕ)
+    → b ≡ a + k
     → b ≤ length old
     → new ≡ take 0 old ++ (take (b - a) (drop a old) ++ rest)
-    → take 32768 new ≡ take 32768 (drop a old)
-moved_front old new a b rest far fits is =
+    → take k new ≡ take k (drop a old)
+moved_front old new a b k rest far fits is =
     let part = take (b - a) (drop a old) in
-    let long : length part ≡ 32768 = omega (length-take (b - a) (drop a old), length-drop a old, far, fits) in
-    ap (take 32768) is
-    ∙ take_at part rest 32768 long
-    ∙ ap (λ n. take n (drop a old)) {x = b - a} {y = 32768} (omega far)
+    let long : length part ≡ k = omega (length-take (b - a) (drop a old), length-drop a old, far, fits) in
+    ap (take k) is
+    ∙ take_at part rest k long
+    ∙ ap (λ n. take n (drop a old)) {x = b - a} {y = k} (omega far)
 
 abbrev pub is_done : Mode → ℕ
 is_done Mode.Done = 1

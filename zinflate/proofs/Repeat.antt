@@ -7,19 +7,18 @@ from Rattle.zinflate.crate.needs use
     decode-impl-State-repeat-number-extra-requires-clause-few-goal, decode-impl-State-repeat-returns-else-number-goal,
     decode-impl-State-repeat-returns-goal, decode-impl-State-repeat-returns-then-n-total-goal,
     decode-impl-State-repeat-set_codes-requires-clause-short-goal
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.common.types use code-Code as Code
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌
 from Rattle.lemmas.specs.Base use
-    Bool, List, [], ap, append-nil, false, get_elem?, get_or, get_or-take, replicate-zero, inl, inr, length, length-set, length-take, none, refl, replicate, set, some, subst, sym, take, true, ◌++◌, ◌∙◌, ◌≡◌, ◌≢◌, ◌⊎◌
-from Rattle.lemmas.specs.Chained.Bits use pick
+    Bool, List, [], ap, append-nil, false, get_elem?, get_or, get_or-take, replicate-zero, inl, inr, length, length-set,
+    length-take, none, refl, replicate, set, some, subst, sym, take, true, ◌++◌, ◌∙◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from Rattle.lemmas.specs.Chained.Deflate use run_extra, run_least, run_value
 from Rattle.lemmas.specs.HeaderLaws use AllLe, run_short
 from Rattle.lemmas.specs.Ops use read
 from Rattle.lemmas.specs.TableLaws use run_of_16, run_of_17, run_of_18, run_of_length
 from Rattle.lemmas.specs.Words use pick_no, pick_yes
-from Rattle.zinflate.specs.Arms use eq_or, fill_more, other_codes, repeat_few, repeat_last, repeat_more, repeat_no, repeat_short, to
-from Rattle.zinflate.specs.State use Fine, Sizes, Steps, Suits, Takes, TakesNumber
-from Rattle.zinflate.types use decode-Flow as Flow, decode-Mode as Mode, decode-State as State
+from Rattle.zinflate.specs.Arms use
+    eq_or, fill_more, other_codes, repeat_few, repeat_last, repeat_more, repeat_no, repeat_short
+from Rattle.zinflate.specs.State use Suits, Takes, TakesNumber
 
 -- how many bits follow the symbol k, and the least that it stands for
 abbrev Row : (k least bits : ℕ) → Type 0
@@ -102,7 +101,7 @@ decode-impl-State-repeat-returns-then-n-total known =
 
 pub decode-impl-State-repeat-loop-i-init {𝓁} : decode-impl-State-repeat-loop-i-init-goal {𝓁}
 decode-impl-State-repeat-loop-i-init known =
-    ((omega, omega), known.requires.fine.0.sizes.2,
+    ((omega, omega), known.requires.fine.0.sizes.1,
       sym (append-nil (take known.args.filled known.args.self.old.lengths))
       ∙ ap (λ r. take known.args.filled known.args.self.old.lengths ++ r)
           (sym (ap (λ n. replicate n known.if-symbol-lt16.length) (omega) ∙ replicate-zero known.if-symbol-lt16.length)))

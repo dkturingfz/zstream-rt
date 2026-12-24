@@ -5,8 +5,9 @@ from Rattle.format.specs.Bits use bits, from_lsb, lsb
 from Rattle.format.specs.Deflate use inflate
 from Rattle.format.specs.Parser use and_then
 from Rattle.lemmas.specs.Base use
-    Bool, List, [], ap, append-nil, append_assoc, append_snoc, drop, drop-drop, drop_all, drop_at, get_elem?, inl, inr, length, length-append, length-drop, mod-eq_of_lt,
-    none, refl, some, suc, sym, take, take-append-drop, zero, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
+    Bool, List, [], ap, append-nil, append_assoc, append_snoc, drop, drop-drop, drop_all, drop_at, get_elem?, inl, inr,
+    length, length-append, length-drop, mod-eq_of_lt, none, refl, some, suc, sym, take, take-append-drop, zero, ◌++◌,
+    ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
 from Rattle.lemmas.specs.BitLaws use from_lsb-lsb
 from Rattle.lemmas.specs.Chained.Bits use bytes_of, with_bits
 from Rattle.lemmas.specs.Chained.Deflate use Decoded
@@ -146,19 +147,22 @@ future_sends p out sent n w c rest h inside = go (resume p out (ahead w c rest))
 -- Output that was handed out matters only as far as a match reaches back.
 pub future_slides : (p : Place) (pre base : List ℕ) (w c : ℕ) (rest : List ℕ)
     → Resumable p
-    → 32768 ≤ length base
+    → (32768 ≤ length base) ⊎ (length pre ≡ 0)
     → future p (pre ++ base) (length (pre ++ base)) w c rest ≡ future p base (length base) w c rest
 unfolding and_then
-future_slides p pre base w c rest h far =
-    go _ _ (resume_rel pre base (ahead w c rest) (ahead-IsBits w c rest) (inr far) p h)
+future_slides p [] base w c rest h far = refl
+future_slides p (x ∷ xs) base w c rest h (inr z) = absurd (omega z)
+future_slides p (x ∷ xs) base w c rest h (inl far) =
+    let pre = x ∷ xs in
+    go pre _ _ (resume_rel pre base (ahead w c rest) (ahead-IsBits w c rest) (inr far) p h)
   where
-    go : (x y : Decoded)
+    go : (pre : List ℕ) (x y : Decoded)
         → Shifts pre base (length (ahead w c rest)) x y
         → in_bytes (length (pre ++ base)) rest x ≡ in_bytes (length base) rest y
-    go none none s = refl
-    go none (some q) s = absurd s
-    go (some p) none s = absurd s
-    go (some (o, r)) (some (o', r')) s =
+    go pre none none s = refl
+    go pre none (some q) s = absurd s
+    go pre (some p) none s = absurd s
+    go pre (some (o, r)) (some (o', r')) s =
         (λ i. some (outs i, drop (length rest - length (s.2 i) / 8) rest))
       where
         outs : drop (length (pre ++ base)) o ≡ drop (length base) o'

@@ -132,7 +132,7 @@ Codes s = Filled Kind.Main s.main × Filled Kind.Back s.back
 
 -- There is room for a match.
 abbrev pub Room : State → Type 0
-Room s = s.end + 258 ≤ 163840
+Room s = s.end + 258 ≤ length s.window
 
 abbrev pub Suits : Mode → State → Type 0
 Suits Mode.StoredLen s = s.bits.count % 8 ≡ 0
@@ -153,8 +153,8 @@ Suits _ s = Unit {0}
 pub record Fine (s : State) : Type 0 where
   pub clean : IsClean s.bits
   pub loaded : Loaded (place s) s.bits.word s.bits.count
-  pub sizes : length s.window ≡ 163840 × length s.given ≡ 19 × length s.lengths ≡ 316
-  pub inside : s.sent ≤ s.end × s.end ≤ 163840
+  pub sizes : length s.given ≡ 19 × length s.lengths ≡ 316
+  pub inside : s.sent ≤ s.end × s.end ≤ length s.window
   pub suits : Suits s.mode s
 
 -- how many turns a mode may take without a bit
@@ -179,13 +179,14 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) where
     pub fine : Fine s'
     pub range : at ≤ at' × at' ≤ length input
     pub sent : s'.sent ≡ s.sent × s.end ≤ s'.end
+    pub size : length s'.window ≡ length s.window
     pub same : (more : List ℕ)
         → rest_of s (coming s.bits (drop at input ++ more)) ≡ rest_of s' (coming s'.bits (drop at' input ++ more))
 
   abbrev pub Ends : Flow → Type 0
   Ends Flow.Go = Unit {0}
   Ends Flow.Short = at' ≡ length input × Waits (place s') s'.bits.word s'.bits.count
-  Ends Flow.Full = 163840 < s'.end + 258
+  Ends Flow.Full = length s'.window < s'.end + 258
   Ends Flow.Stop = (s'.mode ≡ Mode.Done) ⊎ (s'.mode ≡ Mode.Bad)
 
   abbrev pub Less : Flow → Type 0
@@ -236,9 +237,10 @@ pub record Sends (s s' : State) (out : List ℕ) (wrote : ℕ) (out' : List ℕ)
   pub before : take wrote out' ≡ take wrote out
   pub same : (rest : List ℕ) → future s rest ≡ prepend (take n (drop wrote out')) (future s' rest)
 
-pub record Slides (s s' : State) : Type 0 where
+pub record Slides (s s' : State) (count : ℕ) : Type 0 where
   pub fine : Fine s'
-  pub room : Room s'
+  pub mode : s'.mode ≡ s.mode
+  pub room : s'.end + count ≤ length s'.window
   pub sent : s'.sent ≡ s'.end
   pub same : (rest : List ℕ) → future s rest ≡ future s' rest
 
