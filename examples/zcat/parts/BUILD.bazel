@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "parts",
+    deps = [
+        "@rattle//examples/zlib/format",
+        "@rattle//library/std",
+        "@zstream//unzlib",
+        "@zstream//zinflate",
+    ],
+)

@@ -1,0 +1,62 @@
+-- What two calls of `feed` say together, for either decoder
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌
+from Rattle.format.specs.Parser use and_then
+from Rattle.parts.specs use Decoder, Decodes
+from Rattle.zinflate.specs use prepend
+from Rattle.zinflate.specs.Moves use prepend_twice
+from RattleGenerated.Prelude use None, Some
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub append_nothing : (xs : List ℕ) → xs ++ [] ≡ xs
+append_nothing [] = refl
+append_nothing (x ∷ xs) = ap (x ∷◌) (append_nothing xs)
+
+pub drop_all : (n : ℕ) (xs : List ℕ) → n ≡ length xs → drop n xs ≡ []
+drop_all n xs is = ap (λ m. drop m xs) is ∙ all xs where
+  all : (xs : List ℕ) → drop (length xs) xs ≡ []
+  all [] = refl
+  all (_ ∷ xs) = all xs
+
+take_all : (xs : List ℕ) → take (length xs) xs ≡ xs
+take_all [] = refl
+take_all (x ∷ xs) = ap (x ∷◌) (take_all xs)
+
+pub take_both : (n : ℕ) (xs ys : List ℕ) → take (length xs + n) (xs ++ ys) ≡ xs ++ take n ys
+take_both n [] ys = ap (λ m. take m ys) {x = 0 + n} {y = n} omega
+take_both n (x ∷ xs) ys =
+    ap (λ m. take m (x ∷ xs ++ ys)) {x = suc (length xs) + n} {y = suc (length xs + n)} omega
+    ∙ ap (x ∷◌) (take_both n xs ys)
+
+-- The reference gives the first `n` bytes of `out`, and then what `rest` makes of `tail`.
+mod _ (reference rest : Decoder) (input tail out : List ℕ) (n : ℕ)
+    (is : reference input ≡ prepend (take n out) (rest tail)) where
+  pub is_done : ((left : List ℕ) → rest left ≡ some ([], left)) → Decodes reference input out (Some n)
+  unfolding and_then
+  is_done done = (tail, is ∙ ap (prepend (take n out)) (done tail) ∙ ap (λ xs. some (xs, tail)) (append_nothing _))
+
+  pub fails : rest tail ≡ none → Decodes reference input out None
+  unfolding and_then
+  fails none_left = inl (is ∙ ap (prepend (take n out)) none_left)
+
+  pub is_full : n ≡ length out → Decodes reference input out None
+  is_full full = inr (rest tail, is ∙ ap (λ xs. prepend xs (rest tail)) (ap (λ m. take m out) full ∙ take_all out))
+
+mod _ (reference middle rest : Decoder) (first second front back : List ℕ) (n r m : ℕ) where
+  pub joins : ((more : List ℕ) → reference (first ++ more) ≡ prepend front (middle (drop n first ++ more)))
+      → n ≡ length first
+      → ((more : List ℕ) → middle (second ++ more) ≡ prepend (take m back) (rest (drop r second ++ more)))
+      → reference (first ++ second) ≡ prepend (take (length front + m) (front ++ back)) (rest (drop r second))
+  joins one all_read two =
+      one second
+      ∙ ap (prepend front)
+          (ap (λ xs. middle (xs ++ second)) (drop_all n first all_read)
+            ∙ ap middle (sym (append_nothing second))
+            ∙ two []
+            ∙ ap (λ xs. prepend (take m back) (rest xs)) (append_nothing (drop r second)))
+      ∙ prepend_twice front (take m back) _
+      ∙ ap (λ xs. prepend xs (rest (drop r second))) (sym (take_both m front back))

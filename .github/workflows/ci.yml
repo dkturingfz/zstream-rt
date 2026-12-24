@@ -96,7 +96,7 @@ jobs:
 
       - name: Check the proofs, and build the program
         working-directory: examples/zcat
-        run: bazelisk build //:zcat
+        run: bazelisk build //:zcat //parts
 
       - name: Compare with gzip
         working-directory: examples/zcat

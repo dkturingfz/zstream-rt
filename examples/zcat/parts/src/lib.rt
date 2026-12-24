@@ -1,0 +1,42 @@
+//! Decodes a stream that comes in two parts, with nothing but the contracts of `zinflate` and `unzlib`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use unzlib::Unzlib;
+use zinflate::{Inflate, Status};
+
+ghost { from Rattle.format.specs.Deflate use inflate };
+ghost { from Rattle.format.specs.Zlib use stream };
+
+/// How long the output is, or `None` if the stream is invalid, too short or too long for `out`.
+pub fn raw(first: &[u8], second: &[u8], out: &mut [u8]) -> Option<usize>
+    ensures { specs.Decodes inflate (first.now ++ second.now) out.new result }
+{
+    let mut decoder = Inflate::new();
+    let start = decoder.feed(first, out);
+    match start.status {
+        Status::Done => Some(start.wrote),
+        Status::NeedInput => {
+            let end = decoder.feed(second, out.split_at_mut(start.wrote).1);
+            if let Status::Done = end.status { Some(start.wrote + end.wrote) } else { None }
+        }
+        _ => None,
+    }
+}
+
+/// The same for the zlib format
+pub fn zlib(first: &[u8], second: &[u8], out: &mut [u8]) -> Option<usize>
+    ensures { specs.Decodes stream (first.now ++ second.now) out.new result }
+{
+    let mut decoder = Unzlib::new();
+    let start = decoder.feed(first, out);
+    match start.status {
+        Status::Done => Some(start.wrote),
+        Status::NeedInput => {
+            let end = decoder.feed(second, out.split_at_mut(start.wrote).1);
+            if let Status::Done = end.status { Some(start.wrote + end.wrote) } else { None }
+        }
+        _ => None,
+    }
+}

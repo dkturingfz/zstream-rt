@@ -1,0 +1,141 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Joining
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.format.specs.Deflate use inflate
+from Rattle.format.specs.Zlib use stream
+from Rattle.parts.crate.needs use raw-needs, zlib-needs
+from Rattle.parts.crate.proofs.Joining use drop_all, fails, is_done, is_full, joins
+from Rattle.parts.specs use Decodes
+from Rattle.zinflate.specs use prepend
+from RattleGenerated.Prelude use Some
+from native.List use drop, length, length-append, length-drop, length-take
+from std.List use List, ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub raw {𝓁} : raw-needs {𝓁}
+raw = record {
+  split_at_mut-requires = λ known. known.feed-start.ensures.wrote;
+  overflow_add-result = λ known.
+      omega (known.feed-start.ensures.wrote, known.feed-end.ensures.wrote, known.borrow-feed.length,
+        known.borrow-feed-in-NeedInput.length,
+        ap length known.split_at_mut.ensures.rest ∙ length-drop known.feed-start.result.wrote known.borrow-feed.new,
+        known.ranges.out-length);
+  returns = λ known.
+      let first = known.args.first.now in
+      let second = known.args.second.now in
+      let input = first ++ second in
+      let out = known.borrow-feed.new in
+      let status = known.feed-start.ensures.status in
+      let starts = λ (more : List ℕ). sym (known.new-decoder.ensures.value (first ++ more))
+          ∙ known.feed-start.ensures.same more in
+      let middle = known.borrow-feed-2.new in
+      let left = drop known.feed-start.result.read first ++ second in
+      let wrote = known.feed-start.result.wrote in
+      rw known.end-out (elim known.match-status.branch [
+        | inl way ↦ rw (way.value-is, way.out-is)
+            (is_done inflate middle input left out wrote (starts second)
+              (rw way.in-Done.is at status))
+        | inr (inl way) ↦
+            let front = way.split_at_mut.result.0.old in
+            let back = way.borrow-feed-in-NeedInput.new in
+            let rest = way.borrow-feed-in-NeedInput-2.new in
+            let read = way.feed-end.result.read in
+            let tail = drop read second in
+            let n = length front + way.feed-end.result.wrote in
+            let long = ap length way.split_at_mut.ensures.front ∙ length-take wrote known.borrow-feed.new in
+            let is_out : way.borrow-split_at_mut.new ≡ front ++ back =
+              way.split_at_mut.ensures.writes_back ∙ (λ i. way.end-value.0 i ++ way.end-value.1.0 i) in
+            let both = joins inflate middle rest first second front back known.feed-start.result.read read
+                way.feed-end.result.wrote
+                (λ more. starts more
+                  ∙ ap (λ xs. prepend xs (middle (drop known.feed-start.result.read first ++ more)))
+                      (sym way.split_at_mut.ensures.front))
+                (rw way.in-NeedInput.is at status).0 way.feed-end.ensures.same in
+            let ends = way.feed-end.ensures.status in
+            rw (way.value-is, way.out-is, is_out) (elim way.after-match-status.branch [
+              | inl end ↦ rw end.value-is
+                  (subst (λ start. Decodes inflate input (front ++ back) (Some (start + way.feed-end.result.wrote)))
+                    (omega (long, known.feed-start.ensures.wrote))
+                    (is_done inflate rest input tail (front ++ back) n both (rw end.in-Done-status.is at ends)))
+              | inr end ↦ rw end.value-is (elim end.in_default.is [
+                  | inl h ↦
+                      let (all_read, none_left) = rw h.is at ends in
+                      fails inflate rest input tail (front ++ back) n both
+                        (ap rest (drop_all read second all_read) ∙ none_left)
+                  | inr (inl h) ↦ is_full inflate rest input tail (front ++ back) n both
+                      (omega (rw h.is at ends, length-append front back))
+                  | inr (inr h) ↦ fails inflate rest input tail (front ++ back) n both ((rw h.is at ends) _)
+                ])
+            ])
+        | inr (inr way) ↦ rw (way.value-is, way.out-is) (elim way.in_default-status.is [
+            | inl h ↦ is_full inflate middle input left out wrote (starts second) (rw h.is at status)
+            | inr h ↦ fails inflate middle input left out wrote (starts second) ((rw h.is at status) _)
+          ])
+      ]);
+}
+
+pub zlib {𝓁} : zlib-needs {𝓁}
+zlib = record {
+  split_at_mut-requires = λ known. known.feed-start.ensures.wrote;
+  overflow_add-result = λ known.
+      omega (known.feed-start.ensures.wrote, known.feed-end.ensures.wrote, known.borrow-feed.length,
+        known.borrow-feed-in-NeedInput.length,
+        ap length known.split_at_mut.ensures.rest ∙ length-drop known.feed-start.result.wrote known.borrow-feed.new,
+        known.ranges.out-length);
+  returns = λ known.
+      let first = known.args.first.now in
+      let second = known.args.second.now in
+      let input = first ++ second in
+      let out = known.borrow-feed.new in
+      let status = known.feed-start.ensures.status in
+      let starts = λ (more : List ℕ). sym (known.new-decoder.ensures.value (first ++ more))
+          ∙ known.feed-start.ensures.same more in
+      let middle = known.borrow-feed-2.new in
+      let left = drop known.feed-start.result.read first ++ second in
+      let wrote = known.feed-start.result.wrote in
+      rw known.end-out (elim known.match-status.branch [
+        | inl way ↦ rw (way.value-is, way.out-is)
+            (is_done stream middle input left out wrote (starts second)
+              (rw way.in-Done.is at status))
+        | inr (inl way) ↦
+            let front = way.split_at_mut.result.0.old in
+            let back = way.borrow-feed-in-NeedInput.new in
+            let rest = way.borrow-feed-in-NeedInput-2.new in
+            let read = way.feed-end.result.read in
+            let tail = drop read second in
+            let n = length front + way.feed-end.result.wrote in
+            let long = ap length way.split_at_mut.ensures.front ∙ length-take wrote known.borrow-feed.new in
+            let is_out : way.borrow-split_at_mut.new ≡ front ++ back =
+              way.split_at_mut.ensures.writes_back ∙ (λ i. way.end-value.0 i ++ way.end-value.1.0 i) in
+            let both = joins stream middle rest first second front back known.feed-start.result.read read
+                way.feed-end.result.wrote
+                (λ more. starts more
+                  ∙ ap (λ xs. prepend xs (middle (drop known.feed-start.result.read first ++ more)))
+                      (sym way.split_at_mut.ensures.front))
+                (rw way.in-NeedInput.is at status).0 way.feed-end.ensures.same in
+            let ends = way.feed-end.ensures.status in
+            rw (way.value-is, way.out-is, is_out) (elim way.after-match-status.branch [
+              | inl end ↦ rw end.value-is
+                  (subst (λ start. Decodes stream input (front ++ back) (Some (start + way.feed-end.result.wrote)))
+                    (omega (long, known.feed-start.ensures.wrote))
+                    (is_done stream rest input tail (front ++ back) n both (rw end.in-Done-status.is at ends)))
+              | inr end ↦ rw end.value-is (elim end.in_default.is [
+                  | inl h ↦
+                      let (all_read, none_left) = rw h.is at ends in
+                      fails stream rest input tail (front ++ back) n both
+                        (ap rest (drop_all read second all_read) ∙ none_left)
+                  | inr (inl h) ↦ is_full stream rest input tail (front ++ back) n both
+                      (omega (rw h.is at ends, length-append front back))
+                  | inr (inr h) ↦ fails stream rest input tail (front ++ back) n both ((rw h.is at ends) _)
+                ])
+            ])
+        | inr (inr way) ↦ rw (way.value-is, way.out-is) (elim way.in_default-status.is [
+            | inl h ↦ is_full stream middle input left out wrote (starts second) (rw h.is at status)
+            | inr h ↦ fails stream middle input left out wrote (starts second) ((rw h.is at status) _)
+          ])
+      ]);
+}

@@ -1,0 +1,20 @@
+-- What it means to decode a whole stream into `out`, by a reference that gives the output and the bytes after it.
+
+from Prim.Native.Nat use ℕ
+from Rattle.zinflate.specs use prepend
+from RattleGenerated.Prelude use None, Option as Maybe, Some
+from native.List use take
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub Decoder : Type 0
+Decoder = List ℕ → Option (List ℕ × List ℕ)
+
+abbrev pub Decodes : (reference : Decoder) (input out : List ℕ) → Maybe ℕ → Type 0
+Decodes reference input out (Some n) = (left : List ℕ) × (reference input ≡ some (take n out, left))
+Decodes reference input out None =
+    (reference input ≡ none)
+    -- or the output starts with all of `out`, and there was no room to tell whether it goes on
+    ⊎ ((rest : Option (List ℕ × List ℕ)) × (reference input ≡ prepend out rest))

@@ -67,9 +67,12 @@ that you need:
 - `proofs` are about 240 lines. `Goes` in `specs` is what each loop keeps, and `proofs/Calls.antt` has the steps. To write
   to something else than a descriptor, replace those.
 
+`parts`, in the same module, does so with `//zinflate` and `//unzlib`. It is smaller: it decodes a stream that comes in
+two parts, and proves that the result is the reference's for both together.
+
 In that folder:
 
-    bazel build //:zcat
+    bazel build //:zcat //parts
     python3 check.py bazel-bin/zcat
 
 ## Many members
