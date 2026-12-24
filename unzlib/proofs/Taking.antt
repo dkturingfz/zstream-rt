@@ -5,9 +5,8 @@ mod Taking ⦃this_target : ThisTarget⦄ where
 from Rattle.unzlib.crate.needs use
     impl-State-byte-returns-goal, impl-State-byte-overflow_mul-at-goal, impl-State-byte-overflow_sub-at-goal,
     impl-State-byte-overflow_shr-value-goal, impl-State-byte-overflow_add-mode-goal, impl-Unzlib-new-returns-goal,
-        impl-Unzlib-reset-returns-goal,
-    impl-Unzlib-new-invariant_of-result-goal
-from Rattle.lemmas.specs.Base use ap, inl, inr, subst, sym, ◌∙◌, ◌⊎◌
+    impl-Unzlib-reset-returns-goal, impl-Unzlib-new-invariant_of-result-goal
+from Rattle.lemmas.specs.Base use ap, inl, inr, subst, sym, ◌∙◌
 from Rattle.unzlib.specs.Rest use byte_of, cmf_is
 from Rattle.unzlib.specs.State use IsByte, Suits
 from Rattle.unzlib.specs.Taking use

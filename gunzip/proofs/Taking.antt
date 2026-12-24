@@ -4,8 +4,9 @@ mod Taking ⦃this_target : ThisTarget⦄ where
 
 from Rattle.gunzip.crate.needs use
     fits-returns-goal, impl-Gunzip-is_complete-returns-clause-no-goal, impl-Gunzip-is_complete-returns-clause-yes-goal,
-    impl-Gunzip-new-returns-goal, impl-Gunzip-reset-returns-goal, impl-State-after_comment-returns-goal, impl-State-after_extra-returns-goal,
-    impl-State-after_name-returns-goal, impl-State-byte-returns-goal, impl-State-start_body-returns-goal
+    impl-Gunzip-new-returns-goal, impl-Gunzip-reset-returns-goal, impl-State-after_comment-returns-goal,
+    impl-State-after_extra-returns-goal, impl-State-after_name-returns-goal, impl-State-byte-returns-goal,
+    impl-State-start_body-returns-goal
 from Prim.Native.Nat use bit_xor, ℕ, ◌%◌
 from Rattle.crc32.specs use ones, run
 from Rattle.format.specs.Parser use if◌then◌else◌, ◌<?◌
