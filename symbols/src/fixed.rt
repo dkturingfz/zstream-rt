@@ -9,7 +9,7 @@ use crate::tables::{DISTANCE_BASES, DISTANCE_EXTRAS, LENGTH_BASES, LENGTH_EXTRAS
 use common::Code;
 
 /// The code of the literals and lengths, and that of the distances
-pub const CODES: [Code; 2] = {
+pub static CODES: [Code; 2] = {
     let mut codes = [Code {
         lengths: [8; 288],
         symbols: 288,

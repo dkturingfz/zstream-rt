@@ -316,8 +316,7 @@ impl Tables {
         ensures ready { specs.IsFixed self.new }
     {
         self.grow(0);
-        let [main, back] = CODES;
-        self.main.load(main, &ENTRIES[0], 9);
-        self.back.load(back, &ENTRIES[1], 7);
+        self.main.load(&CODES[0], &ENTRIES[0], 9);
+        self.back.load(&CODES[1], &ENTRIES[1], 7);
     }
 }

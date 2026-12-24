@@ -194,14 +194,12 @@ EntriesOf ls ds (t ∷ (u ∷ [])) =
     ((i : ℕ) → i < 512 → is_entry ls t i ≡ true) × ((i : ℕ) → i < 128 → is_distance ds u i ≡ true)
 EntriesOf ls ds _ = ⊥
 
-pub both_entries : (ls ds : List ℕ) (ts : List (List Step × List ℕ)) (t u : List Step × List ℕ)
-    → EntriesOf ls ds ts
-    → get_elem? ts 0 ≡ some t
-    → get_elem? ts 1 ≡ some u
-    → EntriesOf ls ds (t ∷ (u ∷ []))
-both_entries ls ds (a ∷ (b ∷ [])) t u h first second =
-    (subst (λ t. (i : ℕ) → i < 512 → is_entry ls t i ≡ true) (some-injective _ _ first) h.0,
-      subst (λ t. (i : ℕ) → i < 128 → is_distance ds t i ≡ true) (some-injective _ _ second) h.1)
-both_entries ls ds [] t u h first second = absurd h
-both_entries ls ds (a ∷ []) t u h first second = absurd h
-both_entries ls ds (a ∷ (b ∷ (c ∷ r))) t u h first second = absurd h
+pub two : {A : Type 0} (xs : List A) (a b : A)
+    → length xs ≡ 2
+    → get_elem? xs 0 ≡ some a
+    → get_elem? xs 1 ≡ some b
+    → xs ≡ a ∷ (b ∷ [])
+two (c ∷ (d ∷ [])) a b e first second = λ i. some-injective _ _ first i ∷ (some-injective _ _ second i ∷ [])
+two [] a b e first second = absurd omega
+two (c ∷ []) a b e first second = absurd omega
+two (c ∷ (d ∷ (f ∷ r))) a b e first second = absurd omega

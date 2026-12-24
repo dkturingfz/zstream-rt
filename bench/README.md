@@ -55,9 +55,9 @@ On small files, making the decoder and its tables takes much of the time. This i
 
 | Bytes | zstream | zstream, reused | zlib | zlib-rs | zlib-rs, native |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 200 | 1.7 | 1.6 | 1.8 | 1.4 | 1.4 |
-| 1000 | 2.8 | 2.7 | 3.4 | 2.7 | 2.7 |
-| 4000 | 4.6 | 4.5 | 8.2 | 6.1 | 6.0 |
+| 200 | 1.6 | 1.5 | 1.8 | 1.4 | 1.4 |
+| 1000 | 2.7 | 2.7 | 3.4 | 2.7 | 2.7 |
+| 4000 | 4.7 | 4.4 | 8.2 | 6.1 | 6.0 |
 | 16000 | 11.0 | 10.0 | 25.6 | 17.8 | 17.8 |
 
 From 2 KiB on the CRC uses no tables: each byte is added to four later ones, 32 at a time, by a sparse multiple of the
@@ -73,7 +73,7 @@ uses goes by the length of the code of its end, which tells how many symbols it 
 time, while there are as many. All this is from Rattle's `examples/zlib`, which decodes a whole stream at once. Here it
 stops before what it can't take whole, and the decoder goes on step by step until there is more. The header of a block's
 codes is taken at once too, if the input has it and eight bytes more. The tables of the fixed codes are made by the
-compiler and only copied, which takes a zlib stream of 20 bytes from 2.3 to 0.55 microseconds.
+compiler and only copied, which takes a zlib stream of 20 bytes from 2.3 to 0.44 microseconds.
 
 The first call decodes straight into `out`, and keeps only the last 32 KiB of it in a window, or nothing if the stream
 ends there. After that, output goes through the window and is handed out about every 16 KiB, while the caches still have

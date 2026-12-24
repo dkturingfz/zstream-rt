@@ -150,9 +150,9 @@ impl Table {
 
     /// Takes a code and its entries by `bits` bits.
     #[inline(always)]
-    pub fn load(&mut self, code: Code, entries: &([Step; 512], [u8; 512]), bits: usize)
+    pub fn load(&mut self, code: &Code, entries: &([Step; 512], [u8; 512]), bits: usize)
         requires room { bits ≤ 9 × specs.HasRoom self.old bits }
-        ensures same { (self.new.code ≡ code) × (self.new.bits ≡ bits) }
+        ensures same { (self.new.code ≡ code.now) × (self.new.bits ≡ bits) }
         ensures room { specs.HasRoom self.new bits }
         ensures lengths {
             (length self.new.steps ≡ length self.old.steps) × (length self.new.totals ≡ length self.old.totals)
@@ -163,7 +163,12 @@ impl Table {
               × (specs.total_at self.new.totals bits x ≡ specs.total_at entries.now.1 bits x)
         }
     {
-        self.code = code;
+        self.code.lengths = code.lengths;
+        self.code.symbols = code.symbols;
+        self.code.used = code.used;
+        self.code.first = code.first;
+        self.code.sorted = code.sorted;
+        self.code.words = code.words;
         self.bits = bits;
         let size = 1 << bits;
         let (steps, totals) = (entries.0.as_slice(), entries.1.as_slice());

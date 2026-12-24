@@ -20,7 +20,7 @@ from Rattle.symbols.types use symbols-Place as Place, table-Step as Step, table-
 from Rattle.lemmas.specs.Base use
     List, and_le_l, ap, append-nil, drop, drop-append-le, length-append, length-drop, take-append-le, cases_eq,
     get_elem?, get_or, inl, inr, le-leb, leb, length, lt-leb, mod-lt, ne_eqb, none, pow_pos, read_at, refl, some, split,
-    sym, take, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∙◌, ◌≡◌, ◌≢◌, ◌≤◌
+    sym, take, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∙◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.lemmas.specs.Chained.Bits use pick
 from Rattle.lemmas.specs.Chained.Deflate use Decoded
 from Rattle.lemmas.specs.HuffmanLaws use Code
@@ -147,15 +147,18 @@ mod _ (ls ds s out : List ℕ) where
                     refl;
           }
 
-      pub whole_goes :
-          position b + total ≤ length s * 8
-          → number step b.word ≤ length out
-          → from ls ds s (position b) out
-            ≡ from ls ds s (position b + total) (stepped step (number step b.word) out)
+      -- Literals may name any distance.
+      pub whole_goes : (d : ℕ)
+          → position b + total ≤ length s * 8
+          → (step.run ≡ 0) ⊎ ((d ≡ number step b.word) × number step b.word ≤ length out)
+          → from ls ds s (position b) out ≡ from ls ds s (position b + total) (stepped step d out)
       unfolding copy_back
-      whole_goes i g = elim (cases_eq step.run 0) [
+      whole_goes d i g = elim (cases_eq step.run 0) [
         | inl z ↦ last_whole.literal i z ∙ rw z refl
-        | inr h ↦ last_whole.near i h g ∙ rw ((copies h).1, append-nil) refl
+        | inr h ↦ elim g [
+          | inl z ↦ absurd (h z)
+          | inr near ↦ rw near.0 (last_whole.near i h near.1 ∙ rw ((copies h).1, append-nil) refl)
+        ]
       ]
 
     mod _ (c : Code ls) (long : 20 ≤ n)
@@ -262,7 +265,7 @@ mod _ (t : Tables) (s : List ℕ) (b : Bits) (out : List ℕ) where
   -- the fast loop's state
   abbrev pub Running : (n : ℕ) (window : List ℕ) → Place → Type 0
   Running n window p =
-      Goes t s 0 n b out window (p.bits, p.end) × Looked t.main s p × 128 < p.end
+      Goes t s 0 n b out window (p.bits, p.end) × Looked t.main s p
 
   pub running_on : {n m taken put : ℕ} {w w' : List ℕ} {p q : Place}
       → Running n w p
@@ -270,7 +273,7 @@ mod _ (t : Tables) (s : List ℕ) (b : Bits) (out : List ℕ) where
       → p.end + put ≤ length w'
       → Running m w' q
   running_on r v room =
-      ((v.reads, omega (r.0.1, v.bits), omega v.end, r.0.3 ∙ v.same), v.looked, omega (r.2, v.end))
+      ((v.reads, omega (r.0.1, v.bits), omega v.end, r.0.3 ∙ v.same), v.looked)
 
 -- ---- more input after it
 

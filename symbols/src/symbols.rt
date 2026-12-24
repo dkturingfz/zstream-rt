@@ -7,7 +7,7 @@
 use bytes::store16;
 use common::{Bits, SLACK, copy, copy_exact, copy_short};
 use crate::table::{NUMBER, Step, Table};
-use crate::tables::{AWAY, Tables, distances, lengths, literals};
+use crate::tables::{Tables, distances, lengths, literals};
 
 /// What a loop keeps at hand of a table.
 #[derive(Clone, Copy)]
@@ -83,7 +83,7 @@ fn whole(main: View<'_>, p: Place, window: &mut [u8]) -> Option<Place>
     requires filled { (ds : List ℕ) × specs.HasEntries main.table.now ds }
     requires looked { (input : List ℕ) × specs.Looked main.table.now input p }
     requires whole { p.total < 128 × 25 ≤ p.bits.count × p.bits.count < 64 }
-    requires room { 128 < p.end × p.end + 34 ≤ length window.old }
+    requires room { p.end + 34 ≤ length window.old }
     ensures kept { result ≡ None → window.new ≡ window.old }
     ensures moves {
         (ds input : List ℕ) (n : ℕ)
@@ -95,9 +95,13 @@ fn whole(main: View<'_>, p: Place, window: &mut [u8]) -> Option<Place>
 {
     let mut next = place(main, p.bits.skip(p.total), p.end);
     let step = &main.steps[p.at];
-    let distance = step.number(p.bits.word);
+    let mut distance = step.number(p.bits.word);
     if distance > p.end {
-        return None;
+        if step.run > 0 {
+            return None;
+        }
+        // Literals copy nothing, so they may do it from anywhere.
+        distance = p.end;
     }
     next.end = write(window, p.end, step, distance);
     Some(next)
@@ -142,7 +146,7 @@ fn fast(
     requires ready { specs.Ready tables.now }
     requires reads { (more : List ℕ) → specs.Reads (input.now ++ more) bits 12 }
     requires long { 8 ≤ length input.now × 322 ≤ length window.old }
-    requires end { 128 < end × end ≤ length window.old }
+    requires end { end ≤ length window.old }
     ensures { specs.Went tables.now input.now 0 0 bits (take end window.old) window.new result }
 {
     let (stop, last) = (input.len() - 8, window.len() - SLACK);
@@ -300,7 +304,7 @@ pub fn symbols(
         let Found::Entry(step, total) = find(tables, full) else { break };
         let Some(reached) = any(tables, full, step, total, window, end) else { break };
         (bits, end) = reached;
-        if input.len() - bits.next >= 8 && end > AWAY && window.len() - end >= SLACK {
+        if input.len() - bits.next >= 8 && window.len() - end >= SLACK {
             (bits, end) = fast(tables, input, bits, window, end);
         }
     }

@@ -4,7 +4,7 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod Symbols {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ◌*◌, ◌-◌, ◌<◌
+from Prim.Native.Nat use ◌*◌, ◌-◌
 from Prim.Native.Nat use ℕ
 from Rattle.common.specs.Reading use position
 from Rattle.symbols.crate.given {𝓁} use symbols-fast-given, symbols-symbols-given
@@ -15,11 +15,10 @@ from std.List use List, ◌++◌
 abbrev pub symbols-fast : symbols-fast-given
 symbols-fast = record {
   steps = λ now.
-      ((more : List ℕ)
-        → Goes now.tables.now (now.input.now ++ more) 0 12 now.args.bits (take now.args.end now.args.window.old)
-            now.window.old (now.p.bits, now.p.end)
-          × Looked now.tables.now.main (now.input.now ++ more) now.p)
-      × 128 < now.p.end;
+      (more : List ℕ)
+      → Goes now.tables.now (now.input.now ++ more) 0 12 now.args.bits (take now.args.end now.args.window.old)
+          now.window.old (now.p.bits, now.p.end)
+        × Looked now.tables.now.main (now.input.now ++ more) now.p;
   steps-measure = λ now. length now.window - now.p.end;
 }
 

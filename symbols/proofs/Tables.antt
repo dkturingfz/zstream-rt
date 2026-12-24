@@ -18,7 +18,7 @@ from Rattle.lemmas.specs.Limits use limit
 from Rattle.lemmas.specs.Ops use read
 from Rattle.symbols.crate.contracts {𝓁} use fixed-CODES-value, fixed-ENTRIES-value
 from Rattle.symbols.crate.proofs.Lemmas.Fixed use
-    CodesOf, EntriesOf, both_entries, canonical, entries, far_entries, is_distance, is_entry
+    CodesOf, EntriesOf, canonical, entries, far_entries, is_distance, is_entry, two
 use Rattle.symbols.crate.needs {𝓁} as needs
 
 pub tables-lengths-returns : needs.tables-lengths-returns-goal
@@ -106,15 +106,16 @@ mod _ where
 
 pub tables-impl-Tables-set_fixed-returns-clause-ready : needs.tables-impl-Tables-set_fixed-returns-clause-ready-goal
 tables-impl-Tables-set_fixed-returns-clause-ready k =
-    let (a, r) = k.take-main.result in
-    let (b, s) = k.take-back.result in
-    let all : fixed-CODES-value ≡ a ∷ (b ∷ []) =
-      sym k.open.ensures.value ∙ k.take-main.ensures.value ∙ ap (λ l. a ∷ l) (k.take-back.ensures.value
-        ∙ ap (λ l. b ∷ l) k.finish.ensures.value) in
-    let codes = subst (CodesOf fixed_lengths fixed_distances) all codes_right in
+    let a = k.element-value.value in
+    let b = k.element-value-3.value in
+    let codes =
+      subst (CodesOf fixed_lengths fixed_distances)
+        (two fixed-CODES-value a b refl k.element-value.is k.element-value-3.is) codes_right in
     let steps =
-      both_entries fixed_lengths fixed_distances fixed-ENTRIES-value k.element-value.value k.element-value-2.value
-        entries_right k.element-value.is k.element-value-2.is in
+      subst (EntriesOf fixed_lengths fixed_distances)
+        (two fixed-ENTRIES-value k.element-value-2.value k.element-value-4.value refl k.element-value-2.is
+          k.element-value-4.is)
+        entries_right in
     let main = k.load.ensures in
     let back = k.load-2.ensures in
     let mine : lengths_of k.borrow-load.new.code ≡ fixed_lengths = ap lengths_of main.same.0 ∙ codes.0.0 in
