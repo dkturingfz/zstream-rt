@@ -41,7 +41,9 @@ pub enum Mode {
 }
 
 /// The window that a decoder begins with, which is enough for a small stream and soon cleared
-pub const SMALL: usize = 1 << 15;
+pub const SMALL: usize = 1 << 13;
+/// What it becomes when that is full, before it is `WINDOW`
+pub const NEXT: usize = 1 << 15;
 /// Five times as far as a match can reach, so that what is kept moves to the start only once for 128 KiB of output
 pub const WINDOW: usize = 5 << 15;
 /// How much output there is to be before it is handed out, which is while the caches still have it

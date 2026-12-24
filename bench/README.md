@@ -36,22 +36,23 @@ The number in a name is the level. `members` is `source` as members of 65280 byt
 
 The machine is shared, and the same program may differ by 10% from one table to the next. On ordinary
 files zstream is as fast as the native build of zlib-rs, or up to a quarter faster. `random` is stored blocks, where that
-build is up to 40% faster, probably for its CRC most of all: it uses an instruction for that which Rattle doesn't offer.
+build is up to 40% faster. It copies the window and computes the CRC in one go, which zstream does one after the other,
+and zstream's CRC clears a buffer and reduces what is left in it to 32 bits at each call.
 
-Small files are slower, as each needs its tables. This is JSON as one member, with a new decoder each time, in
-microseconds:
+A small file needs its tables all the same, which is why zstream is slower there. This is JSON as one member, with a new
+decoder each time, in microseconds. Each number is the least of 20 medians of 600 runs:
 
 | Bytes | zstream | zlib | zlib-rs | zlib-rs, native |
 | ---: | ---: | ---: | ---: | ---: |
-| 200 | 2.9 | 2.2 | 1.6 | 1.9 |
-| 1000 | 4.3 | 4.2 | 3.2 | 3.6 |
-| 4000 | 8.6 | 8.3 | 7.8 | 6.2 |
-| 16000 | 18.2 | 30.6 | 19.3 | 20.7 |
+| 200 | 1.8 | 1.8 | 1.5 | 1.4 |
+| 1000 | 3.1 | 3.4 | 2.7 | 2.7 |
+| 4000 | 6.2 | 8.2 | 6.1 | 6.1 |
+| 16000 | 18.1 | 25.6 | 18.1 | 17.9 |
 
 From 2 KiB on the CRC uses no tables: each byte is added to four later ones, 32 at a time, by a sparse multiple of the
 polynomial, and only the last 608 bytes of these sums go through the tables. A Huffman code of up to ten bits is found in
 one look at a table, with what its symbol stands for and how many extra bits follow, and longer ones by a search. Up to
 three literals and a match are decoded from a word that is filled up from eight bytes of input at a time, while there are
 as many. Output is handed out about every 16 KiB, while the caches still have it. Stored blocks go straight
-from the input to the output, and only their last 32 KiB to the window. A window begins with 32 KiB and becomes 160 KiB
-when it is full, so small files need less memory to clear.
+from the input to the output, and only their last 32 KiB to the window. A window begins with 8 KiB and becomes
+32 KiB and then 160 KiB when it is full, so small files need less memory to clear.

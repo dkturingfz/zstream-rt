@@ -3,7 +3,7 @@
 use bytes::put;
 use core::marker::Model;
 use crate::bits::Bits;
-use crate::decode::{Flow, MOST, Mode, PART, SMALL, State, WINDOW};
+use crate::decode::{Flow, MOST, Mode, NEXT, PART, SMALL, State, WINDOW};
 use crate::table::Table;
 
 ghost { from Rattle.format.specs.Deflate use inflate };
@@ -149,7 +149,8 @@ impl State {
             let kept = self.end.min(REACH);
             let from = self.end - kept;
             if self.window.len() < WINDOW {
-                let mut window = Vec::zeroed(WINDOW);
+                let size = if self.window.len() < NEXT && kept + count <= NEXT { NEXT } else { WINDOW };
+                let mut window = Vec::zeroed(size);
                 put(&mut window, 0, self.window.split_at(from).1.split_at(kept).0);
                 self.window = window;
             } else {

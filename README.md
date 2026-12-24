@@ -5,7 +5,7 @@ output in parts, with at most about 200 KiB of memory. It is a general library: 
 
 **Work in progress.** Every library here meets its contracts, by proof. On ordinary files it is 2 to 2.8 times as
 fast as zlib, and as fast as zlib-rs built for the same processor or up to a quarter faster. It is slower than zlib-rs on
-stored blocks, and slower than both on files of less than about 4 KB. See [`bench`](bench/README.md).
+stored blocks, and on files of a few hundred bytes. See [`bench`](bench/README.md).
 
 | Library | What it does |
 | --- | --- |

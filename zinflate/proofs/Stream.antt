@@ -76,7 +76,10 @@ stream-impl-State-slide-returns known =
                   ∙ (λ i. paste 0 (grown.deref_mut.ensures.before i) (grown.split_at-then-len-lt163840.ensures.front i))
                   ∙ ap (λ l. paste 0 grown.zeroed-window.result (take k l))
                       (grown.split_at.ensures.rest ∙ ap (drop way.from.result) grown.deref.ensures.value) in
-                let size : length grown.zeroed-window.result ≡ 163840 = grown.zeroed-window.ensures.len in
+                let size : k + known.args.count ≤ length grown.zeroed-window.result = elim grown.after-if-len-lt32768.branch [
+                    | inl small ↦ omega (grown.zeroed-window.ensures.len, small.size-is, small.if-kept-le32768.is)
+                    | inr big ↦ omega (grown.zeroed-window.ensures.len, big.size-is, way.min-kept.ensures.value, known.requires.count)
+                  ] in
                 let fits : 0 + length part ≤ length grown.zeroed-window.result = omega (long, size, way.min-kept.ensures.value) in
                 slides_moved s grown.borrow-deref_mut.new k known.args.count known.requires.fine known.requires.sent far
                   (omega (ap length is, length-paste 0 grown.zeroed-window.result part fits, size, way.min-kept.ensures.value,
