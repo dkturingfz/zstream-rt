@@ -75,6 +75,31 @@ In that folder:
     bazel build //:zcat //parts
     python3 check.py bazel-bin/zcat
 
+## What is public
+
+No version is out yet. From the first one on, these stay as they are, or a new version says what changed:
+
+| Library | Functions | Names in contracts |
+| --- | --- | --- |
+| `//gunzip` | `Gunzip`: `new`, `reset`, `feed`, `is_complete`. `Status`, `Progress` | `gunzip`, `prepend`, `Stops`, `Drains` |
+| `//unzlib` | `Unzlib`: `new`, `reset`, `feed` | `prepend`, `Stops`, `Drains` |
+| `//zinflate` | `Inflate`: `new`, `reset`, `feed`. `Status`, `Progress`, which `//unzlib` uses too | `prepend`, `Moves.prepend_twice`, `Stops`, `Leaves`, `Drains` |
+| `//crc32` | `Crc32`: `new`, `update`, `value` | `ones`, `run`, `run-append`, `crc32` |
+| `//adler32` | `Adler32`: `new`, `update`, `value` | `start`, `run`, `run-append`, `value`, `value_is` |
+
+The names in contracts are those of each library's `specs`. A contract may promise more in a later version, but not less.
+What the functions accept and refuse is part of this too, as [Strictness](#strictness) has it.
+
+All else may change at any time, even where the language lets you name it:
+
+- `//symbols`, which is there for `//zinflate`, and the programs `//unpack` and `//bench/rattle`
+- `State` and `Mode` of `//gunzip` and `//unzlib`, and all other `specs` and `proofs`. `Drains` rests on some of these:
+  that no output is held back stays, but not how it is put.
+- Speed, and how much memory is used
+
+The references `inflate` and `Zlib.stream` are Rattle's, not ours. They, the compiler and the language may change with
+the commit of Rattle that is used, and only the one below is tried.
+
 ## Many members
 
 A gzip file may be many members, one after another, and the output is theirs together. The decoder reads them from start
