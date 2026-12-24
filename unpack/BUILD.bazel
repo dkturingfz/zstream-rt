@@ -4,7 +4,6 @@ rattle_binary(
     name = "unpack",
     o3 = True,
     whole_program = True,
-    visibility = ["//visibility:public"],
     deps = [
         "//gunzip",
         "//unzlib",

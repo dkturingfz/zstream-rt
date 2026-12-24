@@ -1,3 +1,7 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed for zstream
+
 //! The symbols of a deflate block, by tables whose entries are up to two literals or a whole match.
 //!
 //! It is `examples/zlib/inflate` of Rattle, changed so that it can go on later: it stops before whatever it can't take
