@@ -14,6 +14,7 @@ from Rattle.lemmas.specs.Paste use paste
 from Rattle.zinflate.specs.Stored use
     Opens, opens_head, passes_none, passing_copies, passing_ends, passing_opens, passing_starts
 from std.Option use some
+from std.Bool use true
 from Rattle.zinflate.specs.State use join
 
 pub stream-impl-State-pass-returns-else-mode {𝓁} : stream-impl-State-pass-returns-else-mode-goal {𝓁}
@@ -55,21 +56,27 @@ stream-impl-State-pass-returns known =
     let s = join known.borrow-slide-2.new known.borrow-slide.new in
     let n = known.min-n.result in
     let b = known.blocks in
-    let k = known.min-kept.result in
+    let k = known.after-if-last.kept in
     let p = passing_copies input s known.args.at.old known.args.out.old known.args.start b.at b.last b.left b.out b.wrote
       b.invariant n known.borrow-put.new
       (omega (known.min-n.ensures.value, known.min.ensures.value, known.len.ensures.value, known.len-2.ensures.value,
         b.invariant.range))
       known.ranges.input-items
       (known.put.ensures.value ∙ ap (paste b.wrote b.out) (known.split_at-2.ensures.front ∙ ap (take n) known.split_at.ensures.rest)) in
-    let least = known.min-kept.ensures.value in
-    let few : k ≤ known.max-most.result =
-      omega (least, known.wrote.is, known.max-most.ensures.value, known.min.ensures.value, known.min-2.ensures.value,
-          p.range,
-        known.len.ensures.value, known.len-2.ensures.value) in
     let kept : k ≤ b.wrote + n - known.args.start × k ≤ known.max-most.result ×
-        ((32768 ≤ k) ⊎ (k ≡ b.wrote + n - known.args.start)) =
-      (omega (least, known.wrote.is), few, either (omega (least, known.wrote.is))) in
+        ((32768 ≤ k)
+          ⊎ ((k ≡ b.wrote + n - known.args.start) ⊎ ((b.last ≡ true) × (b.left - n ≡ 0) × (k ≡ 0)))) =
+      elim known.after-if-last.branch [
+        | inl over ↦
+            (omega over.kept-is, omega over.kept-is,
+              inr (inr (over.if-last-2.is, omega (over.if-left-eq0.is, known.left.is), over.kept-is)))
+        | inr on ↦
+            let least = on.kept-is ∙ on.min-kept.ensures.value in
+            (omega (least, known.wrote.is),
+              omega (least, known.wrote.is, known.max-most.ensures.value, known.min.ensures.value,
+                known.min-2.ensures.value, p.range, known.len.ensures.value, known.len-2.ensures.value),
+              either (omega (least, known.wrote.is)))
+      ] in
     rw (known.end-self, known.end-at, known.end-out, known.wrote.is, known.left.is)
       (passing_ends input (join known.args.self.old known.args.window.old) s known.args.at.old (b.at + n) b.last
           (b.left - n) known.in-Raw.field-0
@@ -80,8 +87,11 @@ stream-impl-State-pass-returns known =
           ∙ ap (λ l. paste s.end s.window (take k l))
               (known.split_at-4.ensures.rest ∙ ap (λ w. drop (w - k) known.borrow-put.new) known.wrote.is)))
   where
-    either : {a c : ℕ} → a ≡ min c 32768 → (32768 ≤ a) ⊎ (a ≡ c)
-    either e = omega e
+    either : {a c : ℕ} {A : Type 0} → a ≡ min c 32768 → (32768 ≤ a) ⊎ ((a ≡ c) ⊎ A)
+    either {a} {c} e = elim (split e) [ | inl far ↦ inl far | inr all ↦ inr (inl all) ]
+      where
+        split : a ≡ min c 32768 → (32768 ≤ a) ⊎ (a ≡ c)
+        split e = omega e
 
 pub stream-stored-returns {𝓁} : stream-stored-returns-goal {𝓁}
 stream-stored-returns known =

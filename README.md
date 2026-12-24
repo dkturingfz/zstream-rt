@@ -44,7 +44,7 @@ new decoder for each.
 | Each byte of a gzip file, and one member after another | Proved, of the model |
 | Each byte of a zlib stream's header and checksum | Proved, of the model |
 | The Rattle code of all six libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
-| The program `//unpack`, against zlib | Tried on random streams with `unpack/differential.py` |
+| The program `//unpack`, against zlib | Tried on random streams with `unpack/differential.py`, and on all of the fixed codes with `unpack/fixed.py` |
 
 ## Many members
 
@@ -80,6 +80,10 @@ streams are zlib's own and ones that no compressor writes, whole or damaged, and
 
     bazel build //unpack
     python3 unpack/differential.py bazel-bin/unpack/unpack gzip 1 60
+
+All that the fixed codes can say is tried one by one:
+
+    python3 unpack/fixed.py bazel-bin/unpack/unpack
 
 ## Licence
 

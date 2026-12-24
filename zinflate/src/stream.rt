@@ -199,7 +199,7 @@ impl State {
     }
 
     /// Takes stored blocks from the input straight to `out`, and gives how much that is. The window gets only what a match
-    /// can reach.
+    /// can reach, and nothing if the stream ends with them.
     fn pass(&mut self, window: &mut Vec<u8>, input: &[u8], at: &mut usize, out: &mut [u8], start: usize) -> usize
         requires fine { specs.Fine (specs.join self.old window.old) }
         requires sent { self.old.sent ≡ self.old.end }
@@ -232,7 +232,7 @@ impl State {
         }
         self.last = last;
         self.mode = Mode::Raw(left);
-        let kept = (wrote - start).min(REACH);
+        let kept = if last && left == 0 { 0 } else { (wrote - start).min(REACH) };
         put(window, self.end, out.split_at(wrote - kept).1.split_at(kept).0);
         self.end += kept;
         self.sent = self.end;

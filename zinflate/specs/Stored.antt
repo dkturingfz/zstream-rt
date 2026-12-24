@@ -2,10 +2,11 @@
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.format.specs.Bits use bits, lsb
+from Rattle.format.specs.Parser use and_then
 from Rattle.lemmas.specs.Base use
     Bool, List, Option, [], ap, append-nil, append_assoc, drop, drop-drop, drop_at, get_elem?, get_or, length,
     length-append, length-drop, length-take, inl, inr, none, refl, some, subst, sym, take, take-append-drop, take_all,
-    false, yes_eqb, ◌++◌, ◌==◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
+    drop_all, false, true, yes_eqb, ◌++◌, ◌==◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌⊎◌
 from native.List use drop-append_of_le, drop-take
 from Rattle.lemmas.specs.BitLaws use length-bits, length-lsb, lsb-append, lsb-mod
 from Rattle.lemmas.specs.Chained.Bits use pick
@@ -17,7 +18,7 @@ from Rattle.zinflate.specs.Moves use
     future_reads, future_sends, future_slides, prepend, prepend_none, prepend_twice, raw_end, raw_go
 from Rattle.zinflate.specs.Moves use future as future_of
 from Rattle.zinflate.specs.Next use number_go, with_head
-from Rattle.zinflate.specs.Resume use Bad, Done, Head, Raw, StoredCheck, StoredLen, resume
+from Rattle.zinflate.specs.Resume use Bad, Done, Head, Raw, StoredCheck, StoredLen, in_bytes, resume
 from Rattle.zinflate.specs.State use
     State, Fine, Follows, Sends, Slides, Suits, coming, future, place, place_of, rest_of, written
 from Rattle.zinflate.specs.Stepping use elem_drop, elem_take, zero_word
@@ -186,6 +187,15 @@ mod _ (input : List ℕ) (s : State) (at0 : ℕ) (old : List ℕ) (start : ℕ) 
 
 -- ---- the end
 
+-- After the last block nothing more is written, whatever came before.
+future_over : (out rest : List ℕ)
+    → future_of (Raw true 0) out (length out) 0 0 rest
+      ≡ some ([], drop (length rest - length (bits rest) / 8) rest)
+unfolding and_then pick
+future_over out rest =
+    ap (in_bytes (length out) rest) (raw_end true out (bits rest))
+    ∙ ap (λ l. some (l, drop (length rest - length (bits rest) / 8) rest)) (drop_all (length out) out omega)
+
 pub record Passes (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) (old : List ℕ) (start : ℕ) (out : List ℕ)
     (n : ℕ) : Type 0 where
   pub fine : Fine s'
@@ -250,7 +260,8 @@ pub passing_ends : (input : List ℕ) (s0 s : State) (at0 at : ℕ) (last : Bool
     → Slides s0 s room
     → s.mode ≡ Mode.Raw first
     → Passing input s at0 at last left old start out wrote
-    → kept ≤ wrote - start × kept ≤ room × ((32768 ≤ kept) ⊎ (kept ≡ wrote - start))
+    → kept ≤ wrote - start × kept ≤ room
+      × ((32768 ≤ kept) ⊎ ((kept ≡ wrote - start) ⊎ ((last ≡ true) × (left ≡ 0) × (kept ≡ 0))))
     → window ≡ paste s.end s.window (take kept (drop (wrote - kept) out))
     → Passes input s0 at0 (passed s last left window (s.end + kept)) at old start out (wrote - start)
 passing_ends input s0 s at0 at last left first old start out wrote kept window slid e p count is = record {
@@ -329,7 +340,14 @@ passing_ends input s0 s at0 at last left first old start out wrote kept window s
             ∙ future_slides P whole tail 0 0 rest tt (inl (omega (tail_long, far)))
             ∙ sym (future_slides P (written s) tail 0 0 rest tt (inl (omega (tail_long, far))))
             ∙ λ j. future_of P (written s ++ tail) (long_two j) 0 0 rest) i
-        | inr all ↦ λ i. future_of (Raw last left) (written s ++ same_tail all i) (same_end all i) 0 0
+        | inr (inl all) ↦ λ i. future_of (Raw last left) (written s ++ same_tail all i) (same_end all i) 0 0
+        | inr (inr over) ↦ λ i rest. (
+            let ends = λ (out : List ℕ) (sent : ℕ) (all : sent ≡ length out).
+              (λ j. future_of (Raw (over.0 j) (over.1 j)) out (all j) 0 0 rest) ∙ future_over out rest in
+            ends (written s ++ made) (s.sent + n)
+                (omega (length-append (written s) made, all_long, made_long, slid.sent))
+            ∙ sym (ends (written s ++ tail) (s.end + kept)
+                (omega (length-append (written s) tail, all_long, tail_long)))) i
       ]
       where
         one : written s ++ made ≡ (written s ++ front) ++ tail
