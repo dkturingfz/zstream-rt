@@ -525,13 +525,13 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (few : s.bits.co
       → let b = given_back to.0 in
         Bursts input s at
           (record {
-            bits = record { word = b.word; count = b.count; }; mode = s.mode; last = s.last; first = s.first;
+            bits = record { word = b.word; count = b.count; }; mode = s.mode; last = s.last;
             tables = s.tables; given = s.given; lengths = s.lengths; window = window; end = to.1; sent = s.sent;
           }) b.next
   burst_ends symbol window front to went size fits same_front =
       let b = given_back to.0 in
       let t : State = record {
-        bits = record { word = b.word; count = b.count; }; mode = s.mode; last = s.last; first = s.first;
+        bits = record { word = b.word; count = b.count; }; mode = s.mode; last = s.last;
         tables = s.tables; given = s.given; lengths = s.lengths; window = window; end = to.1; sent = s.sent;
       } in
       let long : length (written s) ≡ s.end = length-take-le s.end s.window (omega fine.inside) in
@@ -551,7 +551,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (fine : Fine s) (few : s.bits.co
       → let b = given_back to in
         Bursts input s at
           (record {
-            bits = record { word = b.word; count = b.count; }; mode = Mode.Symbol; last = s.last; first = s.first;
+            bits = record { word = b.word; count = b.count; }; mode = Mode.Symbol; last = s.last;
             tables = tables; given = s.given; lengths = s.lengths; window = s.window; end = s.end; sent = s.sent;
           }) b.next
   unfolding block dynamic under_header

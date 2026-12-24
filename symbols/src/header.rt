@@ -95,7 +95,7 @@ fn read_lengths(
 /// tables may then have changed.
 pub fn header(input: &[u8], bits: Bits, tables: &mut Tables) -> Option<Bits>
     requires reads { (more : List ℕ) → specs.Reads (input.now ++ more) bits 0 }
-    requires kept { specs.Kept tables.old }
+    requires made { specs.AreMade tables.old }
     ensures kept { specs.Kept tables.new }
     ensures read { specs.ReadsHeader input.now bits tables.new result }
 {

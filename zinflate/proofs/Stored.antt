@@ -25,7 +25,7 @@ stream-impl-State-pass-returns-else-mode known =
 
 pub stream-impl-State-pass-blocks-init {𝓁} : stream-impl-State-pass-blocks-init-goal {𝓁}
 stream-impl-State-pass-blocks-init known =
-    passing_starts known.args.input.now (join known.borrow-slide.new known.borrow-slide-2.new) known.args.at.old
+    passing_starts known.args.input.now (join known.borrow-slide-2.new known.borrow-slide.new) known.args.at.old
         known.args.out.old known.args.start
       known.in-Raw.field-0 known.slide.ensures.value.fine (known.slide.ensures.value.mode ∙ known.in-Raw.is)
       (known.requires.at, known.requires.start)
@@ -33,7 +33,7 @@ stream-impl-State-pass-blocks-init known =
 pub stream-impl-State-pass-blocks-preserved {𝓁} : stream-impl-State-pass-blocks-preserved-goal {𝓁}
 stream-impl-State-pass-blocks-preserved known =
     let input = known.args.input.now in
-    let s = join known.borrow-slide.new known.borrow-slide-2.new in
+    let s = join known.borrow-slide-2.new known.borrow-slide.new in
     let n = known.min-n.result in
     let b = known.blocks in
     let p = passing_copies input s known.args.at.old known.args.out.old known.args.start b.at b.last b.left b.out b.wrote
@@ -52,7 +52,7 @@ stream-impl-State-pass-blocks-preserved known =
 pub stream-impl-State-pass-returns {𝓁} : stream-impl-State-pass-returns-goal {𝓁}
 stream-impl-State-pass-returns known =
     let input = known.args.input.now in
-    let s = join known.borrow-slide.new known.borrow-slide-2.new in
+    let s = join known.borrow-slide-2.new known.borrow-slide.new in
     let n = known.min-n.result in
     let b = known.blocks in
     let k = known.min-kept.result in
@@ -63,8 +63,13 @@ stream-impl-State-pass-returns known =
       known.ranges.input-items
       (known.put.ensures.value ∙ ap (paste b.wrote b.out) (known.split_at-2.ensures.front ∙ ap (take n) known.split_at.ensures.rest)) in
     let least = known.min-kept.ensures.value in
-    let kept : k ≤ b.wrote + n - known.args.start × k ≤ 32768 × ((32768 ≤ k) ⊎ (k ≡ b.wrote + n - known.args.start)) =
-      (omega (least, known.wrote.is), omega least, either (omega (least, known.wrote.is))) in
+    let few : k ≤ known.max-most.result =
+      omega (least, known.wrote.is, known.max-most.ensures.value, known.min.ensures.value, known.min-2.ensures.value,
+          p.range,
+        known.len.ensures.value, known.len-2.ensures.value) in
+    let kept : k ≤ b.wrote + n - known.args.start × k ≤ known.max-most.result ×
+        ((32768 ≤ k) ⊎ (k ≡ b.wrote + n - known.args.start)) =
+      (omega (least, known.wrote.is), few, either (omega (least, known.wrote.is))) in
     rw (known.end-self, known.end-at, known.end-out, known.wrote.is, known.left.is)
       (passing_ends input (join known.args.self.old known.args.window.old) s known.args.at.old (b.at + n) b.last
           (b.left - n) known.in-Raw.field-0

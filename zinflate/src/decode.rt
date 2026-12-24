@@ -67,9 +67,7 @@ pub struct State {
     pub mode: Mode,
     /// Whether this is the last block
     pub last: bool,
-    /// The code length code
-    pub first: Code,
-    /// The block's codes
+    /// The block's codes. Until its header is read, the second is the code length code.
     pub tables: Tables,
     /// The lengths of the code length code, in the order of the header
     pub given: [u8; 19],
@@ -125,7 +123,7 @@ impl State {
                 return Flow::Go;
             }
             Mode::Runs(literals, total, filled) => {
-                match self.bits.symbol(&self.first, input, at) {
+                match self.bits.symbol(&self.tables.back.code, input, at) {
                     Found::Symbol(symbol) => self.mode = Mode::RunExtra(literals, total, filled, symbol),
                     Found::Short => return Flow::Short,
                     Found::Nothing => {
@@ -266,7 +264,7 @@ impl State {
                 *at += (63 - left) / 8;
                 left = 56 + left % 8;
             }
-            let (symbol, length) = self.first.find(word);
+            let (symbol, length) = self.tables.back.code.find(word);
             if length == 0 || symbol >= 16 {
                 break;
             }
@@ -373,16 +371,18 @@ impl State {
         Flow::Go
     }
 
-    /// Makes the code length code, and says whether it is complete.
+    /// Makes the code length code, and says whether it is complete. It takes the place of the distances' code.
     fn set_first(&mut self, count: usize) -> bool
         requires count { count ≤ 19 }
         requires short { specs.AllLe 7 (take count self.old.given) }
-        ensures rest { specs.SameButFirst self.old self.new }
+        requires kept { specs.Kept self.old.tables }
+        ensures rest { specs.SameButCodes self.old self.new }
+        ensures kept { specs.Kept self.new.tables }
         ensures whole { result ≡ specs.whole (specs.length_code (take count self.old.given)) }
         ensures code {
             result ≡ true
-            → specs.Canonical self.new.first
-              × (specs.lengths_of self.new.first ≡ specs.length_code (take count self.old.given))
+            → specs.Canonical self.new.tables.back.code
+              × (specs.lengths_of self.new.tables.back.code ≡ specs.length_code (take count self.old.given))
         }
     {
         let mut first = [0; 19];
@@ -391,8 +391,8 @@ impl State {
             first[order(i)] = self.given[i];
             i += 1;
         }
-        self.first.set(&first);
-        self.first.is_whole()
+        self.tables.back.code.set(&first);
+        self.tables.back.code.is_whole()
     }
 
     /// Writes the lengths that a code length symbol stands for.

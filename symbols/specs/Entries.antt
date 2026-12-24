@@ -154,10 +154,14 @@ pub record Ready (t : Tables) : Type 0 where
 abbrev pub ReadyFor : Tables → (ls ds : List ℕ) → Type 0
 ReadyFor t ls ds = Ready t × (lengths_of t.main.code ≡ ls) × (lengths_of t.back.code ≡ ds)
 
-pub record Kept (t : Tables) : Type 0 where
+pub record AreMade (t : Tables) : Type 0 where
   pub least : 9 ≤ t.most
   pub main : HasRoom t.main t.most
   pub back : HasRoom t.back (t.most - 2)
+
+-- `most` is 0 until they have room.
+abbrev pub Kept : Tables → Type 0
+Kept t = (t.most ≡ 0) ⊎ AreMade t
 
 abbrev pub IsFixed : Tables → Type 0
 IsFixed t = ReadyFor t fixed_lengths fixed_distances

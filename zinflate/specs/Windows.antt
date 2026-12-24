@@ -23,7 +23,7 @@ paste_after at whole part h =
 -- the state with another window
 abbrev pub in_window : List ℕ → ℕ → State → State
 in_window w n s = record {
-  bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = s.tables; given = s.given;
+  bits = s.bits; mode = s.mode; last = s.last; tables = s.tables; given = s.given;
   lengths = s.lengths; window = w; end = n; sent = n;
 }
 
@@ -65,7 +65,7 @@ pub sends_paste : (s : State) (out : List ℕ) (wrote : ℕ) (n : ℕ)
     → s.sent + n ≤ s.end
     → (s.sent + n < s.end → wrote + n ≡ length out)
     → Sends s
-        (record { bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = s.tables; given = s.given;
+        (record { bits = s.bits; mode = s.mode; last = s.last; tables = s.tables; given = s.given;
           lengths = s.lengths; window = s.window; end = s.end; sent = s.sent + n })
         out wrote (paste wrote out (take n (drop s.sent s.window))) n
 sends_paste s out wrote n fine inside less all =

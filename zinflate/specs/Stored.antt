@@ -95,7 +95,8 @@ opens_head _ bytes size front small kind check = absurd (omega size)
 pub record Passing (input : List ℕ) (s : State) (at0 at : ℕ) (last : Bool) (left : ℕ) (old : List ℕ) (start : ℕ)
     (out : List ℕ) (wrote : ℕ) : Type 0 where
   pub small : left < 65536
-  pub range : at0 ≤ at × at ≤ length input × start ≤ wrote × wrote ≤ length out
+  pub range : at0 ≤ at × at ≤ length input × start ≤ wrote × wrote ≤ length out × wrote - start ≤ at - at0
+      × length out ≡ length old
   pub before : take start out ≡ take start old
   pub same : (more : List ℕ)
       → rest_of s (coming s.bits (drop at0 input ++ more))
@@ -239,17 +240,17 @@ fed_turns input a s sent passed slid ran at at' at'' out out' out'' wrote n wrot
 -- The state after stored blocks, with the last bytes that they gave
 abbrev pub passed : State → (last : Bool) (left : ℕ) (window : List ℕ) (end : ℕ) → State
 passed s last left window end = record {
-  bits = s.bits; mode = Mode.Raw left; last = last; first = s.first; tables = s.tables; given = s.given;
+  bits = s.bits; mode = Mode.Raw left; last = last; tables = s.tables; given = s.given;
   lengths = s.lengths; window = window; end = end; sent = end;
 }
 
 -- `s0` is what `slide` made `s` of.
 pub passing_ends : (input : List ℕ) (s0 s : State) (at0 at : ℕ) (last : Bool) (left first : ℕ) (old : List ℕ) (start : ℕ)
-      (out : List ℕ) (wrote kept : ℕ) (window : List ℕ)
-    → Slides s0 s 32768
+      (out : List ℕ) (wrote kept : ℕ) (window : List ℕ) {room : ℕ}
+    → Slides s0 s room
     → s.mode ≡ Mode.Raw first
     → Passing input s at0 at last left old start out wrote
-    → kept ≤ wrote - start × kept ≤ 32768 × ((32768 ≤ kept) ⊎ (kept ≡ wrote - start))
+    → kept ≤ wrote - start × kept ≤ room × ((32768 ≤ kept) ⊎ (kept ≡ wrote - start))
     → window ≡ paste s.end s.window (take kept (drop (wrote - kept) out))
     → Passes input s0 at0 (passed s last left window (s.end + kept)) at old start out (wrote - start)
 passing_ends input s0 s at0 at last left first old start out wrote kept window slid e p count is = record {

@@ -237,7 +237,7 @@ header-header-fill-requires-clause-canonical k =
 
 pub header-header-fill-requires-clause-room : header-header-fill-requires-clause-room-goal
 header-header-fill-requires-clause-room k =
-    omega (k.requires.kept.back, pow_mono {i = 7} {j = k.args.tables.old.most - 2} omega)
+    omega (k.requires.made.back, pow_mono {i = 7} {j = k.args.tables.old.most - 2} omega)
 
 pub header-header-read_lengths-bits-requires-clause-zeros :
     header-header-read_lengths-bits-requires-clause-zeros-goal

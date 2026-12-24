@@ -55,10 +55,10 @@ On small files, making the decoder and its tables takes much of the time. This i
 
 | Bytes | zstream | zstream, reused | zlib | zlib-rs | zlib-rs, native |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 200 | 1.7 | 1.5 | 1.8 | 1.4 | 1.4 |
-| 1000 | 2.9 | 2.6 | 3.4 | 2.7 | 2.7 |
-| 4000 | 4.8 | 4.2 | 8.2 | 6.1 | 5.9 |
-| 16000 | 11.3 | 10.2 | 25.5 | 17.9 | 17.9 |
+| 200 | 1.7 | 1.6 | 1.8 | 1.4 | 1.4 |
+| 1000 | 2.8 | 2.7 | 3.4 | 2.7 | 2.7 |
+| 4000 | 4.6 | 4.5 | 8.2 | 6.1 | 6.0 |
+| 16000 | 11.0 | 10.0 | 25.6 | 17.8 | 17.8 |
 
 From 2 KiB on the CRC uses no tables: each byte is added to four later ones, 32 at a time, by a sparse multiple of the
 polynomial, and only the last 608 bytes of these sums go through the tables. Once 32 KiB come in one call, each byte
@@ -67,17 +67,17 @@ bits when the CRC is asked for.
 
 The table for literals and lengths is looked up by up to 12 bits. An entry is up to two literals, or a whole match,
 length and distance, of up to 32 bytes that doesn't overlap itself, or else a length. The first two kinds are taken in
-the same way, without a branch between them. Longer codes are found by a search. The tables begin with 9 bits, and get
-up to 12 when there is so much input or output that they repay it. How many bits a block uses goes by the length of the
-code of its end, which tells how many symbols it has. The bytes are taken eight at a time, while there are as many. All
-this is from Rattle's `examples/zlib`, which decodes a whole stream at once. Here it stops before what it can't take
-whole, and the decoder goes on step by step until there is more. The header of a block's codes is taken at once too, if
-the input has it and eight bytes more.
+the same way, without a branch between them. Longer codes are found by a search. The tables are made for the first block
+that has codes, with 9 bits, or up to 12 when there is so much input or output that they repay it. How many bits a block
+uses goes by the length of the code of its end, which tells how many symbols it has. The bytes are taken eight at a
+time, while there are as many. All this is from Rattle's `examples/zlib`, which decodes a whole stream at once. Here it
+stops before what it can't take whole, and the decoder goes on step by step until there is more. The header of a block's
+codes is taken at once too, if the input has it and eight bytes more.
 
 The first call decodes straight into `out`, and keeps only the last 32 KiB of it in a window, or nothing if the stream
 ends there. After that, output goes through the window and is handed out about every 16 KiB, while the caches still have
 it. Stored blocks go straight from the input to the output, and only their last 32 KiB to the window. A window has 8, 32
-or 160 KiB, so small files need less memory to clear.
+or 160 KiB, no more than it has to hold at the time, so small files need less memory to clear.
 
 Adler-32 takes 32 KiB at a time as eight rows. It adds up each column, and from these sums it gets both of its own, with
 remainders once for all.

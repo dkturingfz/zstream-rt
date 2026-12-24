@@ -53,7 +53,7 @@ decode-impl-State-set_first-is_whole-requires known = known.set.ensures.measured
 pub decode-impl-State-set_first-returns-clause-rest {𝓁} : decode-impl-State-set_first-returns-clause-rest-goal {𝓁}
 decode-impl-State-set_first-returns-clause-rest known =
     rw known.end-self (record {
-      bits = refl; mode = refl; last = refl; tables = refl; given = refl; lengths = refl; ends = (refl, refl);
+      bits = refl; mode = refl; last = refl; given = refl; lengths = refl; ends = (refl, refl);
     })
 
 all_given : {i n : ℕ} (xs : List ℕ) → i ≤ n → n ≤ i → length_code (take i xs) ≡ length_code (take n xs)

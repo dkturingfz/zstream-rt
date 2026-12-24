@@ -23,10 +23,10 @@ enters s out fine none room =
 -- the same for a state that says so itself
 pub entered : (s : State) (out : List ℕ) → Fine s → s.end ≡ 0
     → in_window out 0 s
-      ≡ record { bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = s.tables; given = s.given;
+      ≡ record { bits = s.bits; mode = s.mode; last = s.last; tables = s.tables; given = s.given;
           lengths = s.lengths; window = out; end = s.end; sent = s.sent }
 entered s out fine none = λ i. record {
-  bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = s.tables; given = s.given;
+  bits = s.bits; mode = s.mode; last = s.last; tables = s.tables; given = s.given;
   lengths = s.lengths; window = out; end = sym none i; sent = (let it : 0 ≡ s.sent = omega (fine.inside, none) in it) i;
 }
 
@@ -35,7 +35,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (u t : State) (at' : ℕ) (f : F
   -- all handed out
   abbrev out_all : State
   out_all = record {
-    bits = t.bits; mode = t.mode; last = t.last; first = t.first; tables = t.tables; given = t.given;
+    bits = t.bits; mode = t.mode; last = t.last; tables = t.tables; given = t.given;
     lengths = t.lengths; window = t.window; end = t.end; sent = t.sent + t.end;
   }
 

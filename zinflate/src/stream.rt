@@ -55,7 +55,6 @@ impl Inflate {
                 bits: Bits { word: 0, count: 0 },
                 mode: Mode::Head,
                 last: false,
-                first: Code::new(),
                 tables: Tables::new(),
                 given: [0; 19],
                 lengths: [0; 316],
@@ -212,7 +211,9 @@ impl State {
         }
     {
         let Mode::Raw(mut left) = self.mode else { return 0 };
-        self.slide(window, REACH);
+        // It can't take more than this, and a small block needs no large window.
+        let most = (input.len() - *at).min(out.len() - start).min(REACH).max(MOST);
+        self.slide(window, most);
         let mut last = self.last;
         let mut wrote = start;
         'blocks: loop {

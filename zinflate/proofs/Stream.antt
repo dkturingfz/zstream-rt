@@ -179,7 +179,7 @@ stream-impl-State-direct-returns-then-len-lt258 known =
 -- what `run` starts from
 start : (s : State) (out : List ℕ) → Fine s → s.end ≤ 0 → 258 ≤ length out
     → Slides s
-        (record { bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = s.tables; given = s.given;
+        (record { bits = s.bits; mode = s.mode; last = s.last; tables = s.tables; given = s.given;
           lengths = s.lengths; window = out; end = s.end; sent = s.sent }) 258
 start s out fine none room =
     let zero : s.end ≡ 0 = omega none in

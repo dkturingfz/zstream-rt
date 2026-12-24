@@ -125,7 +125,7 @@ mod _ (input : List ℕ) (a : State) where
 -- the same but for what was handed out
 abbrev pub sent_up_to : (sent : ℕ) → State → State
 sent_up_to sent s = record {
-  bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = s.tables; given = s.given;
+  bits = s.bits; mode = s.mode; last = s.last; tables = s.tables; given = s.given;
   lengths = s.lengths; window = s.window; end = s.end; sent = sent;
 }
 

@@ -14,7 +14,6 @@ from Rattle.zinflate.specs.Moves use Loaded, prepend
 from Rattle.zinflate.specs.Moves use future as future_of
 from Rattle.zinflate.specs.Resume use Place, in_bytes, resume
 from native.List use length-drop
-from Rattle.common.types use code-Code as Code
 from Rattle.symbols.types use tables-Tables as Tables
 from std.Bool use Bool
 from std.Option use none-ne-some, some-injective
@@ -87,7 +86,6 @@ pub record State : Type 0 where
   pub bits : Bits
   pub mode : Mode
   pub last : Bool
-  pub first : Code
   pub tables : Tables
   pub given : List ℕ
   pub lengths : List ℕ
@@ -97,7 +95,7 @@ pub record State : Type 0 where
 
 abbrev pub join : Core → List ℕ → State
 join s window = record {
-  bits = s.bits; mode = s.mode; last = s.last; first = s.first; tables = s.tables; given = s.given;
+  bits = s.bits; mode = s.mode; last = s.last; tables = s.tables; given = s.given;
   lengths = s.lengths; window = window; end = s.end; sent = s.sent;
 }
 
@@ -117,9 +115,9 @@ place_of Mode.Counts s = Counts s.last
 place_of (Mode.Triples literals total got count) s =
     Triples s.last literals total count (take got s.given)
 place_of (Mode.Runs literals total filled) s =
-    Runs s.last literals total (lengths_of s.first) (take filled s.lengths)
+    Runs s.last literals total (lengths_of s.tables.back.code) (take filled s.lengths)
 place_of (Mode.RunExtra literals total filled symbol) s =
-    RunExtra s.last literals total (lengths_of s.first) (take filled s.lengths) symbol
+    RunExtra s.last literals total (lengths_of s.tables.back.code) (take filled s.lengths) symbol
 place_of Mode.Symbol s = Symbol s.last (literals_of s) (distances_of s)
 place_of (Mode.LenExtra k) s = LenExtra s.last (literals_of s) (distances_of s) k
 place_of (Mode.Dist len) s = Dist s.last (literals_of s) (distances_of s) len
@@ -171,9 +169,9 @@ Suits (Mode.Raw left) s = s.bits.count ≡ 0 × left < 2 ^ 16
 Suits (Mode.Triples literals total got count) s =
     Sizes literals total × got < count × count ≤ 19 × AllLe 7 (take got s.given)
 Suits (Mode.Runs literals total filled) s =
-    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Canonical s.first
+    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Canonical s.tables.back.code
 Suits (Mode.RunExtra literals total filled symbol) s =
-    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Canonical s.first
+    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Canonical s.tables.back.code
 Suits Mode.Symbol s = Codes s
 Suits (Mode.LenExtra k) s = Codes s × Room s × k ≤ 28
 Suits (Mode.Dist len) s = Codes s × Room s × len ≤ 258
@@ -237,22 +235,11 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) where
 
 -- ---- making codes
 
--- All but the code length code is the same.
-pub record SameButFirst (s s' : Core) : Type 0 where
-  pub bits : s'.bits ≡ s.bits
-  pub mode : s'.mode ≡ s.mode
-  pub last : s'.last ≡ s.last
-  pub tables : s'.tables ≡ s.tables
-  pub given : s'.given ≡ s.given
-  pub lengths : s'.lengths ≡ s.lengths
-  pub ends : s'.end ≡ s.end × s'.sent ≡ s.sent
-
 -- All but the two codes is the same.
 pub record SameButCodes (s s' : Core) : Type 0 where
   pub bits : s'.bits ≡ s.bits
   pub mode : s'.mode ≡ s.mode
   pub last : s'.last ≡ s.last
-  pub first : s'.first ≡ s.first
   pub given : s'.given ≡ s.given
   pub lengths : s'.lengths ≡ s.lengths
   pub ends : s'.end ≡ s.end × s'.sent ≡ s.sent

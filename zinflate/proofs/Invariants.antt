@@ -74,7 +74,8 @@ stream-impl-State-feed = record {
 abbrev pub decode-impl-State-burst_lengths {𝓁} : decode-impl-State-burst_lengths-given {𝓁, _}
 decode-impl-State-burst_lengths = record {
   lengths = λ now. Held now.input.now (join now.args.self.old now.window.now) now.args.at.old
-      (Runs now.self.old.last now.literals now.total (lengths_of now.self.old.first) (take now.filled now.self.old.lengths))
+      (Runs now.self.old.last now.literals now.total (lengths_of now.self.old.tables.back.code)
+          (take now.filled now.self.old.lengths))
       (written (join now.self.old now.window.now)) now.word now.left now.at.old
     × AllLe 15 (take now.filled now.self.old.lengths) × length now.self.old.lengths ≡ 316
     × now.filled < now.total;

@@ -19,7 +19,7 @@ from Rattle.lemmas.specs.HeaderLaws use All-append, AllLe
 from Rattle.lemmas.specs.TableLaws use length_bounds
 from Rattle.lemmas.specs.Words use pick_no, pick_yes
 from Rattle.zinflate.specs.Arms use
-    copy_no, copy_yes, counts_no, counts_yes, dist_no, dist_nothing, dist_yes, given_more, len_extra, other_first,
+    copy_no, copy_yes, counts_no, counts_yes, dist_no, dist_nothing, dist_yes, given_more, len_extra, other_codes,
     runs_nothing, runs_symbol, set_take, stored_len, stored_no, stored_yes, triples_last, triples_more
 from Rattle.zinflate.specs.State use join, Reads, Suits, Takes, TakesNumber, TakesSymbol, distances_of
 
@@ -95,10 +95,10 @@ decode-impl-State-step-returns-in-Triples known =
           (triples_more known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old b
               known.args.at.new known.requires.fine t.field-0 t.field-1 t.field-2 t.field-3 v t.is took
                   way.if-got-count.is)
-      | inr way ↦ rw (way.value-is, way.self-is ∙ other_first _ _ way.set_first.ensures.rest)
+      | inr way ↦ rw (way.value-is, way.self-is ∙ other_codes _ _ way.set_first.ensures.rest)
           (triples_last known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old b
               known.args.at.new known.requires.fine t.field-0 t.field-1 t.field-2 t.field-3 v t.is took
-            way.borrow-set_first.new.first way.set_first.result (omega way.if-got-count.is)
+            way.borrow-set_first.new.tables way.set_first.result way.set_first.ensures.kept (omega way.if-got-count.is)
             way.set_first.ensures.whole way.set_first.ensures.code way.if-set_first.value
             (elim way.if-set_first.branch [
               | inl one ↦ rw (one.value-is, one.if-set_first.is) (sym (pick_yes true _ _ tt))
@@ -113,14 +113,17 @@ decode-impl-State-step-returns-in-Nothing known =
       (runs_nothing known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old b
           known.args.at.new known.requires.fine known.in-Runs.field-0 known.in-Runs.field-1 known.in-Runs.field-2
               known.in-Runs.is
-        (subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (lengths_of known.args.self.old.first)) known.in-Nothing.is known.symbol.ensures.value))
+        (subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new
+            (lengths_of known.args.self.old.tables.back.code)) known.in-Nothing.is known.symbol.ensures.value))
 
 pub decode-impl-State-step-returns-in-Runs {𝓁} : decode-impl-State-step-returns-in-Runs-goal {𝓁}
 decode-impl-State-step-returns-in-Runs known =
     let b = known.borrow-symbol-in-Runs.new in
     let v = known.in-Symbol.field-0 in
-    let read : Reads known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (lengths_of known.args.self.old.first) v =
-      subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new (lengths_of known.args.self.old.first)) known.in-Symbol.is known.symbol.ensures.value in
+    let read : Reads known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new
+        (lengths_of known.args.self.old.tables.back.code) v =
+      subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new
+          (lengths_of known.args.self.old.tables.back.code)) known.in-Symbol.is known.symbol.ensures.value in
     rw (known.end-self, known.end-window)
         (runs_symbol known.args.input.now (join known.args.self.old known.args.window.old) known.args.at.old b
             known.args.at.new known.requires.fine known.in-Runs.field-0 known.in-Runs.field-1 known.in-Runs.field-2 v

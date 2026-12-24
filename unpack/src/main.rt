@@ -1,9 +1,9 @@
 //! `unpack gzip|zlib|raw [INPUT [OUTPUT [SEED]]]`, from standard input to standard output.
 //!
-//! INPUT and OUTPUT are the sizes of the buffers in bytes. With a SEED, each call of the decoder is given a random part
-//! of them, which may be empty. It exits with 0, with 1 if the stream is invalid, with 2 if it ends too early, or with
-//! 3 if bytes come after a zlib or raw stream. All that was decoded is written in any case. It panics if a read or a
-//! write fails.
+//! INPUT and OUTPUT are the sizes of the buffers in bytes, at least 1. With a SEED, each call of the decoder is given a
+//! random part of them, which may be empty. It exits with 0, with 1 if the stream is invalid, with 2 if it ends too
+//! early, or with 3 if bytes come after a zlib or raw stream. All that was decoded is written in any case. It panics if
+//! a read or a write fails.
 
 #![targets("x86_64-linux")]
 
@@ -76,7 +76,11 @@ fn main() -> u8 {
         "raw" => Decoder::Raw(Inflate::new()),
         _ => panic!("unknown format"),
     };
-    let mut size = || arguments.next().map_or(ROOM, |size| size.parse().unwrap());
+    let mut size = || {
+        let size = arguments.next().map_or(ROOM, |size| size.parse().unwrap());
+        assert!(size > 0, "a buffer needs room");
+        size
+    };
     let mut input = Vec::zeroed(size());
     let mut out = Vec::zeroed(size());
     let mut seed: Option<u64> = arguments.next().map(|seed| seed.parse().unwrap());

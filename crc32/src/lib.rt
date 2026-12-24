@@ -85,6 +85,9 @@ impl State {
             self.end += size;
             rest = rest.split_at(size).1;
         }
+        if rest.is_empty() {
+            return;
+        }
         self.slide();
         let mut lane = [0; 32];
         put(&mut lane, 0, rest);

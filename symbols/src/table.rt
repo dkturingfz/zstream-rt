@@ -73,9 +73,20 @@ pub struct Table {
 }
 
 impl Table {
-    pub fn new(most: usize) -> Table
+    /// One that has no room yet
+    pub fn new() -> Table {
+        Table {
+            code: Code::new(),
+            bits: 0,
+            steps: Vec::new(),
+            totals: Vec::new(),
+        }
+    }
+
+    /// Makes room for `most` bits. It forgets its entries.
+    pub fn make(&mut self, most: usize)
         requires { most ≤ 12 }
-        ensures { specs.HasRoom result most }
+        ensures { specs.HasRoom self.new most }
     {
         let step = Step {
             low: 0,
@@ -84,12 +95,8 @@ impl Table {
             count: 0,
             run: 0,
         };
-        Table {
-            code: Code::new(),
-            bits: 0,
-            steps: vec![step; 1 << most],
-            totals: vec![0; 1 << most],
-        }
+        self.steps = vec![step; 1 << most];
+        self.totals = vec![0; 1 << most];
     }
 
     pub fn clear(&mut self)

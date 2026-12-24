@@ -258,28 +258,17 @@ pub struct Tables {
 }
 
 impl Tables {
-    /// Small ones, which take little time to make
+    /// They have no room yet, since a stream may not need them.
     pub fn new() -> Tables
         ensures { specs.Kept result }
     {
-        Tables::with(9)
+        Tables { main: Table::new(), back: Table::new(), most: 0 }
     }
 
-    fn with(most: usize) -> Tables
-        requires { 9 ≤ most × most ≤ 12 }
-        ensures { specs.Kept result }
-    {
-        Tables {
-            main: Table::new(most),
-            back: Table::new(most - 2),
-            most,
-        }
-    }
-
-    /// Makes them as large as an input of `size` bytes repays. They may forget their codes.
+    /// Makes them as large as an input of `size` bytes repays. They may forget their entries.
     pub fn grow(&mut self, size: usize)
         requires { specs.Kept self.old }
-        ensures { specs.Kept self.new }
+        ensures { specs.AreMade self.new }
     {
         let most = match size {
             0..500 => 9,
@@ -288,7 +277,9 @@ impl Tables {
             _ => 12,
         };
         if self.most < most {
-            *self = Tables::with(most);
+            self.main.make(most);
+            self.back.make(most - 2);
+            self.most = most;
         }
     }
 
@@ -301,6 +292,7 @@ impl Tables {
         ensures allowed { result ≡ (specs.literals_do lengths.now && specs.distances_do back_lengths.now) }
         ensures ready { result ≡ true → specs.ReadyFor self.new lengths.now back_lengths.now }
     {
+        self.grow(0);
         let (code, back) = (&mut self.main.code, &mut self.back.code);
         code.set(lengths);
         back.set(back_lengths);
