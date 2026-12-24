@@ -1,8 +1,9 @@
 # Benchmark
 
-Decoding of gzip, against zlib 1.4 and zlib-rs 0.6.6. A driver is run as `DRIVER RUNS FILE...`. It loads each file,
-decodes it with input and output buffers of 64 KiB, checksum included, and prints the path, the nanoseconds and the
-output's length for each run. `run.py` runs the drivers in turns and prints the medians.
+Decoding of gzip (`.gz`) and of the zlib format (`.zz`), against zlib 1.4 and zlib-rs 0.6.6. A driver is run as
+`DRIVER RUNS FILE...`. It loads each file, decodes it with input and output buffers of 64 KiB, checksum included, and
+prints the path, the nanoseconds and the output's length for each run. `run.py` runs the drivers in turns and prints
+the medians.
 
 - `//bench/rattle` is this repository's.
 - `zlib.c` is zlib's, built with `gcc -O3`. Linked with the static library of `libz-rs-sys-cdylib` instead, it is
@@ -12,36 +13,45 @@ The last column is the fair one: Rattle's code needs AVX2 and BMI2, and takes no
 
 ## Results
 
-MB/s of output, median of 25 runs, on one Intel Xeon at 2.30 GHz (a shared virtual machine). Each file decodes to 16 MiB.
-The number in a name is the level. `members` is `source` as members of 65280 bytes each. The files aren't kept here.
+MB/s of output, median of 25 runs, on one Intel Xeon at 2.30 GHz (a shared virtual machine). Each file decodes to 16
+MiB. The number in a name is the level. `members` is `source` as members of 65280 bytes each. The files aren't kept
+here.
 
 | File | zstream | zlib | zlib-rs | zlib-rs, native |
 | --- | ---: | ---: | ---: | ---: |
-| binary.1.gz | 435 | 216 | 357 | 379 |
-| binary.6.gz | 517 | 236 | 441 | 469 |
-| binary.9.gz | 529 | 246 | 402 | 477 |
-| json.1.gz | 952 | 397 | 608 | 726 |
-| json.6.gz | 687 | 363 | 542 | 611 |
-| json.9.gz | 683 | 370 | 582 | 644 |
-| members.6.gz | 1037 | 441 | 921 | 956 |
-| random.1.gz | 4536 | 2620 | 3773 | 4952 |
-| random.6.gz | 4673 | 2635 | 3784 | 5016 |
-| random.9.gz | 4916 | 2580 | 3854 | 5355 |
-| repeat.1.gz | 10267 | 3912 | 7959 | 13721 |
-| repeat.6.gz | 7473 | 2278 | 1567 | 1465 |
-| repeat.9.gz | 7664 | 2282 | 1484 | 1498 |
-| source.1.gz | 1052 | 395 | 809 | 908 |
-| source.6.gz | 1206 | 463 | 910 | 1058 |
-| source.9.gz | 1207 | 469 | 968 | 1063 |
+| binary.1.gz | 397 | 217 | 362 | 386 |
+| binary.6.gz | 448 | 238 | 413 | 445 |
+| binary.9.gz | 475 | 236 | 433 | 430 |
+| json.1.gz | 903 | 381 | 649 | 649 |
+| json.6.gz | 623 | 338 | 554 | 542 |
+| json.9.gz | 636 | 344 | 530 | 563 |
+| members.6.gz | 1032 | 381 | 851 | 953 |
+| random.1.gz | 5119 | 2540 | 4049 | 5253 |
+| random.6.gz | 5220 | 2552 | 3901 | 5598 |
+| random.9.gz | 5903 | 2537 | 4037 | 6197 |
+| repeat.1.gz | 10811 | 3868 | 7494 | 15597 |
+| repeat.6.gz | 7952 | 2053 | 1490 | 1471 |
+| repeat.9.gz | 8104 | 2129 | 1452 | 1462 |
+| source.1.gz | 1030 | 334 | 727 | 884 |
+| source.6.gz | 1198 | 398 | 848 | 1061 |
+| source.9.gz | 1198 | 420 | 839 | 1031 |
+| binary.6.zz | 491 | 229 | 383 | 456 |
+| json.6.zz | 658 | 328 | 563 | 607 |
+| random.6.zz | 4865 | 2073 | 4874 | 5198 |
+| repeat.1.zz | 9615 | 2962 | 13891 | 13739 |
+| source.6.zz | 1189 | 423 | 932 | 1037 |
 
-The machine is shared, and the same program may differ by 10% from one table to the next. On ordinary
-files zstream is 8% to 31% faster than the native build of zlib-rs here. That build is faster on `random`, which is stored
-blocks, and on `repeat.1`: by 9% and by 34% in this table, and by 22% and by 42% when the two run by turns. It copies the
-window while it computes the CRC, for no more than zstream's CRC takes alone. The same was tried here, and was no faster:
-zstream's CRC writes its sums to memory already, and a copy in the same loop costs as much as one on its own.
+The machine is shared, and the same program may differ by 10% from one table to the next. When the two run by turns,
+zstream is 3% to 12% faster than the native build of zlib-rs on ordinary files, in either format. That build is faster
+on `random`, which is stored blocks, by 31% as gzip and 36% as zlib, and on `repeat.1`, by 39% and 57%. A program that
+has only `Gunzip` decodes gzip about 5% faster than this driver, whose two formats share a decoder.
 
-A small file needs its tables all the same, which is why zstream is slower there. This is JSON as one member, with a new
-decoder each time, in microseconds. Each number is the least of 20 medians of 600 runs:
+For gzip, zlib-rs copies the window while it computes the CRC, for no more than zstream's CRC takes alone. The same
+was tried here, and was no faster: zstream's CRC writes its sums to memory already, and a copy in the same loop costs
+as much as one on its own.
+
+A small file needs its tables all the same, which is why zstream is slower there. This is JSON as one member, with a
+new decoder each time, in microseconds. Each number is the least of 20 medians of 600 runs:
 
 | Bytes | zstream | zlib | zlib-rs | zlib-rs, native |
 | ---: | ---: | ---: | ---: | ---: |
@@ -59,3 +69,6 @@ from a word that is filled up from eight bytes of input at a time, while there a
 every 16 KiB, while the caches still have it. Stored blocks go straight from the input to the output, and only their
 last 32 KiB to the window. A window begins with 8 KiB and becomes 32 KiB and then 160 KiB when it is full, so small
 files need less memory to clear.
+
+Adler-32 takes rows of 32 bytes. It adds up each column, and what these sums were before each row, and takes
+remainders once in 32 KiB.

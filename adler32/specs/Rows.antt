@@ -1,0 +1,241 @@
+-- The two sums over bytes in rows of 32: `sums` has the sum of each column, and `before` that of what `sums` was before
+-- each row.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.adler32.specs use run
+from native.List use
+    drop, drop_of_length-le, get_elem?, get_elem?-eq-get_or, get_or, length, length-append, length-drop,
+    length-take_of_le, replicate, take, take-add, take_of_length-le
+from native.Nat use mul-le-mul_right, mul_comm
+from std.List use List, [], map, zip_with, ◌++◌, ◌∷◌
+from std.Option use some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+unfoldable pub sum : List ℕ → ℕ
+sum [] = 0
+sum (x ∷ xs) = x + sum xs
+
+-- Each counts once for itself and for each after it.
+unfoldable pub weigh : List ℕ → ℕ
+weigh [] = 0
+weigh (x ∷ xs) = suc (length xs) * x + weigh xs
+
+unfoldable pub Below : ℕ → List ℕ → Type 0
+Below m [] = Unit {0}
+Below m (x ∷ xs) = x ≤ m × Below m xs
+
+-- Nothing is lost if one takes remainders only at the end.
+pub run_plain : (l h : ℕ) (xs : List ℕ)
+    → run (l % 65521, h % 65521) xs ≡ ((l + sum xs) % 65521, (h + length xs * l + weigh xs) % 65521)
+unfolding sum weigh
+run_plain l h [] = λ i.
+    (ap (λ n. n % 65521) {x = l} {y = l + 0} omega i, ap (λ n. n % 65521) {x = h} {y = h + 0 * l + 0} omega i)
+run_plain l h (x ∷ xs) =
+    let low : (l % 65521 + x) % 65521 ≡ (l + x) % 65521 = omega in
+    let high : (h % 65521 + (l % 65521 + x) % 65521) % 65521 ≡ (h + (l + x)) % 65521 = omega in
+    let more : h + (l + x) + length xs * (l + x) + weigh xs ≡ h + suc (length xs) * l + (suc (length xs) * x + weigh xs) =
+      grind in
+    (λ i. run (low i, high i) xs)
+    ∙ run_plain (l + x) (h + (l + x)) xs
+    ∙ λ i. (ap (λ n. n % 65521) {x = l + x + sum xs} {y = l + (x + sum xs)} omega i, ap (λ n. n % 65521) more i)
+
+sum-append : (xs ys : List ℕ) → sum (xs ++ ys) ≡ sum xs + sum ys
+unfolding sum
+sum-append [] ys = omega
+sum-append (x ∷ xs) ys = omega (sum-append xs ys)
+
+weigh-append : (xs ys : List ℕ) → weigh (xs ++ ys) ≡ weigh xs + length ys * sum xs + weigh ys
+unfolding sum weigh
+weigh-append [] ys = grind
+weigh-append (x ∷ xs) ys = grind (weigh-append xs ys, length-append xs ys)
+
+sum_at_most : (m : ℕ) (xs : List ℕ) → Below m xs → sum xs ≤ length xs * m
+unfolding sum Below
+sum_at_most m [] b = omega
+sum_at_most m (x ∷ xs) b = grind (sum_at_most m xs b.1, b.0)
+
+weigh_at_most : (n : ℕ) (xs : List ℕ) → length xs ≤ n → weigh xs ≤ n * sum xs
+unfolding sum weigh
+weigh_at_most n [] h = omega
+weigh_at_most n (x ∷ xs) h =
+    let one : suc (length xs) * x ≤ n * x = mul-le-mul_right x h in
+    grind (weigh_at_most n xs omega, one)
+
+pub below-more : (m n : ℕ) (xs : List ℕ) → m ≤ n → Below m xs → Below n xs
+unfolding Below
+below-more m n [] h b = tt
+below-more m n (x ∷ xs) h b = (omega (h, b.0), below-more m n xs h b.1)
+
+pub below-each : (m : ℕ) (xs : List ℕ) → ((i x : ℕ) → get_elem? xs i ≡ some x → x ≤ m) → Below m xs
+unfolding Below
+below-each m [] h = tt
+below-each m (x ∷ xs) h = (h 0 x refl, below-each m xs λ i. h (suc i))
+
+pub below-take : (m n : ℕ) (xs : List ℕ) → Below m xs → Below m (take n xs)
+unfolding Below
+below-take m zero xs b = tt
+below-take m (suc n) [] b = tt
+below-take m (suc n) (x ∷ xs) b = (b.0, below-take m n xs b.1)
+
+pub map-same : (m : ℕ) (f : ℕ → ℕ) → ((x : ℕ) → x ≤ m → f x ≡ x) → (xs : List ℕ) → Below m xs → map f xs ≡ xs
+unfolding Below
+map-same m f h [] b = refl
+map-same m f h (x ∷ xs) b = λ i. h x b.0 i ∷ map-same m f h xs b.1 i
+
+below-zeros : (n : ℕ) → Below 0 (replicate n 0) × sum (replicate n 0) ≡ 0 × weigh (replicate n 0) ≡ 0
+unfolding Below sum weigh replicate
+below-zeros zero = (tt, refl, refl)
+below-zeros (suc n) = let h = below-zeros n in ((omega, h.0), omega h.1, grind (h.2))
+
+abbrev pub plus : List ℕ → List ℕ → List ℕ
+plus = zip_with λ x y. (x + y) % 2 ^ 32
+
+-- No lane overflows.
+record Plus (m : ℕ) (xs ys zs : List ℕ) : Type 0 where
+  long : length zs ≡ length xs
+  below : Below m zs
+  sums : sum zs ≡ sum xs + sum ys
+  weighs : weigh zs ≡ weigh xs + weigh ys
+
+plus_is : (m n : ℕ) (xs ys : List ℕ) → m + n < 2 ^ 32 → length xs ≡ length ys → Below m xs → Below n ys
+    → Plus (m + n) xs ys (plus xs ys)
+unfolding Below sum weigh zip_with
+plus_is m n [] [] few same a b = record {long = refl; below = tt; sums = refl; weighs = refl}
+plus_is m n [] (y ∷ ys) few same a b = absurd omega
+plus_is m n (x ∷ xs) [] few same a b = absurd omega
+plus_is m n (x ∷ xs) (y ∷ ys) few same a b =
+    let h = plus_is m n xs ys few omega a.1 b.1 in
+    let one : (x + y) % 2 ^ 32 ≡ x + y = omega (a.0, b.0, few) in
+    let as_long : length xs ≡ length ys = omega in
+    record {
+      long = omega h.long;
+      below = (omega (one, a.0, b.0), h.below);
+      sums = omega (one, h.sums);
+      weighs =
+        (λ i. suc (h.long i) * one i + h.weighs i)
+        ∙ (let it : suc (length xs) * (x + y) + (weigh xs + weigh ys)
+              ≡ suc (length xs) * x + weigh xs + (suc (length xs) * y + weigh ys) = grind in it)
+        ∙ λ i. suc (length xs) * x + weigh xs + (suc (as_long i) * y + weigh ys);
+    }
+
+-- The rows of the first `at` bytes are taken.
+pub record Taken (bytes sums before : List ℕ) (at : ℕ) : Type 0 where
+  pub whole : at % 32 ≡ 0
+  pub inside : at ≤ length bytes
+  pub long : length sums ≡ 32 × length before ≡ 32
+  pub small : Below (8 * at) sums × Below (8192 * at) before
+  pub low : sum sums ≡ sum (take at bytes)
+  pub high : 32 * sum before + weigh sums ≡ weigh (take at bytes)
+
+pub taken_none : (bytes : List ℕ) → Taken bytes (replicate 32 0) (replicate 32 0) 0
+unfolding sum weigh replicate
+taken_none bytes =
+    let h = below-zeros 32 in
+    record {
+      whole = refl;
+      inside = omega;
+      long = (refl, refl);
+      small = (h.0, h.0);
+      low = h.1;
+      high = omega (h.1, h.2);
+    }
+
+pub taken_more : (bytes sums before row : List ℕ) (at : ℕ) → Taken bytes sums before at
+    → at < length bytes → length bytes % 32 ≡ 0 → length bytes ≤ 32768
+    → row ≡ take 32 (drop at bytes) → Below 255 row
+    → Taken bytes (plus sums row) (plus before sums) (at + 32)
+taken_more bytes sums before row at t less whole few is bytes_are =
+    let room : at + 32 ≤ length bytes = omega (t.whole, less, whole) in
+    let long : length row ≡ 32 =
+      ap length is ∙ length-take_of_le 32 (drop at bytes) (omega (length-drop at bytes, room)) in
+    let s = plus_is (8 * at) 255 sums row (omega (room, few)) (omega (t.long.0, long)) t.small.0 bytes_are in
+    let b = plus_is (8192 * at) (8 * at) before sums (omega (room, few)) (omega t.long) t.small.1 t.small.0 in
+    let more : take (at + 32) bytes ≡ take at bytes ++ row = take-add at 32 bytes ∙ ap (λ r. take at bytes ++ r) (sym is) in
+    record {
+      whole = omega t.whole;
+      inside = room;
+      long = (s.long ∙ t.long.0, b.long ∙ t.long.1);
+      small = (below-more _ (8 * (at + 32)) _ omega s.below, below-more _ (8192 * (at + 32)) _ (omega (room, few)) b.below);
+      low = s.sums ∙ ap (λ n. n + sum row) t.low ∙ sym (ap sum more ∙ sum-append (take at bytes) row);
+      high =
+        let all = ap weigh more ∙ weigh-append (take at bytes) row ∙ ap (λ n. weigh (take at bytes) + n * sum (take at bytes) + weigh row) long in
+        omega (s.weighs, b.sums, t.high, t.low, all);
+    }
+
+peel_suc : (xs : List ℕ) (i : ℕ) → i < length xs
+    → sum (drop i xs) ≡ get_or xs i 0 + sum (drop (suc i) xs)
+      × weigh (drop i xs) ≡ (length xs - i) * get_or xs i 0 + weigh (drop (suc i) xs)
+unfolding sum weigh
+peel_suc [] i h = absurd omega
+peel_suc (x ∷ xs) zero h = (refl, ap (λ n. n * x + weigh xs) {x = suc (length xs)} {y = suc (length xs) - 0} omega)
+peel_suc (x ∷ xs) (suc i) h =
+    let p = peel_suc xs i omega in
+    (p.0, p.1 ∙ ap (λ n. n * get_or xs i 0 + weigh (drop (suc i) xs)) {x = length xs - i} {y = suc (length xs) - suc i} omega)
+
+pub peel : (xs : List ℕ) (i : ℕ) → i < length xs
+    → sum (drop i xs) ≡ get_or xs i 0 + sum (drop (i + 1) xs)
+      × weigh (drop i xs) ≡ (length xs - i) * get_or xs i 0 + weigh (drop (i + 1) xs)
+peel xs i h =
+    subst (λ n. (sum (drop i xs) ≡ get_or xs i 0 + sum (drop n xs))
+        × (weigh (drop i xs) ≡ (length xs - i) * get_or xs i 0 + weigh (drop n xs)))
+      {x = suc i} {y = i + 1} omega (peel_suc xs i h)
+
+-- What the two sums are before remainders are taken
+abbrev pub whole_low : (low : ℕ) (sums : List ℕ) → ℕ
+whole_low low sums = low + sum sums
+
+abbrev pub whole_high : (low high : ℕ) (bytes sums before : List ℕ) → ℕ
+whole_high low high bytes sums before = high + low * length bytes + (32 * sum before + weigh sums)
+
+-- `l` and `h` lack only what the columns from `i` on add.
+abbrev pub Left : (low high : ℕ) (bytes sums before : List ℕ) (l h i : ℕ) → Type 0
+Left low high bytes sums before l h i =
+    i ≤ 32
+    × l + sum (drop i sums) ≡ whole_low low sums
+    × h + (32 * sum (drop i before) + weigh (drop i sums)) ≡ whole_high low high bytes sums before
+
+pub left_more : (low high : ℕ) (bytes sums before : List ℕ) (l h i x y : ℕ)
+    → Left low high bytes sums before l h i → i < 32 → length sums ≡ 32 × length before ≡ 32
+    → get_elem? sums i ≡ some x → get_elem? before i ≡ some y
+    → Left low high bytes sums before (l + x) (h + (32 * y + (32 - i) * x)) (i + 1)
+left_more low high bytes sums before l h i x y left less long x_is y_is =
+    let a = peel sums i (omega (less, long)) in
+    let b = peel before i (omega (less, long)) in
+    let x_at : get_or sums i 0 ≡ x = some-injective _ _ (sym (get_elem?-eq-get_or sums 0 (omega (less, long))) ∙ x_is) in
+    let y_at : get_or before i 0 ≡ y = some-injective _ _ (sym (get_elem?-eq-get_or before 0 (omega (less, long))) ∙ y_is) in
+    let times : (length sums - i) * get_or sums i 0 ≡ (32 - i) * x = λ j. (long.0 j - i) * x_at j in
+    (omega less, omega (left.1, a.0, x_at), omega (left.2, a.1, b.0, y_at, times))
+
+pub left_none : (low high : ℕ) (bytes sums before : List ℕ) (l h i : ℕ)
+    → Left low high bytes sums before l h i → 32 ≤ i → length sums ≡ 32 × length before ≡ 32
+    → l ≡ whole_low low sums × h ≡ whole_high low high bytes sums before
+unfolding sum weigh
+left_none low high bytes sums before l h i left all long =
+    let a : sum (drop i sums) ≡ 0 = ap sum (drop_of_length-le sums (omega (all, long))) in
+    let b : sum (drop i before) ≡ 0 = ap sum (drop_of_length-le before (omega (all, long))) in
+    let c : weigh (drop i sums) ≡ 0 = ap weigh (drop_of_length-le sums (omega (all, long))) in
+    (omega (left.1, a), omega (left.2, b, c))
+
+pub whole-less : (low high : ℕ) (bytes sums before : List ℕ) (at : ℕ) → Taken bytes sums before at
+    → low < 65521 → high < 65521 → length bytes ≤ 32768
+    → whole_low low sums < 2 ^ 40 × whole_high low high bytes sums before < 2 ^ 40
+whole-less low high bytes sums before at t l h few =
+    let a = subst (λ n. sum sums ≤ n * (8 * at)) t.long.0 (sum_at_most (8 * at) sums t.small.0) in
+    let b = subst (λ n. sum before ≤ n * (8192 * at)) t.long.1 (sum_at_most (8192 * at) before t.small.1) in
+    let w = weigh_at_most 32 sums (omega t.long.0) in
+    let less : low ≤ 65521 = omega l in
+    let p : low * length bytes ≤ 65521 * length bytes = mul-le-mul_right (length bytes) less in
+    (omega (a, t.inside, few, l), omega (a, b, w, p, t.inside, few, h))
+
+pub all_taken : (low high : ℕ) (bytes sums before : List ℕ) (at : ℕ) → Taken bytes sums before at
+    → low < 65521 → high < 65521 → length bytes ≤ at
+    → (whole_low low sums % 65521, whole_high low high bytes sums before % 65521) ≡ run (low, high) bytes
+all_taken low high bytes sums before at t l h all =
+    let low_same : low % 65521 ≡ low = omega l in
+    let high_same : high % 65521 ≡ high = omega h in
+    let every : take at bytes ≡ bytes = take_of_length-le bytes all in
+    let high_is : whole_high low high bytes sums before ≡ high + length bytes * low + weigh bytes =
+      (λ i. high + mul_comm low (length bytes) i + (t.high ∙ ap weigh every) i) in
+    (λ i. ((low + (t.low ∙ ap sum every) i) % 65521, high_is i % 65521))
+    ∙ sym (run_plain low high bytes)
+    ∙ λ i. run (low_same i, high_same i) bytes

@@ -19,7 +19,7 @@ static void check(int ok, const char *what) {
 static unsigned long decode(unsigned char *file, size_t size, unsigned char *out) {
     z_stream s;
     memset(&s, 0, sizeof s);
-    check(inflateInit2(&s, 31) == Z_OK, "init");
+    check(inflateInit2(&s, file[0] == 31 ? 31 : 15) == Z_OK, "init");
     unsigned long total = 0;
     int status = Z_STREAM_END;
     for (size_t at = 0; at < size; at += ROOM) {

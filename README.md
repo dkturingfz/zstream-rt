@@ -3,10 +3,9 @@
 A gzip, zlib and DEFLATE decoder in [Rattle](https://github.com/anthropics/rattle) that takes its input and gives its
 output in parts, with at most about 220 KiB of memory. It is a general library: it knows nothing of what the data is.
 
-Every library here meets its contracts, by proof. On ordinary gzip files it is about twice as fast as zlib or more, and
-about a tenth faster than zlib-rs built for the same processor. It is slower than that build on stored blocks, and on
-files of a few KiB or less. See [`bench`](bench/README.md). The zlib format is slower than gzip here, as Adler-32 is taken
-a byte at a time: that adds about 1.5 ns for each byte of output.
+Every library here meets its contracts, by proof. On ordinary files it is about twice as fast as zlib or more, and 3%
+to 12% faster than zlib-rs built for the same processor. It is slower than that build on stored blocks, on very
+repetitive data, and on files of a few KiB or less. See [`bench`](bench/README.md).
 
 | Library | What it does |
 | --- | --- |

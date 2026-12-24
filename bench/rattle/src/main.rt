@@ -1,14 +1,16 @@
-//! Times `Gunzip`. `../README.md` says what a driver does.
+//! Times `Gunzip` and `Unzlib`. `../README.md` says what a driver does.
 
 use gunzip::{Gunzip, Status};
 use std::env;
 use std::fs::File;
 use std::io::Read;
 use std::time::Instant;
+use unzlib::Unzlib;
+use zinflate::Status as Stop;
 
 const ROOM: usize = 1 << 16;
 
-/// The length of what `file` decodes to
+/// The length of what `file` decodes to, if it is gzip
 fn decode(file: &[u8], out: &mut [u8]) -> usize {
     let mut decoder = Gunzip::new();
     let mut total: usize = 0;
@@ -29,6 +31,27 @@ fn decode(file: &[u8], out: &mut [u8]) -> usize {
     total
 }
 
+/// The length of what `file` decodes to, if it is a zlib stream
+fn decode_zlib(file: &[u8], out: &mut [u8]) -> usize {
+    let mut decoder = Unzlib::new();
+    let mut total: usize = 0;
+    for part in file.chunks(ROOM) {
+        let mut rest = part;
+        loop {
+            let progress = decoder.feed(rest, out);
+            rest = rest.get(progress.read..).unwrap();
+            total = total.wrapping_add(progress.wrote);
+            match progress.status {
+                Stop::NeedInput => break,
+                Stop::NeedOutput => {}
+                Stop::Done => return total,
+                Stop::Invalid => panic!("invalid"),
+            }
+        }
+    }
+    panic!("short");
+}
+
 #[unconfined]
 fn main() {
     let mut arguments = env::args().skip(1);
@@ -39,7 +62,7 @@ fn main() {
         File::open(&path).unwrap().read_to_end(&mut file).unwrap();
         for _ in 0..runs {
             let start = Instant::now();
-            let total = decode(&file, &mut out);
+            let total = if file.first() == Some(&31) { decode(&file, &mut out) } else { decode_zlib(&file, &mut out) };
             let time = start.elapsed();
             println!("{path} {} {total}", time.as_nanos());
         }

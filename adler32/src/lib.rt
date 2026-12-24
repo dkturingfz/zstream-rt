@@ -6,6 +6,7 @@
 #![total]
 
 use core::marker::Model;
+use core::simd::Simd;
 
 const BASE: u32 = 65521;
 
@@ -32,7 +33,13 @@ impl Adler32 {
         ensures { self.new ≡ specs.run self.old bytes.now }
     {
         let (mut low, mut high) = (self.low, self.high);
-        for &byte in bytes {
+        let mut rest = bytes;
+        'parts: while rest.len() >= 32 {
+            let (part, next) = rest.split_at(rest.len().min(PART) / 32 * 32);
+            (low, high) = rows(low, high, part);
+            rest = next;
+        }
+        'bytes: for &byte in rest {
             low = (low + byte as u32) % BASE;
             high = (high + low) % BASE;
         }
@@ -46,4 +53,39 @@ impl Adler32 {
     {
         self.high * 65536 + self.low
     }
+}
+
+/// So many bytes at once that no lane of `rows` overflows
+const PART: usize = 1 << 15;
+
+/// The two sums after these bytes too, taken as rows of 32.
+///
+/// A byte counts once in `high` for each byte from it on. So it counts 32 times for each row after its own, which `before`
+/// adds up, and once for each byte from it to the end of its row.
+fn rows(low: u32, high: u32, bytes: &[u8]) -> (u32, u32)
+    requires small { specs.Small (low, high) }
+    requires whole { length bytes.now % 32 ≡ 0 }
+    requires few { length bytes.now ≤ types.PART }
+    ensures { result ≡ specs.run (low, high) bytes.now }
+{
+    // Of each column, the sum of its bytes, and the sum of what `sums` was before each row
+    let mut sums = Simd::<u32, 32>::splat(0);
+    let mut before = Simd::<u32, 32>::splat(0);
+    let mut at = 0;
+    'rows: while at < bytes.len() {
+        let row = Simd::<u8, 32>::from_slice(bytes.split_at(at).1).cast::<u32>();
+        before = before + sums;
+        sums = sums + row;
+        at += 32;
+    }
+    let (sums, before) = (sums.to_array(), before.to_array());
+    let mut low_sum = low as u64;
+    let mut high_sum = high as u64 + low as u64 * bytes.len() as u64;
+    let mut column = 0;
+    'columns: while column < 32 {
+        low_sum += sums[column] as u64;
+        high_sum += 32 * before[column] as u64 + (32 - column) as u64 * sums[column] as u64;
+        column += 1;
+    }
+    ((low_sum % BASE as u64) as u32, (high_sum % BASE as u64) as u32)
 }

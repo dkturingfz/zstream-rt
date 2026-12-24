@@ -1,0 +1,92 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Rows {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Rattle.adler32.crate.needs {𝓁} use
+    impl-Adler32-update-parts-preserved-goal, rows-columns-preserved-goal, rows-overflow_add-high_sum-3-goal, rows-overflow_add-low_sum-goal, rows-returns-goal,
+    rows-rows-init-goal, rows-rows-preserved-goal
+from Rattle.adler32.specs use Small, run, run-append, run_small
+from Rattle.adler32.specs.Rows use
+    Below, Left, Taken, all_taken, below-each, below-take, left_more, left_none, map-same, peel, taken_more, taken_none,
+    whole-less
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌/◌
+from native.List use drop, get_elem?-eq-get_or, get_or, take, take-append-drop
+from std.Option use some-injective
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub rows-rows-init : rows-rows-init-goal
+rows-rows-init known =
+    rw (known.splat-sums.ensures.value, known.splat-before.ensures.value) (taken_none known.args.bytes.now)
+
+pub rows-rows-preserved : rows-rows-preserved-goal
+rows-rows-preserved known =
+    let bytes = known.args.bytes.now in
+    let at = known.rows.at in
+    let few = below-each 255 known.split_at.result.1.now λ i x e. omega (known.split_at.range-field-1-items i x e) in
+    let lanes : Below 255 known.from_slice.result =
+      subst (Below 255) (sym known.from_slice.ensures.value) (below-take 255 32 _ few) in
+    let row : known.cast-row.result ≡ known.from_slice.result =
+      known.cast-row.ensures.value ∙ map-same 255 _ (λ x h. omega) known.from_slice.result lanes in
+    let row_is : known.cast-row.result ≡ take 32 (drop at bytes) =
+      row ∙ known.from_slice.ensures.value ∙ ap (take 32) known.split_at.ensures.rest in
+    rw (known.at.is, known.add-sums.ensures.value, known.add-before.ensures.value) (
+      taken_more bytes known.rows.sums known.rows.before known.cast-row.result at known.rows.invariant
+        (omega (known.rows-test.is, known.len.ensures.value)) known.requires.whole known.requires.few row_is
+        (subst (Below 255) (sym row) lanes))
+
+pub rows-overflow_add-low_sum : rows-overflow_add-low_sum-goal
+rows-overflow_add-low_sum known =
+    let taken : Taken known.args.bytes.now known.to_array.result known.to_array-2.result known.rows.at =
+      rw (known.to_array.ensures.value, known.to_array-2.ensures.value) known.rows.invariant in
+    let less = whole-less known.args.low known.args.high known.args.bytes.now known.to_array.result known.to_array-2.result
+      known.rows.at taken known.requires.small.0 known.requires.small.1 known.requires.few in
+    let has = peel known.to_array.result known.columns.column (omega (known.columns-test.is, known.to_array.range-length)) in
+    let value : get_or known.to_array.result known.columns.column 0 ≡ known.element-sums.value =
+      some-injective _ _ (
+        sym (get_elem?-eq-get_or known.to_array.result 0 (omega (known.columns-test.is, known.to_array.range-length)))
+        ∙ known.element-sums.is) in
+    omega (less.0, has.0, value, known.columns.invariant.1)
+
+pub rows-overflow_add-high_sum-3 : rows-overflow_add-high_sum-3-goal
+rows-overflow_add-high_sum-3 known =
+    let taken : Taken known.args.bytes.now known.to_array.result known.to_array-2.result known.rows.at =
+      rw (known.to_array.ensures.value, known.to_array-2.ensures.value) known.rows.invariant in
+    let less = whole-less known.args.low known.args.high known.args.bytes.now known.to_array.result known.to_array-2.result
+      known.rows.at taken known.requires.small.0 known.requires.small.1 known.requires.few in
+    let next = left_more known.args.low known.args.high known.args.bytes.now known.to_array.result known.to_array-2.result
+      known.columns.low_sum known.columns.high_sum known.columns.column known.element-sums.value known.element-before.value
+      known.columns.invariant known.columns-test.is (known.to_array.range-length, known.to_array-2.range-length)
+      known.element-sums.is known.element-before.is in
+    omega (less.1, next.2)
+
+pub rows-columns-preserved : rows-columns-preserved-goal
+rows-columns-preserved known = rw (known.low_sum-2.is, known.high_sum-2.is, known.column.is) (
+    left_more known.args.low known.args.high known.args.bytes.now known.to_array.result known.to_array-2.result
+      known.columns.low_sum known.columns.high_sum known.columns.column known.element-sums.value known.element-before.value
+      known.columns.invariant known.columns-test.is (known.to_array.range-length, known.to_array-2.range-length)
+      known.element-sums.is known.element-before.is)
+
+pub rows-returns : rows-returns-goal
+rows-returns known =
+    let taken : Taken known.args.bytes.now known.to_array.result known.to_array-2.result known.rows.at =
+      rw (known.to_array.ensures.value, known.to_array-2.ensures.value) known.rows.invariant in
+    let last = left_none known.args.low known.args.high known.args.bytes.now known.to_array.result known.to_array-2.result
+      known.columns.low_sum known.columns.high_sum known.columns.column known.columns.invariant known.columns-test.is
+      (known.to_array.range-length, known.to_array-2.range-length) in
+    (λ i. (last.0 i % 65521, last.1 i % 65521))
+    ∙ all_taken known.args.low known.args.high known.args.bytes.now known.to_array.result known.to_array-2.result
+        known.rows.at taken known.requires.small.0 known.requires.small.1
+        (omega (known.rows-test.is, known.len.ensures.value))
+
+pub impl-Adler32-update-parts-preserved : impl-Adler32-update-parts-preserved-goal
+impl-Adler32-update-parts-preserved known =
+    let was = known.parts.invariant in
+    let sums : ℕ × ℕ = (known.parts.low, known.parts.high) in
+    let rest = known.parts.rest.now in
+    let n = known.min.result / 32 * 32 in
+    let is : known.rows-low.result ≡ run sums (take n rest) =
+      known.rows-low.ensures.value ∙ ap (run sums) known.split_at-part.ensures.front in
+    (subst Small (sym is) (run_small sums (take n rest) was.0),
+      (λ i. run (is i) (known.split_at-part.ensures.rest i))
+      ∙ sym (run-append sums (take n rest) (drop n rest))
+      ∙ ap (run sums) (take-append-drop n rest)
+      ∙ was.1)

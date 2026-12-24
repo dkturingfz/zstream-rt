@@ -1,3 +1,5 @@
+pub mod Rows
+
 -- Adler-32 (RFC 1950, 2.2) over bytes that come in parts. The checksum itself is the reference's.
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌

@@ -6,6 +6,8 @@ rattle_binary(
     whole_program = True,
     deps = [
         "//gunzip",
+        "//unzlib",
+        "//zinflate",
         "@rattle//library/std",
     ],
 )

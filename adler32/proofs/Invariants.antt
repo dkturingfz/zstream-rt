@@ -1,13 +1,24 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.adler32.crate.given use impl-Adler32-update-given
-from Rattle.adler32.specs use run
-from RattleGenerated.Prelude use ◌≡◌, ◌<◌
+from Rattle.adler32.crate.given use impl-Adler32-update-given, rows-given
+from Rattle.adler32.specs use Small, run
+from Rattle.adler32.specs.Rows use Left, Taken
+from RattleGenerated.Prelude use length, ◌-◌, ◌≡◌
 
 abbrev pub impl-Adler32-update {𝓁} : impl-Adler32-update-given {𝓁, _}
 impl-Adler32-update = record {
-  loop-byte = λ now.
-    now.low < 65521 × now.high < 65521
-    × (run (now.low, now.high) now.byte-iterator ≡ run now.args.self.old now.bytes.now);
+  parts = λ now. Small (now.low, now.high) × (run (now.low, now.high) now.rest.now ≡ run now.args.self.old now.bytes.now);
+  parts-measure = λ now. length now.rest;
+  bytes = λ now.
+    Small (now.low, now.high) × (run (now.low, now.high) now.bytes-iterator ≡ run now.args.self.old now.bytes.now);
+}
+
+abbrev pub rows {𝓁} : rows-given {𝓁, _}
+rows = record {
+  rows = λ now. Taken now.bytes.now now.sums now.before now.at;
+  rows-measure = λ now. length now.bytes - now.at;
+  columns = λ now.
+    Left now.args.low now.args.high now.bytes.now now.sums now.before now.low_sum now.high_sum now.column;
+  columns-measure = λ now. 32 - now.column;
 }
