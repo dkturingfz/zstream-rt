@@ -69,10 +69,10 @@ new decoder for each.
 Put this in your `MODULE.bazel`, with the path of your own checkout of Rattle, its compiler built
 ([Building](#building) says which commit):
 
-    bazel_dep(name = "zstream", version = "0.1.0")
+    bazel_dep(name = "zstream", version = "0.1.1")
     git_override(
         module_name = "zstream",
-        commit = "db938ddcba98c4bfb68226e477bdffb3f81197c7",  # v0.1.0
+        commit = "c422ce674c5114454b6d202f1c670f7935df8f68",  # v0.1.1
         remote = "https://github.com/dkturingfz/zstream-rt.git",
     )
 
