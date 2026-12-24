@@ -16,7 +16,7 @@ from Rattle.unzlib.specs.State use Settled, Waiting, future, rest_of
 from Rattle.unzlib.specs.Taking use header_no
 from Rattle.unzlib.types use Mode
 from Rattle.zinflate.specs.Arriving use
-    Gives, ending, ends, ends_too, expect_same, expect_takes, marks, settled, to_come
+    Gives, ending, ends, ends_too, expect_same, expect_takes, marks, not_ended, settled, still_none, to_come
 from Rattle.zinflate.specs.Flush use from_block, Flushed as Body_flushed
 from Rattle.zinflate.specs.Moves use prepend
 
@@ -41,6 +41,17 @@ Arrives =
     → ((more : List ℕ) → stream (input ++ more) ≡ prepend sent (rest more))
     → Waiting rest
     → (out : List ℕ) → Flushed input out → sent ≡ out
+
+-- `input` was read, in any parts, and `sent` was handed out for it, whatever `feed` has returned. Then `sent` is where the
+-- message starts, the stream isn't invalid, and it hasn't ended.
+abbrev pub Follows : Type 0
+Follows =
+    (input sent : List ℕ) (rest : List ℕ → Answer)
+    → ((more : List ℕ) → stream (input ++ more) ≡ prepend sent (rest more))
+    → (out : List ℕ) → Flushed input out
+    → (out ≡ sent ++ drop (length sent) out)
+      × ¬ ((more : List ℕ) → rest more ≡ none)
+      × (rest [] ≡ none)
 
 -- That is so after a header, and what `Inflate` says is flushed.
 pub header_flushed : (cmf flg : ℕ) (body out : List ℕ)
@@ -115,6 +126,15 @@ nothing_left (Mode.Trailer at) s body o' t h waits all other =
 nothing_left Mode.Done s body o' t h waits all other =
     absurd (omega (ap (λ (x : List ℕ × List ℕ). length x.1) (some-injective _ _ other.1), other.2))
 nothing_left Mode.Bad s body o' t h waits all other = absurd (none-ne-some _ other.1)
+
+pub follows : Follows
+unfolding and_then
+follows input sent rest same out flushed =
+    let more = ending 0 0 (trailer out) in
+    let come = to_come sent out (rest more)
+      (sym (same more) ∙ flushed more ∙ checked out _ (ends 0 out (trailer out))) in
+    (come.0, (λ wrong. none-ne-some _ (sym (wrong more) ∙ come.1.1)),
+      still_none sent _ (sym (same []) ∙ flushed [] ∙ ap (λ d. and_then d finish) (not_ended out)))
 
 pub arrives : Arrives
 arrives input sent rest same (s, waits, is) out flushed =

@@ -1,6 +1,7 @@
 -- What a sender that flushes may count on: the receiver has the whole message, before any more is sent.
 --
--- It is what `Rattle.zinflate.specs.Flush` says, inside of a member of a gzip file. `Arrives` is proved in `Arriving`.
+-- It is what `Rattle.zinflate.specs.Flush` says, inside of a member of a gzip file. `Arrives` and `Follows` are
+-- proved in `Arriving`.
 
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.format.specs.Deflate use inflate
@@ -11,9 +12,9 @@ from Rattle.gunzip.specs.State use Waiting
 from Rattle.gunzip.specs.Whole use
     gunzip_member, prepend_member, prepend_same, prepend_then, rest_of_file, then_same, then_then
 from Rattle.zinflate.specs.Flush use from_block, Flushed as Body_flushed
-from native.List use length, length-append
+from native.List use drop, length, length-append
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
-from std.Option use Option, some
+from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- what the reference does after a member's last block, with the output `before` of the members before this one
@@ -39,6 +40,17 @@ Arrives =
     → ((more : List ℕ) → gunzip (input ++ more) ≡ prepend sent (rest more))
     → Waiting rest
     → (out : List ℕ) → Flushed input out → sent ≡ out
+
+-- `input` was read, in any parts, and `sent` was handed out for it, whatever `feed` has returned. Then `sent` is where the
+-- message starts, the stream isn't invalid, and it hasn't ended.
+abbrev pub Follows : Type 0
+Follows =
+    (input sent : List ℕ) (rest : List ℕ → Answer)
+    → ((more : List ℕ) → gunzip (input ++ more) ≡ prepend sent (rest more))
+    → (out : List ℕ) → Flushed input out
+    → (out ≡ sent ++ drop (length sent) out)
+      × ¬ ((more : List ℕ) → rest more ≡ none)
+      × (rest [] ≡ none)
 
 -- ---- that these say what they should
 

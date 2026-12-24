@@ -19,7 +19,9 @@ pub mod Stored
 pub mod Stepping
 pub mod Waits
 pub mod Windows
+pub from Arriving use arrives, follows
 pub from Burst use Bursts, IsHere
+pub from Flush use Arrives, Flushed, Follows
 pub from Loading use Near
 pub from Moves use prepend
 pub from Next use after_block, codes_do

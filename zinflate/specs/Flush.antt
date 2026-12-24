@@ -1,6 +1,6 @@
 -- What a sender that flushes may count on: the receiver has the whole message, before any more is sent.
 --
--- `Arrives` is proved in `Arriving`.
+-- `Arrives` and `Follows` are proved in `Arriving`.
 
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from Rattle.format.specs.Bits use bits, from_lsb, on_bits
@@ -44,6 +44,17 @@ Arrives =
     → ((more : List ℕ) → inflate (input ++ more) ≡ prepend sent (rest more))
     → Waiting rest
     → (out : List ℕ) → Flushed input out → sent ≡ out
+
+-- `input` was read, in any parts, and `sent` was handed out for it, whatever `feed` has returned. Then `sent` is where the
+-- message starts, the stream isn't invalid, and it hasn't ended.
+abbrev pub Follows : Type 0
+Follows =
+    (input sent : List ℕ) (rest : List ℕ → Decoded)
+    → ((more : List ℕ) → inflate (input ++ more) ≡ prepend sent (rest more))
+    → (out : List ℕ) → Flushed input out
+    → (out ≡ sent ++ drop (length sent) out)
+      × ¬ ((more : List ℕ) → rest more ≡ none)
+      × (rest [] ≡ none)
 
 -- ---- that these say what they should
 

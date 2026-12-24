@@ -1,0 +1,30 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Handing
+
+from Rattle.messages.crate.needs use receive-needs
+from Rattle.messages.crate.proofs.Handing use all_read, fits, hands_out, is_whole, not_done, not_wrong, taken_all
+from native.List use drop, take
+from std.List use [], ◌++◌
+from std.Logic use inl, inr
+
+pub receive {𝓁} : receive-needs {𝓁}
+receive = record {
+  returns = λ known input sent message stands flushed.
+      let ends = known.feed-part.ensures.status in
+      let part = take known.feed-part.result.wrote known.borrow-feed.new in
+      let left = drop known.feed-part.result.read known.args.packet.now in
+      let so_far = hands_out known.args.decoder.new left stands known.feed-part.ensures.same in
+      rw known.end-out (elim known.after-match-status.branch [
+        | inl way ↦
+            let whole = all_read (rw way.in-NeedInput.is at ends).0 so_far in
+            rw way.value-is
+              (is_whole sent part message whole flushed (rw way.in-NeedInput.is at known.feed-part.ensures.drains))
+        | inr way ↦ rw way.value-is (elim way.in_default.is [
+            | inl full ↦ taken_all (rw full.is at ends) (fits sent part message so_far flushed)
+            | inr (inl done) ↦ absurd (not_done sent part message so_far flushed _ ((rw done.is at ends) (left ++ [])))
+            | inr (inr wrong) ↦ absurd (not_wrong sent part message so_far flushed λ more. (rw wrong.is at ends) (left ++ more))
+          ])
+      ]);
+}

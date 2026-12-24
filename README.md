@@ -37,6 +37,9 @@ left are too few for the next step (`Waiting` in each `specs/State.antt`). So wh
 `specs/Flush.antt`, says it for any input that ends where a block does, one that isn't the last, at a whole byte. For
 `Z_PARTIAL_FLUSH`, which may end inside of a byte, it isn't claimed.
 
+`Follows`, next to it, is for any status. While all input so far is what the sender has flushed, the output is the start
+of its message, and the decoder neither refuses the stream nor takes it for ended.
+
 If no more input can make a stream valid, the contracts don't say when `feed` returns `Invalid`, or how much of the
 output before the fault it gives. Such a stream never gets to `Done`, and `Gunzip::is_complete` never holds for it. But
 this decoder too may first return `NeedInput`: it finds a match that reaches too far back only when it has the whole
@@ -97,9 +100,12 @@ that you need:
 `parts`, in the same module, does so with `//zinflate` and `//unzlib`. It is smaller: it decodes a stream that comes in
 two parts, and proves that the result is the reference's for both together.
 
+`messages` receives messages from a sender that flushes after each. It proves that a call gives the message whole as soon
+as its bytes are there, unless `out` has no room for it and a byte more.
+
 In that folder:
 
-    bazel build //:zcat //parts
+    bazel build //:zcat //parts //messages
     python3 check.py bazel-bin/zcat
 
 ## What is public
@@ -108,13 +114,14 @@ From version 0.1.0 on, these stay as they are, or a new version says what change
 
 | Library | Functions | Names in contracts |
 | --- | --- | --- |
-| `//gunzip` | `Gunzip`: `new`, `reset`, `feed`, `is_complete`. `Status`, `Progress` | `gunzip`, `prepend`, `Stops`, `Drains` |
-| `//unzlib` | `Unzlib`: `new`, `reset`, `feed` | `prepend`, `Stops`, `Drains` |
-| `//zinflate` | `Inflate`: `new`, `reset`, `feed`. `Status`, `Progress`, which `//unzlib` uses too | `prepend`, `Moves.prepend_twice`, `Stops`, `Leaves`, `Drains` |
+| `//gunzip` | `Gunzip`: `new`, `reset`, `feed`, `is_complete`. `Status`, `Progress` | `gunzip`, `prepend`, `Stops`, `Drains`, and those of flushing |
+| `//unzlib` | `Unzlib`: `new`, `reset`, `feed` | `prepend`, `Stops`, `Drains`, and those of flushing |
+| `//zinflate` | `Inflate`: `new`, `reset`, `feed`. `Status`, `Progress`, which `//unzlib` uses too | `prepend`, `Moves.prepend_twice`, `Stops`, `Leaves`, `Drains`, and those of flushing |
 | `//crc32` | `Crc32`: `new`, `update`, `value` | `ones`, `run`, `run-append`, `crc32` |
 | `//adler32` | `Adler32`: `new`, `update`, `value` | `start`, `run`, `run-append`, `value`, `value_is` |
 
-The names in contracts are those of each library's `specs`. A contract may promise more in a later version, but not less.
+The names in contracts are those of each library's `specs`. Those of flushing, since version 0.1.1, are `Flushed`, `Arrives`
+and `Follows`, and the proofs of the last two, `arrives` and `follows`. A contract may promise more in a later version, but not less.
 What the functions accept and refuse is part of this too, as [Strictness](#strictness) has it.
 
 All else may change at any time, even where the language lets you name it:
@@ -172,7 +179,8 @@ And messages are sent down a pipe, to see that none is held back:
 
 GitHub runs all of this for each push (`.github/workflows/ci.yml`). Building the compiler takes too long there, so it takes
 the compiler from a release of this repository, and checks its SHA-256. Its verdict relies on that file, which was built
-from the commit above with `bootstrap.sh`.
+from the commit above with `bootstrap.sh`. A second build of all its stages, on another machine, gave the same file, byte
+for byte.
 
 ## Licence
 

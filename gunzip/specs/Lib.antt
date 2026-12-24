@@ -7,6 +7,8 @@ pub mod Whole
 pub mod State
 pub mod Taking
 pub mod Steps
+pub from Arriving use arrives, follows
+pub from Flush use Arrives, Flushed, Follows
 unfoldable pub from Reference use flag, gunzip
 unfoldable pub from Rest use prepend
 pub from Rest use after_comment, after_extra, after_name, content, fits

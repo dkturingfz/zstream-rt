@@ -19,7 +19,7 @@ from Rattle.lemmas.specs.Chained.Deflate use Decoded, block, blocks, coded_block
 from Rattle.lemmas.specs.Readers use Holds
 from Rattle.lemmas.specs.Steps use stream, stream_short
 from Rattle.zinflate.specs.Buffer use ahead, ahead-IsBits, length-ahead
-from Rattle.zinflate.specs.Flush use Arrives, from_block, from_head, marker, past_marker
+from Rattle.zinflate.specs.Flush use Arrives, Follows, from_block, from_head, marker, past_marker
 from Rattle.zinflate.specs.Moves use future, future_starts, prepend
 from Rattle.zinflate.specs.Next use number_go
 from Rattle.zinflate.specs.Resume use
@@ -444,6 +444,24 @@ to_come sent out (some (o, r)) e =
     let rest : drop (length sent) out ≡ o = ap (drop (length sent)) (sym all) ∙ drop_at sent o (length sent) refl in
     (sym all ∙ ap (λ x. sent ++ x) (sym rest),
       (r, (λ i. some (sym rest i, r)), ap (λ (x : List ℕ × List ℕ). length x.1) both))
+
+-- The reference doesn't end where the head of a block should be.
+pub not_ended : (out : List ℕ) → from_block out [] ≡ none
+unfolding and_then
+not_ended out = from_head out [] ∙ ap (in_bytes 0 []) (stream_short [] out omega)
+
+pub still_none : (sent : List ℕ) (d : Decoded) → prepend sent d ≡ none → d ≡ none
+unfolding and_then
+still_none sent none e = refl
+still_none sent (some (o, r)) e = absurd (none-ne-some _ (sym e))
+
+pub follows : Follows
+follows input sent rest same out flushed =
+    let gives : (more : List ℕ) → prepend sent (rest more) ≡ from_block out more =
+      λ more. sym (same more) ∙ flushed more in
+    let come = to_come sent out _ (gives (ending 0 0 []) ∙ ends 0 out []) in
+    (come.0, (λ wrong. none-ne-some _ (sym (wrong (ending 0 0 [])) ∙ come.1.1)),
+      still_none sent _ (gives [] ∙ not_ended out))
 
 pub arrives : Arrives
 arrives input sent rest same waiting out flushed =

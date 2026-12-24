@@ -1,0 +1,71 @@
+-- What one call of `feed` hands out of a message.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.format.specs.Deflate use inflate
+from Rattle.messages.specs use Decoder, Stands
+from Rattle.zinflate.specs use Drains, Flushed, arrives, follows, prepend
+from Rattle.zinflate.specs.Moves use prepend_twice
+from Rattle.zinflate.types use stream-Status as Status
+from native.List use drop, length, length-append, length-take, take
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use none, none-ne-some, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+drop_front : (xs ys : List ℕ) → drop (length xs) (xs ++ ys) ≡ ys
+drop_front [] ys = refl
+drop_front (_ ∷ xs) ys = drop_front xs ys
+
+drop_all : (xs : List ℕ) → drop (length xs) xs ≡ []
+drop_all [] = refl
+drop_all (_ ∷ xs) = drop_all xs
+
+-- After any call: `part` was handed out, and `left` is what it left of the packet.
+pub hands_out : {before : Decoder} {input sent packet part : List ℕ} (after : Decoder) (left : List ℕ)
+    → Stands before input sent
+    → ((more : List ℕ) → before (packet ++ more) ≡ prepend part (after (left ++ more)))
+    → Stands (λ more. after (left ++ more)) (input ++ packet) (sent ++ part)
+hands_out {input = input} {sent = sent} {packet = packet} {part = part} after left stands same more =
+    ap inflate (append_assoc input packet more)
+    ∙ stands (packet ++ more)
+    ∙ ap (prepend sent) (same more)
+    ∙ prepend_twice sent part _
+
+-- After `NeedInput`, nothing is left of the packet.
+pub all_read : {after : Decoder} {input packet sent : List ℕ} {read : ℕ}
+    → read ≡ length packet
+    → Stands (λ more. after (drop read packet ++ more)) input sent
+    → Stands after input sent
+all_read {after = after} {input = input} {packet = packet} {sent = sent} is stands =
+    subst (λ left. Stands (λ more. after (left ++ more)) input sent)
+      (ap (λ n. drop n packet) is ∙ drop_all packet) stands
+
+pub taken_all : {n : ℕ} {out message : List ℕ}
+    → n ≡ length out
+    → length (take n out) ≤ length message
+    → length out ≤ length message
+taken_all {n = n} {out = out} is h = omega (is, h, length-take n out)
+
+mod _ {after : Decoder} {input : List ℕ} (sent part message : List ℕ)
+    (stands : Stands after input (sent ++ part))
+    (flushed : Flushed input (sent ++ message)) where
+  pub is_whole : Drains Status.NeedInput after → (part ≡ message) × Stands after input (sent ++ message)
+  is_whole waiting =
+      let all = arrives input (sent ++ part) after stands waiting (sent ++ message) flushed in
+      (sym (drop_front sent part) ∙ ap (drop (length sent)) all ∙ drop_front sent message,
+        subst (Stands after input) all stands)
+
+  so_far :
+      (sent ++ message ≡ (sent ++ part) ++ drop (length (sent ++ part)) (sent ++ message))
+      × ¬ ((more : List ℕ) → after more ≡ none)
+      × (after [] ≡ none)
+  so_far = follows input (sent ++ part) after stands (sent ++ message) flushed
+
+  pub fits : length part ≤ length message
+  fits = omega (ap length so_far.0, length-append (sent ++ part) (drop (length (sent ++ part)) (sent ++ message)),
+      length-append sent part, length-append sent message)
+
+  pub not_wrong : ¬ ((more : List ℕ) → after more ≡ none)
+  not_wrong = so_far.1
+
+  pub not_done : (all : List ℕ × List ℕ) → ¬ (after [] ≡ some all)
+  not_done all is = none-ne-some all (sym so_far.2 ∙ is)

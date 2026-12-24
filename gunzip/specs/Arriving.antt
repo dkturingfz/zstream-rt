@@ -8,7 +8,7 @@ from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌
 from Rattle.crc32.specs use ones, run
 from Rattle.format.specs.Deflate use inflate
 from Rattle.format.specs.Parser use and_then, expect, next, times, if◌then◌else◌, ◌==◌
-from Rattle.gunzip.specs.Flush use Arrives, finish, from_here
+from Rattle.gunzip.specs.Flush use Arrives, Follows, finish, from_here
 from Rattle.gunzip.specs.Reference use flag, text, trailer
 from Rattle.gunzip.specs.Rest use
     Answer, after_comment, after_extra, after_fixed, after_name, body_from, check_from, comment_from, content,
@@ -24,7 +24,7 @@ from Rattle.lemmas.specs.Base use
     ◌≡◌, ◌⊎◌
 from Rattle.zinflate.specs.Arriving use
     Gives, ending, ends, ends_too, expect_same, expect_takes, fresh, inflate_later, inflate_less, leaves_end, marks,
-    settled
+    not_ended, settled
 from Rattle.zinflate.specs.Flush use from_block
 from Rattle.zinflate.specs.State use Waiting as Waits_for
 
@@ -353,6 +353,20 @@ to_come sent out (some o) e =
     let all : sent ++ o ≡ out = some-injective _ _ e in
     let rest : drop (length sent) out ≡ o = ap (drop (length sent)) (sym all) ∙ drop_at sent o (length sent) refl in
     (sym all ∙ ap (λ x. sent ++ x) (sym rest), ap some (sym rest))
+
+still_none : (sent : List ℕ) (d : Answer) → prepend sent d ≡ none → d ≡ none
+unfolding prepend
+still_none sent none e = refl
+still_none sent (some o) e = absurd (none-ne-some _ (sym e))
+
+pub follows : Follows
+unfolding and_then
+follows input sent rest same out (before, here, whole, flushed) =
+    let more = ending 0 0 (trailer here) in
+    let come = to_come sent out (rest more)
+      (sym (same more) ∙ flushed more ∙ checked before here more (ends 0 here (trailer here)) ∙ ap some (sym whole)) in
+    (come.0, (λ wrong. none-ne-some _ (sym (wrong more) ∙ come.1)),
+      still_none sent _ (sym (same []) ∙ flushed [] ∙ ap (λ d. and_then d (finish before)) (not_ended here)))
 
 pub arrives : Arrives
 unfolding Ends

@@ -1,0 +1,15 @@
+//! Receives messages over a stream that its sender flushes after each, with nothing but what `zinflate` promises.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use zinflate::{Inflate, Status};
+
+/// How long the message in `packet` is, which is written to `out`, or `None` if there was no room for it and a byte more.
+/// `decoder` has read all packets before this one, and can take the next then.
+pub fn receive(decoder: &mut Inflate, packet: &[u8], out: &mut [u8]) -> Option<usize>
+    ensures { specs.Receives decoder.old decoder.new packet.now out.new result }
+{
+    let part = decoder.feed(packet, out);
+    if let Status::NeedInput = part.status { Some(part.wrote) } else { None }
+}

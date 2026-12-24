@@ -1,0 +1,29 @@
+-- What it means to receive a message.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.format.specs.Deflate use inflate
+from Rattle.zinflate.specs use Flushed, prepend
+from RattleGenerated.Prelude use None, Option as Maybe, Some
+from native.List use length, take
+from std.List use List, ◌++◌
+from std.Option use Option
+from std.Path use ◌≡◌
+
+abbrev pub Decoder : Type 0
+Decoder = List ℕ → Option (List ℕ × List ℕ)
+
+-- The decoder has read `input`, and has handed out `sent` for it.
+abbrev pub Stands : Decoder → (input sent : List ℕ) → Type 0
+Stands decoder input sent = (more : List ℕ) → inflate (input ++ more) ≡ prepend sent (decoder more)
+
+abbrev pub Received : (decoder : Decoder) (input sent message out : List ℕ) → Maybe ℕ → Type 0
+Received decoder input sent message out (Some n) = (take n out ≡ message) × Stands decoder input (sent ++ message)
+Received decoder input sent message out None = length out ≤ length message
+
+-- The sender had sent `input` with the messages `sent` in it, then wrote `message` and flushed, which gave `packet`.
+abbrev pub Receives : (before after : Decoder) (packet out : List ℕ) → Maybe ℕ → Type 0
+Receives before after packet out result =
+    (input sent message : List ℕ)
+    → Stands before input sent
+    → Flushed (input ++ packet) (sent ++ message)
+    → Received after (input ++ packet) sent message out result
