@@ -1,0 +1,39 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Part {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌*◌, ◌-◌, ◌≤◌
+from Rattle.common.specs.Reading use Reads, position, unread
+from Rattle.format.specs.Deflate use copy_back
+from Rattle.lemmas.specs.Steps use stream
+from Rattle.splice.crate.given {𝓁} use part-blocks-given, part-copy-given, part-symbols-given
+from Rattle.splice.specs.Parts use coded_from
+from Rattle.symbols.specs.Entries use Kept
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub part-copy : part-copy-given
+part-copy = record {
+  bytes = λ now.
+      now.args.distance ≤ length now.out.old
+      × (copy_back now.left now.args.distance now.out.old ≡ copy_back now.args.run now.args.distance now.args.out.old);
+  bytes-measure = λ now. now.left;
+}
+
+abbrev pub part-symbols : part-symbols-given
+part-symbols = record {
+  symbols = λ now.
+      let t = now.tables.now in
+      let input = now.input.now in
+      Reads input now.bits 0
+      × (coded_from t input now.args.bits now.args.out.old ≡ coded_from t input now.bits now.out.old);
+  symbols-measure = λ now. length now.input * 8 - position now.bits;
+}
+
+abbrev pub part-blocks : part-blocks-given
+part-blocks = record {
+  blocks = λ now.
+      let input = now.input.now in
+      Reads input now.bits 0
+      × Kept now.tables
+      × (stream (unread input now.args.bits) now.args.out.old ≡ stream (unread input now.bits) now.out.old);
+  blocks-measure = λ now. length now.input * 8 - position now.bits;
+}

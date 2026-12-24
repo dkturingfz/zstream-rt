@@ -1,0 +1,25 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Both {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ
+from Rattle.splice.crate.given {𝓁} use both-join-given, both-marks-given
+from Rattle.splice.specs.Rename use known
+from native.List use get_or, length, take
+from std.List use map, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub both-marks : both-marks-given
+both-marks = record {
+  marks = λ now. length now.marks ≤ 32768 × ((k : ℕ) → k < length now.marks → get_or now.marks k 0 ≡ 32768 + k);
+  marks-measure = λ now. 32768 - length now.marks;
+}
+
+abbrev pub both-join : both-join-given
+both-join = record {
+  before = λ now. now.i ≤ length now.early.now × (now.out ≡ take now.i now.early.now);
+  before-measure = λ now. length now.early - now.i;
+  after = λ now.
+      now.i ≤ length now.after.now
+      × (now.out ≡ now.early.now ++ map (known now.window.now) (take now.i now.after.now));
+  after-measure = λ now. length now.after - now.i;
+}

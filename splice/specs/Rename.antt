@@ -1,0 +1,222 @@
+-- What a decoder does with the output so far doesn't depend on what is in it.
+--
+-- `f` renames what stands in the output and leaves bytes alone. A run over a renamed output gives the renamed result. So a
+-- decoder may start in the middle, with marks from 256 on for what it doesn't know, and the marks may be replaced later.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.format.specs.Deflate use copy_back, fixed_distances, fixed_lengths
+from Rattle.format.specs.Parser use and_then, ◌==◌
+from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
+from Rattle.lemmas.specs.Base use
+    ap, drop, ext_get_or, get_or, inr, leb, no_ltb, yes_ltb, length, length-drop, ltb,
+    mod-lt, pow_pos, refl, subst, sym, take, Bool, List, [], none, some, true, false, ltb_yes,
+    ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌
+from Rattle.lemmas.specs.BitLaws use IsBits, drop-IsBits, from_lsb-take
+from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_number
+from Rattle.lemmas.specs.Chained.Deflate use
+    Decoded, block, blocks, coded_block, decode_one, distance_of, header, match_of, stored_block, under_header,
+    value_of, with_distance
+from Rattle.lemmas.specs.Chained.Huffman use words
+from Rattle.lemmas.specs.Readers use pick_both, test_both
+from Rattle.lemmas.specs.Steps use stream
+from Rattle.lemmas.specs.Words use pick_no, pick_yes
+from Rattle.zinflate.specs.Resume use Head, stored_check
+from Rattle.zinflate.specs.Shift use Header, Shifts, Tail, bits_rel, code_rel, header_tail, number_rel, resume_rel
+from native.List use length-map
+from std.List use map, map-append
+
+abbrev pub Renames : (f : ℕ → ℕ) → Type 0
+Renames f = (b : ℕ) → b < 256 → f b ≡ b
+
+abbrev pub Renamed : (f : ℕ → ℕ) (n : ℕ) → Decoded → Decoded → Type 0
+Renamed f n none none = Unit {0}
+Renamed f n none (some q) = ⊥
+Renamed f n (some p) none = ⊥
+Renamed f n (some p) (some q) =
+    (p.0 ≡ map f q.0) × (p.1 ≡ q.1) × (length q.1 ≤ n) × IsBits q.1
+
+take-IsBits : (k : ℕ) (bs : List ℕ) → IsBits bs → IsBits (take k bs)
+unfolding IsBits
+take-IsBits zero bs b = tt
+take-IsBits (suc k) [] b = tt
+take-IsBits (suc k) (x ∷ bs) b = (b.0, take-IsBits k bs b.1)
+
+mod _ (f : ℕ → ℕ) (low : Renames f) where
+  wider : (n m : ℕ) (x y : Decoded) → m ≤ n → Renamed f m x y → Renamed f n x y
+  wider n m none none l h = tt
+  wider n m none (some q) l h = h
+  wider n m (some p) none l h = h
+  wider n m (some p) (some q) l h = (h.0, h.1, omega h.2, h.3)
+
+  pub get_or-map : (xs : List ℕ) (i : ℕ) → get_or (map f xs) i 0 ≡ f (get_or xs i 0)
+  get_or-map [] i = sym (low 0 omega)
+  get_or-map (x ∷ xs) zero = refl
+  get_or-map (x ∷ xs) (suc i) = get_or-map xs i
+
+  copy_map : (n d : ℕ) (out : List ℕ) → copy_back n d (map f out) ≡ map f (copy_back n d out)
+  unfolding copy_back
+  copy_map zero d out = refl
+  copy_map (suc n) d out =
+      let byte : get_or (map f out) (length (map f out) - d) 0 ≡ f (get_or out (length out - d) 0) =
+        ap (λ i. get_or (map f out) (i - d) 0) (length-map out f) ∙ get_or-map out (length out - d) in
+      ap (copy_back n d)
+          (ap (λ b. map f out ++ [ b ]) byte ∙ sym (map-append f out [ get_or out (length out - d) 0 ]))
+        ∙ copy_map n d (out ++ [ get_or out (length out - d) 0 ])
+
+  bytes_map : (n : ℕ) (bs : List ℕ) → IsBits bs → map f (bytes_of n bs) ≡ bytes_of n bs
+  unfolding bytes_of
+  bytes_map zero bs b = refl
+  bytes_map (suc n) bs b =
+      rw (low _ (rw (from_lsb-take 8 bs b) (mod-lt _ (pow_pos 8))), bytes_map n (drop 8 bs) (drop-IsBits 8 bs b)) refl
+
+  mod _ (ws ds : List (List ℕ)) where
+    coded_ren : (k : ℕ) (out bs : List ℕ)
+        → IsBits bs
+        → Renamed f (length bs) (coded_block ws ds k bs (map f out)) (coded_block ws ds k bs out)
+    unfolding coded_block decode_one value_of match_of with_distance distance_of
+    coded_ren zero out bs b = tt
+    coded_ren (suc k) out bs b =
+        let R = Renamed f (length bs) in
+        code_rel R tt ws bs _ _ b λ v r l i.
+          test_both R (ltb v 256)
+            (λ is.
+              rw (sym (map-append f out [ v ] ∙ ap (λ x. map f out ++ [ x ]) (low v (ltb_yes is))))
+                (wider (length bs) (length r) _ _ omega (coded_ren k (out ++ [ v ]) r i)))
+            λ _. pick_both R (v == 256)
+              (refl, refl, omega, i)
+              (pick_both R (leb (v - 257) 28)
+                (number_rel R tt (length_extra (v - 257)) r _ _ i λ e u _ m j.
+                  code_rel R tt ds u _ _ j λ s t n o.
+                    test_both R (leb s 29) {y = none} {y' = none}
+                      (λ _. number_rel R tt (distance_extra s) t
+                        (λ x w. pick (leb (distance_base s + x) (length (map f out)))
+                          (coded_block ws ds k w
+                            (copy_back (length_base (v - 257) + e) (distance_base s + x) (map f out))) none)
+                        (λ x w. pick (leb (distance_base s + x) (length out))
+                          (coded_block ws ds k w
+                            (copy_back (length_base (v - 257) + e) (distance_base s + x) out)) none)
+                        o λ x w _ p q.
+                        let d = distance_base s + x in
+                        rw (length-map out f, copy_map (length_base (v - 257) + e) d out)
+                          (pick_both R (leb d (length out))
+                            (wider (length bs) (length w) _ _ omega
+                              (coded_ren k (copy_back (length_base (v - 257) + e) d out) w q))
+                            tt))
+                      λ _. tt)
+                tt)
+
+  under_ren : (h : Header) (out : List ℕ) (n : ℕ)
+      → Tail n h h
+      → Renamed f n (under_header h (map f out)) (under_header h out)
+  unfolding under_header
+  under_ren none out n t = tt
+  under_ren (some h) out n t =
+      wider n (length h.2) _ _ t.holds.0
+        (coded_ren (words h.0) (words h.1) (suc (length h.2)) out h.2 t.holds.1)
+
+  stored_ren : (out bs : List ℕ)
+      → IsBits bs
+      → Renamed f (length bs)
+          (with_number 16 bs λ len r. with_number 16 r λ nlen. stored_check len nlen (map f out))
+          (with_number 16 bs λ len r. with_number 16 r λ nlen. stored_check len nlen out)
+  stored_ren out bs b =
+      let R = Renamed f (length bs) in
+      number_rel R tt 16 bs _ _ b λ len r _ l i. number_rel R tt 16 r _ _ i λ nlen u _ m j.
+        pick_both R (len + nlen == 2 ^ 16 - 1)
+          (bits_rel R tt (len * 8) u _ _ j λ t n o.
+            (sym (map-append f out _ ∙ ap (map f out ++◌) (bytes_map len (take (len * 8) u) (take-IsBits (len * 8) u j))), refl, omega, o))
+          tt
+
+  block_ren : (kind : ℕ) (out bs : List ℕ)
+      → IsBits bs
+      → Renamed f (length bs) (block kind bs (map f out)) (block kind bs out)
+  unfolding block stored_block
+  block_ren zero out bs b =
+      let k = length bs % 8 in
+      wider (length bs) (length (drop k bs)) _ _ (omega (length-drop k bs))
+        (stored_ren out (drop k bs) (drop-IsBits k bs b))
+  block_ren (suc zero) out bs b =
+      coded_ren (words fixed_lengths) (words fixed_distances) (suc (length bs)) out bs b
+  block_ren (suc (suc zero)) out bs b = under_ren (header bs) out (length bs) (header_tail bs b)
+  block_ren (suc (suc (suc k))) out bs b = tt
+
+  then_ren : (n : ℕ) (x y : Decoded) (last : Bool) (go : List ℕ → List ℕ → Decoded)
+      → ((out r : List ℕ) → IsBits r → length r ≤ n → Renamed f (length r) (go r (map f out)) (go r out))
+      → Renamed f n x y
+      → Renamed f n
+          (and_then x λ out r. pick last (some (out, r)) (go r out))
+          (and_then y λ out r. pick last (some (out, r)) (go r out))
+  unfolding and_then pick
+  then_ren n none none last go on h = tt
+  then_ren n none (some q) last go on h = absurd h
+  then_ren n (some p) none last go on h = absurd h
+  then_ren n (some p) (some q) true go on h = h
+  then_ren n (some p) (some q) false go on h =
+      rw (h.0, h.1) (wider n (length q.1) _ _ h.2 (on q.0 q.1 h.3 h.2))
+
+  blocks_ren : (k : ℕ) (out bs : List ℕ)
+      → IsBits bs
+      → Renamed f (length bs) (blocks k bs (map f out)) (blocks k bs out)
+  unfolding blocks
+  blocks_ren zero out bs b = tt
+  blocks_ren (suc k) out bs b =
+      let R = Renamed f (length bs) in
+      number_rel R tt 1 bs _ _ b λ final r₁ _ l₁ i₁. number_rel R tt 2 r₁ _ _ i₁ λ kind r₂ _ l₂ i₂.
+        wider (length bs) (length r₂) _ _ omega
+          (then_ren (length r₂) _ _ (final == 1) (λ r o. blocks k r o)
+            (λ out r i l. blocks_ren k out r i) (block_ren kind out r₂ i₂))
+
+  pub stream_ren : (out bs : List ℕ)
+      → IsBits bs
+      → Renamed f (length bs) (stream bs (map f out)) (stream bs out)
+  stream_ren out bs = blocks_ren (suc (length bs)) out bs
+
+-- ---- a decoder that started in the middle
+
+-- as many marks as a match may reach back
+abbrev pub AreMarks : List ℕ → Type 0
+AreMarks marks = (length marks ≡ 32768) × ((k : ℕ) → k < 32768 → get_or marks k 0 ≡ 32768 + k)
+
+-- what a mark stands for, once the bytes before are known
+abbrev pub known : (window : List ℕ) → ℕ → ℕ
+known window x = pick (ltb x 32768) x (get_or window (x - 32768) 0)
+
+known_low : (window : List ℕ) → Renames (known window)
+known_low window b l = pick_yes _ _ _ (yes_ltb omega)
+
+known_marks : (window marks : List ℕ)
+    → length window ≡ 32768
+    → AreMarks marks
+    → map (known window) marks ≡ window
+known_marks window marks l are =
+    ext_get_or 0 (map (known window) marks) window (length-map marks (known window) ∙ are.0 ∙ sym l) λ k h.
+      let mark = are.1 k (omega (h, l, are.0, length-map marks (known window))) in
+      get_or-map (known window) (known_low window) marks k ∙ ap (known window) mark
+        ∙ pick_no _ _ _ (no_ltb omega) ∙ ap (λ i. get_or window i 0) omega
+
+-- The first part went from the start to `mid`, where a block starts, and wrote `before ++ window`. The second went from there on,
+-- with only marks before it, and wrote `all`. Together they are the whole.
+pub spliced : (bs mid before window marks all rest : List ℕ)
+    → IsBits mid
+    → length window ≡ 32768
+    → AreMarks marks
+    → stream bs [] ≡ stream mid (before ++ window)
+    → stream mid marks ≡ some (all, rest)
+    → stream bs [] ≡ some (before ++ map (known window) all, rest)
+spliced bs mid before window marks all rest b l are first second =
+    let f = known window in
+    let renamed : Renamed f (length mid) (stream mid window) (some (all, rest)) =
+      subst (λ x. Renamed f (length mid) (stream mid x) (some (all, rest))) (known_marks window marks l are)
+        (subst (Renamed f (length mid) (stream mid (map f marks))) second
+          (stream_ren f (known_low window) marks mid b)) in
+    first ∙ join (length mid) _ _ all rest (resume_rel before window mid b (inr (omega l)) Head tt) renamed
+  where
+    join : (n : ℕ) (x y : Decoded) (all rest : List ℕ)
+        → Shifts before window n x y
+        → Renamed (known window) n y (some (all, rest))
+        → x ≡ some (before ++ map (known window) all, rest)
+    join n none none all rest h k = absurd k
+    join n none (some q) all rest h k = absurd h
+    join n (some p) none all rest h k = absurd h
+    join n (some p) (some q) all rest h k =
+        rw (h.1, h.2, k.0, k.1) refl

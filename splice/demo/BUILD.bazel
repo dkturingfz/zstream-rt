@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "demo",
+    o3 = True,
+    whole_program = True,
+    deps = [
+        "//splice",
+        "@rattle//library/std",
+    ],
+)

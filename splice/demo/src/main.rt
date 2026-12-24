@@ -1,0 +1,21 @@
+//! `demo GUESS` decodes the raw deflate stream from standard input on two threads, where the second starts at the bit
+//! GUESS. It exits with 1 and writes nothing if `both` gives no answer.
+
+#![targets("x86_64-linux")]
+
+use std::env;
+use std::io::{self, Read, Write};
+
+#[unconfined]
+fn main() -> u8 {
+    let guess = env::args().nth(1).unwrap().parse::<usize>().unwrap();
+    let mut input = Vec::new();
+    io::stdin().read_to_end(&mut input).unwrap();
+    match splice::both(&input, guess) {
+        Some(out) => {
+            io::stdout().write_all(&out).unwrap();
+            0
+        }
+        None => 1,
+    }
+}

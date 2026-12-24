@@ -1,0 +1,95 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Both {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.common.specs.Lemmas.Blocks use unloaded
+from Rattle.common.specs.Lemmas.Reading use fewer
+from Rattle.common.specs.Reading use position, unread
+from Rattle.lemmas.specs.Base use
+    [], append_assoc, get_elem?, some, take-suc, take-append-drop, ◌/◌, ◌%◌, ap, drop, drop_at, get_or, get_or-append, get_or-append_right, inl, inr, length,
+    length-append, suc, length-drop, lengths, no_ltb, yes_ltb, refl, sym, take, ℕ, ◌++◌, ◌+◌, ◌-◌,
+    ◌<◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Num use ahead, ahead-bits
+from Rattle.lemmas.specs.Steps use stream
+from Rattle.lemmas.specs.Ops use read
+from Rattle.lemmas.specs.Words use pick_no, pick_yes
+use Rattle.splice.crate.needs {𝓁} as needs
+from Rattle.splice.specs.Parts use going
+from Rattle.splice.specs.Rename use known, spliced
+from std.List use List, map, map-append
+
+next_mark : (marks : List ℕ)
+    → ((k : ℕ) → k < length marks → get_or marks k 0 ≡ 32768 + k)
+    → (k : ℕ)
+    → k < length marks + 1
+    → get_or (marks ++ [ 32768 + length marks ]) k 0 ≡ 32768 + k
+next_mark marks all k h =
+    let cases : (k < length marks) ⊎ (k ≡ length marks) = omega in
+    elim cases [
+      | inl l ↦ get_or-append marks _ 0 k l ∙ all k l
+      | inr e ↦ rw e (get_or-append_right marks _ (length marks) (length marks) 0 refl omega ∙ ap (λ i. get_or [ 32768 + length marks ] i 0) {x = length marks - length marks} {y = 0} omega)
+    ]
+
+pub both-marks-marks-preserved : needs.both-marks-marks-preserved-goal
+both-marks-marks-preserved k =
+    let long = length-append k.marks.marks [ 32768 + length k.marks.marks ] in
+    rw (k.push.ensures.value, k.len-2.ensures.value) (omega long, λ i h.
+      next_mark k.marks.marks k.marks.invariant.1 i (omega (h, long)))
+
+pub both-first-returns : needs.both-first-returns-goal
+unfolding pick
+both-first-returns k =
+    let (_, same) = rw (k.in_ok-bits.is, k.new-out.ensures.value) at k.blocks-bits.ensures.value in
+    same ∙ rw k.if-last.is refl
+
+pub both-second-returns : needs.both-second-returns-goal
+unfolding pick
+both-second-returns k =
+    let input = k.args.input.now in
+    let start = unloaded input (k.args.from / 8) (omega (k.if-from-len.is, k.len.ensures.value)) in
+    let (_, moved) = k.skip.ensures.reads input 64 (k.fill-start.ensures.reads) in
+    let from = moved ∙ ap (◌+ k.args.from % 8) k.fill-start.ensures.stays in
+    let (_, same) = rw k.in_ok-last.is at k.blocks-last.ensures.value in
+    (k.marks-out.result, k.marks-out.ensures.value, unread input k.in_ok-last.field-0.0,
+      ap (λ at. stream (ahead input at) k.marks-out.result) {y = position k.skip.result} (omega from)
+        ∙ same ∙ rw k.if-not-last.is refl)
+
+pushed : (xs : List ℕ) (i x : ℕ) → get_elem? xs i ≡ some x → take (i + 1) xs ≡ take i xs ++ [ x ]
+pushed xs i x is = let (h, same) = read xs i x is in ap (λ n. take n xs) {x = i + 1} {y = suc i} omega ∙ take-suc xs i 0 h ∙ rw same refl
+
+pub both-join-before-preserved : needs.both-join-before-preserved-goal
+both-join-before-preserved k = (omega k.len-2.ensures.value,
+    k.push.ensures.value ∙ ap (◌++ [ k.element-early.value ]) k.before-2.invariant.1
+      ∙ sym (pushed _ _ _ k.element-early.is) ∙ rw k.i.is refl)
+
+pub both-join-after-preserved : needs.both-join-after-preserved-goal
+unfolding pick
+both-join-after-preserved k =
+    let window = k.split_at-early.result.1.now in
+    let x = k.element-after.value in
+    let next : known window x ≡ k.if-next-ge32768.next =
+      elim k.if-next-ge32768.branch [
+        | inl way ↦ pick_no _ _ _ (no_ltb way.if-next-ge32768.is) ∙ (read window (x - 32768) _ way.element-window.is).1 ∙ sym way.next-is
+        | inr way ↦ pick_yes _ _ _ (yes_ltb way.if-next-ge32768.is) ∙ sym way.next-is
+      ] in
+    (omega k.len-3.ensures.value,
+      k.push-2.ensures.value ∙ ap (◌++ [ k.if-next-ge32768.next ]) k.after.invariant.1
+        ∙ append_assoc k.split_at-early.result.0.now _ _
+        ∙ ap (k.split_at-early.result.0.now ++◌)
+            (ap (λ y. map (known window) (take k.after.i k.args.after.now) ++ [ y ]) (sym next)
+              ∙ sym (map-append (known window) (take k.after.i k.args.after.now) [ x ])
+              ∙ ap (map (known window)) (sym (pushed _ _ _ k.element-after.is) ∙ rw k.i.is refl)))
+
+pub both-both-returns : needs.both-both-returns-goal
+both-both-returns k out is =
+    let input = k.args.input.now in
+    let (at, before) = k.in_ok-first.field-0 in
+    let n = length before - 32768 in
+    let first = rw k.in_ok-first.is at k.join-second.ensures.value.1.lower in
+    let (marks, are, rest, second) = rw k.in_ok-second.is at k.join-second.ensures.value.0.lower in
+    let joined = rw (is, k.deref.ensures.value, k.deref-2.ensures.value) at k.join.ensures.value in
+    let there : stream (ahead input at) before ≡ stream (ahead input k.args.guess) (take n before ++ drop n before) =
+      ap (λ i. stream (ahead input i) before) k.if-at-guess.is
+      ∙ ap (stream (ahead input k.args.guess)) (sym (take-append-drop n before)) in
+    let whole = spliced _ _ (take n before) (drop n before) marks _ rest (ahead-bits input k.args.guess)
+        (omega (length-drop n before, k.if-len-lt32768.is, k.len-else-at-guess.ensures.value)) are (first ∙ there) second in
+    (rest, whole ∙ ap (λ o. some (o, rest)) (sym joined))

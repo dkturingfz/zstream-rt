@@ -1,0 +1,65 @@
+-- What the parts of a stream are read as. Nothing is said where the answer is `None`.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.common.specs.Codes use lengths_of
+from Rattle.common.specs.Reading use Reads, position, unread
+from Rattle.common.types use bits-Bits as Bits
+from Rattle.format.specs.Bits use lsb
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Chained.Deflate use Decoded
+from Rattle.lemmas.specs.Chained.Huffman use decode, words
+from Rattle.lemmas.specs.Num use ahead
+from Rattle.lemmas.specs.Steps use coded, stream
+from Rattle.symbols.types use tables-Tables as Tables
+from Rattle.splice.specs.Rename use AreMarks, known
+from native.List use drop, length, take
+from std.Bool use Bool, false
+from std.List use List, [], ◌++◌, map
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+mod _ (input : List ℕ) (b : Bits) where
+  abbrev pub TakesNumber : (count : ℕ) → Option (Bits × ℕ) → Type 0
+  TakesNumber count none = Unit {0}
+  TakesNumber count (some p) =
+      Reads input p.0 0 × (p.1 < 2 ^ count) × (position p.0 ≡ position b + count)
+      × (unread input b ≡ lsb count p.1 ++ unread input p.0)
+
+  abbrev pub TakesSymbol : (ls : List ℕ) → Option (Bits × ℕ) → Type 0
+  TakesSymbol ls none = Unit {0}
+  TakesSymbol ls (some p) =
+      Reads input p.0 0 × (position b < position p.0) × (decode (words ls) (unread input b) ≡ some (p.1, unread input p.0))
+
+abbrev pub coded_from : Tables → List ℕ → Bits → List ℕ → Decoded
+coded_from t input b out = coded (words (lengths_of t.main.code)) (words (lengths_of t.back.code)) (unread input b) out
+
+abbrev pub Ends : Decoded → (input out : List ℕ) → Option Bits → Type 0
+Ends d input out none = Unit {0}
+Ends d input out (some b) = Reads input b 0 × (d ≡ some (out, unread input b))
+
+-- what the blocks from a place on give, if some of them are done and the last one is or isn't among them
+abbrev pub going : (last : Bool) (rest out : List ℕ) → Decoded
+going last rest out = pick last (some (out, rest)) (stream rest out)
+
+abbrev pub Parted : (input : List ℕ) (b : Bits) (before after : List ℕ) → Option (Bits × Bool) → Type 0
+Parted input b before after none = Unit {0}
+Parted input b before after (some p) =
+    Reads input p.0 0 × (stream (unread input b) before ≡ going p.1 (unread input p.0) after)
+
+abbrev pub First : List ℕ → Option (ℕ × List ℕ) → Type 0
+First input none = Unit {0}
+First input (some p) = stream (ahead input 0) [] ≡ stream (ahead input p.0) p.1
+
+abbrev pub Second : List ℕ → (from : ℕ) → Option (List ℕ) → Type 0
+Second input from none = Unit {0}
+Second input from (some all) =
+    (marks : List ℕ) × AreMarks marks × (rest : List ℕ) × (stream (ahead input from) marks ≡ some (all, rest))
+
+abbrev pub Joined : (before after : List ℕ) → Option (List ℕ) → Type 0
+Joined before after none = Unit {0}
+Joined before after (some out) =
+    let n = length before - 32768 in out ≡ take n before ++ map (known (drop n before)) after
+
+-- `out` is what the stream that the input starts with decodes to.
+abbrev pub Decodes : (input out : List ℕ) → Type 0
+Decodes input out = (rest : List ℕ) × (stream (ahead input 0) [] ≡ some (out, rest))

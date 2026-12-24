@@ -300,7 +300,7 @@ triples_tail literals total (suc count) done bs b =
         (λ j ts. after_triples literals total (append_snoc done t ts j))
         (tail_wider (length bs) (length r) _ omega (triples_tail literals total count (done ++ [ t ]) r i))
 
-header_tail : (bs : List ℕ) → IsBits bs → Tail (length bs) (header bs) (header bs)
+pub header_tail : (bs : List ℕ) → IsBits bs → Tail (length bs) (header bs) (header bs)
 unfolding header
 header_tail bs b =
     let R = Tail (length bs) in

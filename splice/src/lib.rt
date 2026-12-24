@@ -1,0 +1,13 @@
+//! An experiment: one deflate stream, decoded by two threads.
+//!
+//! The second thread starts at a guess of where a block starts, with marks for the 32 KiB that it can't know. Only if the
+//! first thread ends exactly there are the two put together, and then they are what the stream decodes to. It is made to
+//! be proved, not to be fast, and gives `None` for whatever it doesn't take, such as a stored block.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod both;
+mod part;
+
+pub use both::both;

@@ -1,0 +1,103 @@
+//! Two threads, and what they found put together.
+
+use common::Bits;
+use crate::part::blocks;
+
+const WINDOW: usize = 32768;
+
+/// What the second thread writes before its own output.
+fn marks() -> Vec<u16>
+    ensures { specs.AreMarks result }
+{
+    let mut marks = Vec::new();
+    'marks: while marks.len() < WINDOW {
+        marks.push((WINDOW + marks.len()) as u16);
+    }
+    marks
+}
+
+/// From the start to the first block that starts at the bit `until` or after it
+fn first(input: &[u8], until: usize) -> Option<(usize, Vec<u16>)>
+    requires { length input.now ≤ 2 ^ 60 }
+    ensures { specs.First input.now result }
+{
+    let mut out = Vec::new();
+    let start = Bits { word: 0, count: 0, next: 0 };
+    let (bits, last) = blocks(input, start, until, &mut out)?;
+    if last {
+        return None;
+    }
+    Some((bits.next * 8 - bits.count as usize, out))
+}
+
+/// From the bit `from` to the end, with marks for what is before
+fn second(input: &[u8], from: usize) -> Option<Vec<u16>>
+    requires { length input.now ≤ 2 ^ 60 }
+    ensures { specs.Second input.now from result }
+{
+    if from / 8 >= input.len() {
+        return None;
+    }
+    let start = Bits { word: 0, count: 0, next: from / 8 }.fill(input);
+    let mut out = marks();
+    let (_, last) = blocks(input, start.skip((from % 8) as u64), !0, &mut out)?;
+    if !last {
+        return None;
+    }
+    Some(out)
+}
+
+/// Puts the parts together, with the marks replaced.
+fn join(before: &[u16], after: &[u16]) -> Option<Vec<u8>>
+    requires { 32768 ≤ length before.now }
+    ensures { specs.Joined before.now after.now result }
+{
+    let (early, window) = before.split_at(before.len() - WINDOW);
+    let mut out = Vec::new();
+    let mut i = 0;
+    'before: while i < early.len() {
+        if early[i] > 255 {
+            return None;
+        }
+        out.push(early[i] as u8);
+        i += 1;
+    }
+    let mut i = 0;
+    'after: while i < after.len() {
+        let mut next = after[i];
+        if next as usize >= WINDOW {
+            next = window[next as usize - WINDOW];
+        }
+        if next > 255 {
+            return None;
+        }
+        out.push(next as u8);
+        i += 1;
+    }
+    Some(out)
+}
+
+/// Decodes the deflate stream that `input` starts with, if a block of it starts at the bit `guess`, which may be wrong.
+pub fn both(input: &[u8], guess: usize) -> Option<Vec<u8>>
+    ensures { (out : List ℕ) → result ≡ Some out → specs.Decodes input.now out }
+    total_if { specs.exit_limit 0 < this-call.lock_limit }
+{
+    if input.len() > 1 << 60 {
+        return None;
+    }
+    let (second, first) = std::thread::join(
+        ||
+            requires { length input.now ≤ 2 ^ 60 }
+            ensures { specs.Second input.now guess.now result }
+        { second(input, guess) },
+        ||
+            requires { length input.now ≤ 2 ^ 60 }
+            ensures { specs.First input.now result }
+        { first(input, guess) },
+    );
+    let ((at, before), after) = (first?, second?);
+    if at != guess || before.len() < WINDOW {
+        return None;
+    }
+    join(&before, &after)
+}

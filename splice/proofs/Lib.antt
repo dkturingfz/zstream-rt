@@ -1,0 +1,4 @@
+pub mod Lemmas
+pub mod Both
+pub mod Part
+pub from Rattle.lemmas.specs.Ops use ops as default_tactic

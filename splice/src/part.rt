@@ -1,0 +1,127 @@
+//! Decodes some of a stream's blocks, from any bit on.
+
+use common::Bits;
+use symbols::{Tables, header};
+
+static LENGTH_BASES: [u16; 29] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
+    163, 195, 227, 258,
+];
+static LENGTH_EXTRAS: [u8; 29] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+];
+static DISTANCE_BASES: [u16; 30] = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+    2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+];
+static DISTANCE_EXTRAS: [u8; 30] = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
+    13,
+];
+
+/// The next `count` bits as a number, if they are there.
+fn number(input: &[u8], bits: Bits, count: u8) -> Option<(Bits, usize)>
+    requires reads { specs.Reads input.now bits 0 }
+    requires few { count ≤ 13 }
+    ensures { specs.TakesNumber input.now bits count result }
+{
+    let bits = bits.fill(input);
+    if count as u64 > bits.count {
+        return None;
+    }
+    let value = (bits.word & ((1 << count) - 1)) as usize;
+    Some((bits.skip(count as u64), value))
+}
+
+/// The next symbol of a code
+fn symbol(input: &[u8], bits: Bits, code: &common::Code) -> Option<(Bits, usize)>
+    requires reads { specs.Reads input.now bits 0 }
+    requires code { specs.Canonical code.now }
+    ensures { specs.TakesSymbol input.now bits (specs.lengths_of code.now) result }
+{
+    let bits = bits.fill(input);
+    let (symbol, length) = code.find(bits.word);
+    if length == 0 || length as u64 > bits.count {
+        return None;
+    }
+    Some((bits.skip(length as u64), symbol))
+}
+
+fn copy(out: &mut Vec<u16>, run: usize, distance: usize)
+    requires { 1 ≤ distance × distance ≤ length out.old }
+    ensures { out.new ≡ specs.copy_back run distance out.old }
+{
+    let mut left = run;
+    'bytes: while left > 0 {
+        let next = out[out.len() - distance];
+        out.push(next);
+        left -= 1;
+    }
+}
+
+/// The symbols of a block, to its end
+fn symbols(tables: &Tables, input: &[u8], mut bits: Bits, out: &mut Vec<u16>) -> Option<Bits>
+    requires ready { specs.Ready tables.now }
+    requires reads { specs.Reads input.now bits 0 }
+    ensures { specs.Ends (specs.coded_from tables.now input.now bits out.old) input.now out.new result }
+{
+    let (main, back) = (&tables.main.code, &tables.back.code);
+    'symbols: loop {
+        let (after, value) = symbol(input, bits, main)?;
+        if value < 256 {
+            out.push(value as u16);
+            bits = after;
+            continue;
+        }
+        if value == 256 {
+            return Some(after);
+        }
+        let k = value - 257;
+        if k > 28 {
+            return None;
+        }
+        let (after, extra) = number(input, after, LENGTH_EXTRAS[k])?;
+        let run = LENGTH_BASES[k] as usize + extra;
+        let (after, j) = symbol(input, after, back)?;
+        if j > 29 {
+            return None;
+        }
+        let (after, extra) = number(input, after, DISTANCE_EXTRAS[j])?;
+        let distance = DISTANCE_BASES[j] as usize + extra;
+        if distance > out.len() {
+            return None;
+        }
+        copy(out, run, distance);
+        bits = after;
+    }
+}
+
+/// The blocks from `bits` on, until one ends at the bit `until` or after it, or is the last. It gives whether it was.
+pub fn blocks(input: &[u8], mut bits: Bits, until: usize, out: &mut Vec<u16>) -> Option<(Bits, bool)>
+    requires reads { specs.Reads input.now bits 0 }
+    requires small { length input.now ≤ 2 ^ 60 }
+    ensures { specs.Parted input.now bits out.old out.new result }
+{
+    let mut tables = Tables::new();
+    tables.grow(input.len());
+    'blocks: loop {
+        let (after, head) = number(input, bits, 3)?;
+        let kind = head >> 1;
+        let start = if kind == 1 {
+            tables.set_fixed();
+            after
+        } else if kind == 2 {
+            tables.grow(input.len());
+            header(input, after, &mut tables)?
+        } else {
+            return None;
+        };
+        bits = symbols(&tables, input, start, out)?;
+        if head & 1 == 1 {
+            return Some((bits, true));
+        }
+        if bits.next * 8 - bits.count as usize >= until {
+            return Some((bits, false));
+        }
+    }
+}
