@@ -37,7 +37,8 @@ The number in a name is the level. `members` is `source` as members of 65280 byt
 The machine is shared, and the same program may differ by 10% from one table to the next. On ordinary
 files zstream is 8% to 31% faster than the native build of zlib-rs here. That build is faster on `random`, which is stored
 blocks, and on `repeat.1`: by 9% and by 34% in this table, and by 22% and by 42% when the two run by turns. It copies the
-window and computes the CRC in one go, which zstream does one after the other.
+window while it computes the CRC, for no more than zstream's CRC takes alone. The same was tried here, and was no faster:
+zstream's CRC writes its sums to memory already, and a copy in the same loop costs as much as one on its own.
 
 A small file needs its tables all the same, which is why zstream is slower there. This is JSON as one member, with a new
 decoder each time, in microseconds. Each number is the least of 20 medians of 600 runs:
