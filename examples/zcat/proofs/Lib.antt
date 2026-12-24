@@ -1,0 +1,80 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Calls
+
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.std.specs.System.Io use bytes_read
+from Rattle.zcat.crate.needs use main-needs, unzip-needs
+from Rattle.zcat.crate.proofs.Calls use
+    at_first, drop_all, gave_up, is_cut, is_done, is_wrong, reads_on, was_read, writes_on, wrote_all
+from Rattle.zcat.specs use Goes
+from RattleStatements.Proofs.OwnCalls use own_steps
+from native.List use drop, take
+from std.List use [], ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub unzip {𝓁} : unzip-needs {𝓁}
+unzip = record {
+  loop-buffer-init = λ known.
+      subst (Goes known.new-decoder.result) (sym known.requires.io) (at_first known.new-decoder.ensures.value);
+  read-requires = λ known. record { plain = tt; io = omega known.ranges-loop-buffer.buffer-length };
+  read-always = λ known. own_steps λ _ it. (_, reads_on known.loop-buffer.invariant it);
+  returns-in-Err = λ known.
+      let (it, starts, is) = known.read.ensures.io in
+      record { plain = tt; io = inr (inl (refl, was_read it starts (sym known.in-Err.is ∙ is))) };
+  returns-then-count-eq0 = λ known.
+      let (it, starts, is) = known.read.ensures.io in
+      let (same, at_end) = was_read it starts (sym known.in-Ok.is ∙ is) in
+      let nothing : bytes_read it.call ≡ [] = same ∙ ap (λ n. take n known.borrow-read.new) known.if-count-eq0.is in
+      let goes = subst (λ bytes. Goes (λ rest. known.loop-buffer.decoder (bytes ++ rest)) known.read.io) nothing
+        (reads_on known.loop-buffer.invariant it) in
+      record {
+        plain = tt;
+        io = elim known.if-is_complete.branch [
+          | inl way ↦ inl (way.value-is,
+              is_done goes (at_end known.if-count-eq0.is) (known.is_complete.ensures.yes way.if-is_complete.is))
+          | inr way ↦ inr (inr (way.value-is,
+              is_cut goes (at_end known.if-count-eq0.is) (known.is_complete.ensures.no way.if-is_complete.is)))
+        ];
+      };
+  split_at-bytes-requires = λ known.
+      omega (known.read.ensures.plain.at_most _ known.in-Ok.is, known.read.ensures.plain.same_length);
+  loop-bytes-init = λ known.
+      let (it, starts, is) = known.read.ensures.io in
+      let (same, _) = was_read it starts (sym known.in-Ok.is ∙ is) in
+      subst (λ bytes. Goes (λ rest. known.loop-buffer.decoder (bytes ++ rest)) known.read.io)
+        (same ∙ sym known.split_at-bytes.ensures.front)
+        (reads_on known.loop-buffer.invariant it);
+  split_at-requires = λ known. known.feed-part.ensures.wrote;
+  write_all-requires = λ known. record { plain = tt; io = tt };
+  write_all-always = λ known. own_steps λ _ (_, on).
+      (_, writes_on known.loop-bytes.invariant known.feed-part.ensures.same known.split_at.ensures.front on);
+  returns-in-Err-2 = λ known.
+      record { plain = tt; io = inr (inl (refl, gave_up (rw known.in-Err-write_all.is at known.write_all.ensures.io))) };
+  split_at-bytes-2-requires = λ known. known.feed-part.ensures.read;
+  returns-in-Invalid = λ known.
+      let goes = wrote_all known.loop-bytes.invariant known.feed-part.ensures.same known.split_at.ensures.front
+          (rw known.in-Ok-write_all.is at known.write_all.ensures.io) in
+      let wrong = rw known.in-Invalid.is at known.feed-part.ensures.status in
+      record { plain = tt; io = inr (inr (refl, is_wrong goes λ rest. wrong _)) };
+  loop-bytes-preserved = λ known.
+      let goes = wrote_all known.loop-bytes.invariant known.feed-part.ensures.same known.split_at.ensures.front
+          (rw known.in-Ok-write_all.is at known.write_all.ensures.io) in
+      subst (λ bytes. Goes (λ rest. known.borrow-feed-2.new (bytes ++ rest)) known.write_all.io)
+        (sym known.split_at-bytes-2.ensures.rest) goes;
+  loop-buffer-preserved = λ known.
+      let goes = wrote_all known.loop-bytes.invariant known.feed-part.ensures.same known.split_at.ensures.front
+          (rw known.in-Ok-write_all.is at known.write_all.ensures.io) in
+      let all_read = rw known.in-NeedInput.is at known.feed-part.ensures.status in
+      subst (λ bytes. Goes (λ rest. known.borrow-feed-2.new (bytes ++ rest)) known.write_all.io)
+        (ap (λ n. drop n known.loop-bytes.bytes.now) all_read ∙ drop_all known.loop-bytes.bytes.now) goes;
+}
+
+pub main {𝓁} : main-needs {𝓁}
+main = record {
+  unzip-requires = λ _. record { plain = tt; io = refl };
+  unzip-always = λ _ _ right. right;
+  returns = λ known _ ends. rw (only_own ends) known.unzip.ensures;
+}

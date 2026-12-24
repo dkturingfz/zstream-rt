@@ -1,0 +1,53 @@
+-- What `zcat` claims of its system calls. `gunzip` is RFC 1952's reference, which knows nothing of parts.
+
+from Prim.Native.Nat use ℕ
+from Rattle.gunzip.specs use gunzip, prepend
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, Transfers, is_transfer
+from RattleIntegers.Integer use negsuc, pos
+from std.Bool use true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- It has read `input` and written `output`, and has done nothing else. `left` is what a valid file still decodes to,
+-- as a function of the bytes that are still to come.
+pub record Goes (left : List ℕ → Option (List ℕ)) (calls : List Exchange) : Type 0 where
+  pub input : List ℕ
+  pub output : List ℕ
+  pub moved : Transfers 0 1 calls input output
+  pub same : (rest : List ℕ) → gunzip (input ++ rest) ≡ prepend output (left rest)
+
+-- At any time, the output is the start of what the file decodes to, if it turns out to be valid.
+abbrev pub IsRight : List Exchange → Type 0
+IsRight calls = (left : List ℕ → Option (List ℕ)) × Goes left calls
+
+abbrev pub EndsWith : (Exchange → Type 0) → List Exchange → Type 0
+EndsWith Holds calls = (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls) × Holds last
+
+-- The last read found the end of the file.
+abbrev pub HasEnded : List Exchange → Type 0
+HasEnded = EndsWith λ last. (is_transfer "read" 0 last ≡ true) × (last.result ≡ pos 0)
+
+-- The last call gave an error, or was a write that took nothing.
+abbrev pub HasFailed : List Exchange → Type 0
+HasFailed = EndsWith λ last.
+    ((error : ℕ) × (last.result ≡ negsuc error))
+    ⊎ ((is_transfer "write" 1 last ≡ true) × (last.result ≡ pos 0))
+
+-- It has read a whole valid file, and written all that this decodes to.
+abbrev pub IsDone : List Exchange → Type 0
+IsDone calls =
+    HasEnded calls
+    × (input output : List ℕ) × Transfers 0 1 calls input output × (gunzip input ≡ some output)
+
+-- The file isn't valid, or no file that starts like this is.
+abbrev pub IsRefused : List Exchange → Type 0
+IsRefused calls =
+    (input output : List ℕ) × Transfers 0 1 calls input output
+    × ((HasEnded calls × (gunzip input ≡ none)) ⊎ ((rest : List ℕ) → gunzip (input ++ rest) ≡ none))
+
+abbrev pub Exits : (status : ℕ) → List Exchange → Type 0
+Exits status calls =
+    ((status ≡ 0) × IsDone calls) ⊎ ((status ≡ 1) × HasFailed calls) ⊎ ((status ≡ 2) × IsRefused calls)

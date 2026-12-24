@@ -1,0 +1,146 @@
+-- What the calls of one read, and of writing one part of the output, do to `Goes`.
+
+from Prim.Native.Nat use ℕ
+from Rattle.gunzip.specs use gunzip, prepend
+from Rattle.std.specs.Lemmas.Io use append_assoc, append_nothing, is_a_read, is_a_write, read_transfers, writes_transfer
+from Rattle.std.specs.System.Io use Exchange, GivesUp, Reads, StartsWith, WritesOn, bytes_read, count_of, decode
+from Rattle.std.types use io-Errno
+from Rattle.zcat.specs use Goes, HasEnded, HasFailed, IsDone, IsRefused
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev Answer : Type 0
+Answer = Option (List ℕ)
+
+prepend_twice : (xs ys : List ℕ) (a : Answer) → prepend xs (prepend ys a) ≡ prepend (xs ++ ys) a
+unfolding prepend
+prepend_twice xs ys none = refl
+prepend_twice xs ys (some zs) = ap some (sym (append_assoc xs ys zs))
+
+prepend_nothing : (a : Answer) → prepend [] a ≡ a
+unfolding prepend
+prepend_nothing none = refl
+prepend_nothing (some _) = refl
+
+prepend_none : (xs : List ℕ) → prepend xs none ≡ none
+unfolding prepend
+prepend_none xs = refl
+
+prepend_end : (xs : List ℕ) → prepend xs (some []) ≡ some xs
+unfolding prepend
+prepend_end xs = ap some (append_nothing xs)
+
+pub drop_all : (bytes : List ℕ) → drop (length bytes) bytes ≡ []
+drop_all [] = refl
+drop_all (_ ∷ bytes) = drop_all bytes
+
+pub at_first : {left : List ℕ → Answer} → ((file : List ℕ) → left file ≡ gunzip file) → Goes left []
+at_first is_new = record {
+  input = [];
+  output = [];
+  moved = record { nothing_else = refl; reads = refl; writes = refl };
+  same = λ rest. sym (prepend_nothing _ ∙ is_new rest);
+}
+
+mod _ {left : List ℕ → Answer} {before after : List Exchange} (goes : Goes left before) where
+  pub reads_on : {size : ℕ} (it : Reads 0 size before after) → Goes (λ rest. left (bytes_read it.call ++ rest)) after
+  reads_on it = record {
+    input = goes.input ++ bytes_read it.call;
+    output = goes.output;
+    moved = read_transfers goes.moved it;
+    same = λ rest. ap gunzip (append_assoc goes.input _ rest) ∙ goes.same (bytes_read it.call ++ rest);
+  }
+
+  mod _ {taken part unsent : List ℕ} {later : List ℕ → Answer}
+      (is_next : (rest : List ℕ) → left rest ≡ prepend taken (later rest))
+      (is_taken : part ≡ taken) where
+    -- Of `part`, `unsent` is still to be written.
+    pub writes_on : WritesOn 1 part before after unsent → Goes (λ rest. prepend unsent (later rest)) after
+    writes_on on =
+        let (sent, is_all, moved) = writes_transfer goes.moved on in
+        record {
+          input = goes.input;
+          output = goes.output ++ sent;
+          moved = moved;
+          same = λ rest.
+              goes.same rest
+              ∙ ap (prepend goes.output)
+                  (is_next rest
+                    ∙ ap (λ xs. prepend xs (later rest)) (sym (is_all ∙ is_taken))
+                    ∙ sym (prepend_twice sent _ (later rest)))
+              ∙ prepend_twice goes.output sent _;
+        }
+
+  pub wrote_all : {taken part : List ℕ} {later : List ℕ → Answer}
+      → ((rest : List ℕ) → left rest ≡ prepend taken (later rest))
+      → part ≡ taken
+      → WritesOn 1 part before after []
+      → Goes later after
+  wrote_all is_next is_taken on =
+      let it = writes_on is_next is_taken on in
+      record {
+        input = it.input;
+        output = it.output;
+        moved = it.moved;
+        same = λ rest. it.same rest ∙ ap (prepend it.output) (prepend_nothing _);
+      }
+
+mod _ {left : List ℕ → Answer} {calls : List Exchange} (goes : Goes left calls) where
+  pub is_done : HasEnded calls → left [] ≡ some [] → IsDone calls
+  is_done ended whole =
+      (ended, goes.input, goes.output, goes.moved,
+        ap gunzip (sym (append_nothing goes.input))
+          ∙ goes.same []
+          ∙ ap (prepend goes.output) whole
+          ∙ prepend_end goes.output)
+
+  pub is_cut : HasEnded calls → left [] ≡ none → IsRefused calls
+  is_cut ended not_whole =
+      (goes.input, goes.output, goes.moved,
+        inl (ended,
+          ap gunzip (sym (append_nothing goes.input))
+            ∙ goes.same []
+            ∙ ap (prepend goes.output) not_whole
+            ∙ prepend_none goes.output))
+
+  pub is_wrong : ((rest : List ℕ) → left rest ≡ none) → IsRefused calls
+  is_wrong wrong =
+      (goes.input, goes.output, goes.moved,
+        inr λ rest. goes.same rest ∙ ap (prepend goes.output) (wrong rest) ∙ prepend_none goes.output)
+
+abbrev as_error : ℕ → Result ℕ io-Errno
+as_error error = Err (record { field-0 = error })
+
+-- What a read gives, for each result
+abbrev pub Answered : (buffer : List ℕ) (call : Exchange) (after : List Exchange) → Result ℕ io-Errno → Type 0
+Answered buffer call after (Ok count) = (bytes_read call ≡ take count buffer) × (count ≡ 0 → HasEnded after)
+Answered _ _ after (Err _) = HasFailed after
+
+pub was_read : {size : ℕ} {buffer : List ℕ} {before after : List Exchange} {result : Result ℕ io-Errno}
+    (it : Reads 0 size before after)
+    → StartsWith buffer it.call
+    → result ≡ decode Ok as_error it.call.result
+    → Answered buffer it.call after result
+was_read {buffer = buffer} {before = before} {after = after} it starts is =
+    subst (Answered buffer it.call after) (sym is) (by it.call.result refl) where
+  by : (answer : ℤ) → it.call.result ≡ answer → Answered buffer it.call after (decode Ok as_error answer)
+  by (pos count) answered =
+      (sym starts ∙ ap (λ r. take (count_of (record it.call { result = r })) buffer) answered,
+        λ none_left. (before, it.call, it.is_next, (is_a_read it, answered ∙ ap pos none_left)))
+  by (negsuc error) answered = (before, it.call, it.is_next, inl (error, answered))
+
+pub gave_up : {part : List ℕ} {before after : List Exchange} {error : ℕ}
+    → GivesUp 1 part before after error
+    → HasFailed after
+gave_up {after = after} (middle, _, _, it, took_none, _) = by it.call.result refl where
+  by : (answer : ℤ) → it.call.result ≡ answer → HasFailed after
+  by (pos count) answered =
+      (middle, it.call, it.is_next,
+        inr (is_a_write it,
+          answered ∙ ap pos (sym (ap (λ r. count_of (record it.call { result = r })) answered) ∙ took_none)))
+  by (negsuc error) answered = (middle, it.call, it.is_next, inl (error, answered))

@@ -1,4 +1,4 @@
-# Checks all proofs, and then tries the program `unpack` against zlib.
+# Checks all proofs, and then tries the programs `unpack` and `examples/zcat` against zlib.
 name: CI
 
 on:
@@ -66,3 +66,35 @@ jobs:
           failed=0
           for run in "${runs[@]}"; do wait "$run" || failed=1; done
           exit "$failed"
+
+  # Another module that uses this one. It checks all the proofs that it needs again, so it has a machine of its own.
+  outside:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anthropics/rattle
+          ref: ${{ env.RATTLE_COMMIT }}
+          path: third_party/rattle
+          persist-credentials: false
+
+      - name: Get the compiler
+        run: |
+          mkdir -p third_party/rattle/rattle/build
+          cd third_party/rattle/rattle/build
+          curl -fsSL --retry 3 "$COMPILER" | gunzip > rattle
+          echo "$COMPILER_SHA256  rattle" | sha256sum --check
+          chmod +x rattle
+
+      - name: Check the proofs, and build the program
+        working-directory: examples/zcat
+        run: bazelisk build //:zcat
+
+      - name: Compare with gzip
+        working-directory: examples/zcat
+        run: python3 check.py bazel-bin/zcat

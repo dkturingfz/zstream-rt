@@ -1,4 +1,5 @@
-/bazel-*
+bazel-*
 /third_party/rattle
 /user.bazelrc
+/examples/*/MODULE.bazel.lock
 __pycache__/

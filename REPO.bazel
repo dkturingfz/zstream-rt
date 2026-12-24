@@ -1,0 +1,6 @@
+"""The folders that hold no package of this module."""
+
+ignore_directories([
+    "bazel-*",
+    "examples",
+])

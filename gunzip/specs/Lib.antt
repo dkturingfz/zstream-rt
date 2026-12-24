@@ -5,7 +5,8 @@ pub mod Whole
 pub mod State
 pub mod Taking
 pub mod Steps
-pub from Reference use flag, gunzip
-pub from Rest use after_comment, after_extra, after_name, content, fits, prepend
+unfoldable pub from Reference use flag, gunzip
+unfoldable pub from Rest use prepend
+pub from Rest use after_comment, after_extra, after_name, content, fits
 pub from State use Enters, Fine, IsByte, Stops, Takes, future
 pub from Feeding use Feeds

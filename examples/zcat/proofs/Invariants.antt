@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.zcat.crate.given use unzip-given
+from Rattle.zcat.specs use Goes
+from std.List use ◌++◌
+
+abbrev pub unzip {𝓁} : unzip-given {𝓁, _}
+unzip = record {
+  loop-buffer = λ now. Goes now.decoder now.io.now;
+  loop-bytes = λ now. Goes (λ rest. now.decoder (now.bytes.now ++ rest)) now.io.now;
+}

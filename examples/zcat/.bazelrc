@@ -1,0 +1,2 @@
+# This takes your options for zstream's folder.
+try-import %workspace%/../../user.bazelrc

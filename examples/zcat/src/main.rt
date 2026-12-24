@@ -1,0 +1,54 @@
+//! `zcat < FILE.gz` writes what the file decodes to.
+//!
+//! It exits with 0, with 1 if a read or a write fails, or with 2 if the file isn't valid. What it can decode of such a
+//! file is written too. `specs` says all this of its system calls, and the verdict covers it.
+
+#![targets("x86_64-linux")]
+
+use gunzip::{Gunzip, Status};
+use std::io;
+
+const INPUT: u32 = 0;
+const OUTPUT: u32 = 1;
+const ROOM: usize = 1 << 16;
+
+#[never_panics]
+fn unzip() -> u8
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.IsRight io.log }
+    ensures io { specs.Exits result io.new }
+{
+    let mut decoder = Gunzip::new();
+    let mut buffer = [0; ROOM];
+    let mut out = [0; ROOM];
+    loop {
+        let count = match io::read(INPUT, &mut buffer) {
+            Ok(count) => count,
+            Err(_) => return 1,
+        };
+        if count == 0 {
+            return if decoder.is_complete() { 0 } else { 2 };
+        }
+        let mut bytes = buffer.split_at(count).0;
+        loop {
+            let part = decoder.feed(bytes, &mut out);
+            if let Err(_) = io::write_all(OUTPUT, out.split_at(part.wrote).0) {
+                return 1;
+            }
+            bytes = bytes.split_at(part.read).1;
+            match part.status {
+                Status::NeedInput => break,
+                Status::NeedOutput => {}
+                Status::Invalid => return 2,
+            }
+        }
+    }
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own specs.IsRight io.log }
+    ensures io { specs.Exits result (specs.all_calls io.log) }
+{
+    unzip()
+}

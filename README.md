@@ -16,7 +16,8 @@ repetitive data of some kinds, and on files below about 1 KiB. See [`bench`](ben
 | `//adler32` | Adler-32, updated part by part. |
 | `//unzlib` | The zlib format (RFC 1950). Checks the header and Adler-32. What comes after the stream is left to the caller. |
 
-`//unpack` is an example that decodes standard input to standard output. Its own loop has no contract.
+`//unpack` is a program for tests and trials. Its own loop has no contract. [`examples/zcat`](examples/zcat) has one, and
+shows how to use a decoder from another module.
 
 ## What the contracts say
 
@@ -45,6 +46,26 @@ new decoder for each.
 | Each byte of a zlib stream's header and checksum | Proved, of the model |
 | The Rattle code of all six libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
 | The program `//unpack`, against zlib | Tried on random streams with `unpack/differential.py`, and on all of the fixed codes with `unpack/fixed.py` |
+| The program `examples/zcat`, from its reads to its writes | Proved, and tried with its `check.py` |
+
+## Using it from your own module
+
+[`examples/zcat`](examples/zcat) is a Bazel module of its own. It uses only what `//gunzip` gives to everyone, and has all
+that you need:
+
+- `MODULE.bazel` says where zstream and Rattle are. Your module has to name both, since zstream's own `local_path_override`
+  counts only when zstream is the main module. Take the versions in `.bazelversion` and the commit below.
+- `src/main.rt` reads, calls `feed` until it returns `NeedInput`, and writes each part.
+- `specs/Lib.antt` says what that means for the program's system calls. If it exits with 0, it has read the whole input and
+  written just what `gunzip`, the reference, gives for it. At any time before, the output is a
+  prefix of what the file decodes to, if it turns out to be valid.
+- `proofs` are about 240 lines. `Goes` in `specs` is what each loop keeps, and `proofs/Calls.antt` has the steps. To write
+  to something else than a descriptor, replace those.
+
+In that folder:
+
+    bazel build //:zcat
+    python3 check.py bazel-bin/zcat
 
 ## Many members
 

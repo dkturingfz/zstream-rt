@@ -1,0 +1,16 @@
+"""Another Bazel module that uses zstream.
+
+A module's own overrides don't count when another one uses it. So this one says where Rattle is too.
+"""
+
+bazel_dep(name = "zstream")
+local_path_override(
+    module_name = "zstream",
+    path = "../..",
+)
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../../third_party/rattle/rattle",
+)
