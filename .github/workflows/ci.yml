@@ -18,7 +18,7 @@ env:
   RATTLE_COMMIT: 3237c1496bb7566637d2bacf51c67d8c984d4e56
   # Its compiler, which takes hours to build, is in a release of this repository. CI trusts it.
   COMPILER: https://github.com/dkturingfz/zstream-rt/releases/download/rattle-3237c149/rattle.gz
-  COMPILER_SHA256: 3766975e477db29a75ae4b765d91fe4ec3094f4bcc62986fa131cce1e2accda5
+  COMPILER_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
 
 jobs:
   check:
