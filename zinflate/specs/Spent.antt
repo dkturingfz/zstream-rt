@@ -1,0 +1,456 @@
+-- How many bits a decoder may take before it writes a byte or ends the block, from any place inside of one.
+--
+-- What a reader leaves is an end of what it got, and what it took has a bound. A symbol takes no more bits than its
+-- code has, and writes a byte or ends the block. So a block can't go on for long without output.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.format.specs.Bits use from_lsb
+from Rattle.format.specs.Deflate use copy_back, length_code, place
+from Rattle.format.specs.Parser use and_then
+from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_code_order, length_extra
+from Rattle.lemmas.specs.Base use
+    Bool, List, Option, T, [], add_comm, ap, append_assoc, append_snoc, drop, false, get_or, leb, leb_yes,
+    length, length-append, length-replicate, length_push, lengths, ltb, mul-le-mul_right, mul_comm, none, pow-suc, refl,
+    replicate, set, some, subst, sym, take, true, zero-le, ◌&&◌, ◌++◌, ◌==◌, ◌∙◌, ◌∷◌, ◌≡◌
+from Rattle.lemmas.specs.BitLaws use IsBits
+from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_bits, with_number
+from Rattle.lemmas.specs.Chained.Deflate use
+    block, coded_block, decode_one, distance_of, distances_do, dynamic, header, lengths_from, literals_do, match_of,
+    read_lengths, run_extra, run_least, run_value, split, stored_block, under_header, value_of, with_distance, with_run,
+    with_triples
+from Rattle.lemmas.specs.Chained.Huffman use bind, decode, decode_from, follows, or_else, whole, with_code, words
+from Rattle.lemmas.specs.Header use after_triples, triples_after
+from Rattle.lemmas.specs.HeaderLaws use AllLe, All-append, All-drop, All-get_or, All-replicate, All-set, All-take
+from Rattle.lemmas.specs.HuffmanLaws use follows_was, get_or-words, length-words
+from Rattle.lemmas.specs.Look use length-word
+from Rattle.lemmas.specs.Paste use length-copy_back
+from Rattle.lemmas.specs.Readers use Holds
+from Rattle.lemmas.specs.Steps use coded, copied, lengths_after
+from Rattle.lemmas.specs.TableLaws use distance_bounds, length_bounds, run_least_pos
+from Rattle.zinflate.specs.Resume use
+    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Place, Raw, RunExtra, Runs, StoredCheck, StoredLen, Symbol,
+    Triples, proceed, resume, stored_check
+
+-- `r` is what is left of `bs` after `n` bits at most.
+abbrev pub Took : (n : ℕ) (bs r : List ℕ) → Type 0
+Took n bs r = (w : List ℕ) × (bs ≡ w ++ r) × (length w ≤ n)
+
+pub took_none : (n : ℕ) (bs : List ℕ) → Took n bs bs
+took_none n bs = ([], refl, omega)
+
+pub took_both : {n m : ℕ} (k : ℕ) {bs r u : List ℕ} → Took n bs r → Took m r u → n + m ≤ k → Took k bs u
+took_both k {u = u} a b h =
+    (a.0 ++ b.0, a.1 ∙ ap (λ x. a.0 ++ x) b.1 ∙ sym (append_assoc a.0 b.0 u), omega (length-append a.0 b.0, a.2, b.2))
+
+mod _ {X : Type 0} (P : X → Type 0) where
+  either_way : (c : Bool) {x y : Option X} → (T c → Holds P x) → Holds P y → Holds P (pick c x y)
+  unfolding pick
+  either_way true a b = a tt
+  either_way false a b = b
+
+  weaken : {Q : X → Type 0} (x : Option X) → Holds Q x → ((z : X) → Q z → P z) → Holds P x
+  weaken none q f = tt
+  weaken (some z) q f = f z q
+
+  bits_took : (k : ℕ) (bs : List ℕ) (K : List ℕ → List ℕ → Option X)
+      → ((xs r : List ℕ) → Took k bs r → Holds P (K xs r))
+      → Holds P (with_bits k bs K)
+  unfolding with_bits
+  bits_took zero bs K h = h [] bs (took_none 0 bs)
+  bits_took (suc k) [] K h = tt
+  bits_took (suc k) (b ∷ bs) K h =
+      bits_took k bs (λ xs. K (b ∷ xs)) λ xs r t. h (b ∷ xs) r (b ∷ t.0, ap (b ∷◌) t.1, omega t.2)
+
+  number_small : (k : ℕ) (bs : List ℕ) (K : ℕ → List ℕ → Option X)
+      → IsBits bs
+      → ((e : ℕ) (r : List ℕ) → Took k bs r → e < 2 ^ k → IsBits r → Holds P (K e r))
+      → Holds P (with_number k bs K)
+  unfolding with_number with_bits from_lsb IsBits
+  number_small zero bs K b h = h 0 bs (took_none 0 bs) omega b
+  number_small (suc k) [] K b h = tt
+  number_small (suc k) (x ∷ bs) K b h =
+      number_small k bs (λ e. K (e * 2 + x)) b.1 λ e r t small i.
+        h (e * 2 + x) r (x ∷ t.0, ap (x ∷◌) t.1, omega t.2) (omega (small, b.0, pow-suc 2 k)) i
+
+  number_took : (k : ℕ) (bs : List ℕ) (K : ℕ → List ℕ → Option X)
+      → ((e : ℕ) (r : List ℕ) → Took k bs r → Holds P (K e r))
+      → Holds P (with_number k bs K)
+  unfolding with_number
+  number_took k bs K h = bits_took k bs (λ xs. K (from_lsb xs)) λ xs. h (from_lsb xs)
+
+-- ---- words
+
+-- No word of a code is longer than `n`.
+abbrev Short : (n : ℕ) (ws : List (List ℕ)) → Type 0
+Short n ws = (i : ℕ) → i < length ws → length (get_or ws i []) ≤ n
+
+short_words : (n : ℕ) (ls : List ℕ) → AllLe n ls → Short n (words ls)
+short_words n ls a i h =
+    let is = get_or-words ls i (omega (h, length-words ls)) in
+    omega (ap length is, length-word ls i, All-get_or n ls a i)
+
+top : List ℕ → ℕ
+top [] = 0
+top (x ∷ xs) = x + top xs
+
+below_top : (n : ℕ) (xs : List ℕ) → top xs ≤ n → AllLe n xs
+unfolding top
+below_top n [] h = tt
+below_top n (x ∷ xs) h = (omega, below_top n xs omega)
+
+search_took : (n : ℕ) (ws : List (List ℕ)) (bs : List ℕ) (s : ℕ)
+    → Short n ws
+    → Holds (λ (p : ℕ × List ℕ). Took n bs p.1) (decode_from s ws bs)
+unfolding decode_from
+search_took n [] bs s short = tt
+search_took n (w ∷ ws) bs s short =
+    go (follows w bs) refl (search_took n ws bs (suc s) λ i h. short (suc i) omega)
+  where
+    go : (d : Option (List ℕ))
+        → follows w bs ≡ d
+        → Holds (λ (p : ℕ × List ℕ). Took n bs p.1) (decode_from (suc s) ws bs)
+        → Holds (λ (p : ℕ × List ℕ). Took n bs p.1) (or_else s d (decode_from (suc s) ws bs))
+    go none e later = later
+    go (some r) e later = (w, (follows_was w bs r e).1, short 0 omega)
+
+code_took : {X : Type 0} (P : X → Type 0) (n : ℕ) (ws : List (List ℕ)) (bs : List ℕ) (K : ℕ → List ℕ → Option X)
+    → Short n ws
+    → ((v : ℕ) (r : List ℕ) → Took n bs r → Holds P (K v r))
+    → Holds P (with_code ws bs K)
+unfolding with_code bind decode
+code_took P n ws bs K short h = go (decode ws bs) (search_took n ws bs 0 short)
+  where
+    go : (d : Option (ℕ × List ℕ)) → Holds (λ (p : ℕ × List ℕ). Took n bs p.1) d → Holds P (bind d K)
+    go none t = tt
+    go (some p) t = h p.0 p.1 t
+
+-- ---- a block's data
+
+-- what a block may take that ends with `p`: `b` bits, and `k` for each byte that it writes, and for its end
+abbrev pub Spent : (k b : ℕ) (bs out : List ℕ) → List ℕ × List ℕ → Type 0
+Spent k b bs out p = (length out ≤ length p.0) × Took (b + k * (suc (length p.0) - length out)) bs p.1
+
+pub fewer : (k a b : ℕ) → a ≤ b → k * a ≤ k * b
+fewer k a b h = omega (mul-le-mul_right k h, mul_comm a k, mul_comm b k)
+
+one_more : (k a b : ℕ) → suc a ≤ b → k + k * a ≤ k * b
+one_more k a b h = omega (mul-le-mul_right k h, mul_comm (suc a) k, mul_comm b k, mul_comm a k)
+
+-- after `n` bits, which wrote something, or are paid for by `b`
+wrote : {n k : ℕ} {bs r out out' : List ℕ} (p : List ℕ × List ℕ)
+    → Took n bs r → n ≤ k → length out < length out' → Spent k 0 r out' p → Spent k 0 bs out p
+wrote {k = k} {out = out} {out' = out'} p t h l s =
+    (omega (s.0, l), took_both _ t s.1
+      (omega (h, one_more k (suc (length p.0) - length out') (suc (length p.0) - length out) (omega (l, s.0)))))
+
+paid : {n k : ℕ} (b : ℕ) {bs r out out' : List ℕ} (p : List ℕ × List ℕ)
+    → Took n bs r → n ≤ b → length out ≤ length out' → Spent k 0 r out' p → Spent k b bs out p
+paid {k = k} b {out = out} {out' = out'} p t h l s =
+    (omega (s.0, l), took_both _ t s.1
+      (omega (h, fewer k (suc (length p.0) - length out') (suc (length p.0) - length out) omega)))
+
+-- the rest of a match, from its distance on
+distance_took : (P : List ℕ × List ℕ → Type 0) (n len k : ℕ) (r out : List ℕ)
+    (go : List ℕ → List ℕ → Option (List ℕ × List ℕ))
+    → distance_extra k ≤ n
+    → ((u out' : List ℕ) → Took n r u → length out' ≡ length out + len → Holds P (go u out'))
+    → Holds P (with_number (distance_extra k) r λ e u.
+        pick (leb (distance_base k + e) (length out)) (go u (copy_back len (distance_base k + e) out)) none)
+distance_took P n len k r out go h on = number_took P (distance_extra k) r _ λ e u t.
+    either_way P (leb (distance_base k + e) (length out))
+      (λ _. on u _ (t.0, t.1, omega (t.2, h)) (length-copy_back len (distance_base k + e) out)) tt
+
+mod _ (n : ℕ) (ws ds : List (List ℕ)) (wide : Short n ws) (far : Short n ds) where
+  abbrev each : ℕ
+  each = n + 5 + (n + 13)
+
+  copied_took : (P : List ℕ × List ℕ → Type 0) (len : ℕ) (bs out : List ℕ)
+      (go : List ℕ → List ℕ → Option (List ℕ × List ℕ))
+      → ((u out' : List ℕ) → Took (n + 13) bs u → length out' ≡ length out + len → Holds P (go u out'))
+      → Holds P (with_distance ws ds bs out λ d r. go r (copy_back len d out))
+  unfolding with_distance distance_of
+  copied_took P len bs out go on =
+      code_took P n ds bs _ far λ k r t.
+        either_way P (leb k 29)
+          (λ h. distance_took P 13 len k r out go (distance_bounds k (leb_yes h)).2
+            λ u out' t' l. on u out' (took_both (n + 13) t t' omega) l) tt
+
+  coded_spent : (f : ℕ) (bs out : List ℕ) → Holds (Spent each 0 bs out) (coded_block ws ds f bs out)
+  unfolding coded_block decode_one value_of match_of
+  coded_spent zero bs out = tt
+  coded_spent (suc f) bs out =
+      let P = Spent each 0 bs out in
+      code_took P n ws bs _ wide λ v r t.
+        either_way P (ltb v 256)
+          (λ _. weaken P _ (coded_spent f r (out ++ [ v ])) λ p s. wrote p t omega (omega (length_push out v)) s)
+          (either_way P (v == 256)
+            (λ _. (omega, (t.0, t.1, omega (t.2, one_more each 0 (suc (length out) - length out) omega))))
+            (either_way P (leb (v - 257) 28)
+              (λ h. number_took P (length_extra (v - 257)) r _ λ e u t'.
+                copied_took P (length_base (v - 257) + e) u out (λ r o. coded_block ws ds f r o) λ u' out' t'' l.
+                  let long = length_bounds (v - 257) (leb_yes h) in
+                  weaken P _ (coded_spent f u' out') λ p s.
+                    wrote p (took_both each (took_both (n + 5) t t' (omega long)) t'' omega) omega (omega (l, long)) s)
+              tt))
+
+-- ---- a stored block
+
+length-bytes_of : (n : ℕ) (xs : List ℕ) → length (bytes_of n xs) ≡ n
+unfolding bytes_of
+length-bytes_of zero xs = refl
+length-bytes_of (suc n) xs = ap suc (length-bytes_of n _)
+
+raw_spent : (left : ℕ) (bs out : List ℕ)
+    → Holds (Spent 8 0 bs out) (with_bits (left * 8) bs λ xs r. some (out ++ bytes_of left xs, r))
+raw_spent left bs out = bits_took (Spent 8 0 bs out) (left * 8) bs _ λ xs r t.
+    let long : length (out ++ bytes_of left xs) ≡ length out + left =
+      omega (length-append out (bytes_of left xs), length-bytes_of left xs) in
+    (omega long, (t.0, t.1, omega (t.2, long)))
+
+check_spent : (len nlen : ℕ) (bs out : List ℕ) → Holds (Spent 8 0 bs out) (stored_check len nlen out bs)
+check_spent len nlen bs out =
+    either_way (Spent 8 0 bs out) (len + nlen == 2 ^ 16 - 1) (λ _. raw_spent len bs out) tt
+
+-- ---- a header
+
+-- what reading the lengths of the two codes gives, from `acc` on: no more than `most` of them, none above `n`
+abbrev Lengths : (n most : ℕ) (acc bs : List ℕ) → List ℕ × List ℕ → Type 0
+Lengths n most acc bs p =
+    AllLe n p.0 × (length acc ≤ length p.0) × (length p.0 ≤ most) × Took ((n + 7) * (length p.0 - length acc)) bs p.1
+
+run_value_small : (n s : ℕ) (acc : List ℕ) → 15 ≤ n → AllLe n acc → run_value s acc ≤ n
+unfolding run_value
+run_value_small n s acc h a = grind_qf (All-get_or n acc a (length acc - 1), h)
+
+extra_small : (s : ℕ) → run_extra s ≤ 7
+unfolding run_extra
+extra_small s = grind_qf
+
+mod _ (n : ℕ) (cs : List (List ℕ)) (total most : ℕ) (short : Short n cs) (enough : 15 ≤ n) (within : total ≤ most) where
+  run_took : (P : List ℕ × List ℕ → Type 0) (s : ℕ) (acc bs : List ℕ) (go : List ℕ → List ℕ → Option (List ℕ × List ℕ))
+      → AllLe n acc
+      → ((more r : List ℕ) → Took 7 bs r → AllLe n more → length acc < length more → length more ≤ total
+          → Holds P (go more r))
+      → Holds P (with_run s acc bs λ more r. pick (leb (length more) total) (go more r) none)
+  unfolding with_run
+  run_took P s acc bs go a on = number_took P (run_extra s) bs _ λ e r t.
+      let v = run_value s acc in
+      let m = run_least s + e in
+      either_way P (s == 16 && length acc == 0) {x = none} (λ _. tt)
+        (either_way P (leb (length (acc ++ replicate m v)) total) {y = none}
+          (λ h. on (acc ++ replicate m v) r (t.0, t.1, omega (t.2, extra_small s))
+            (All-append n acc _ a (All-replicate n m v (run_value_small n s acc enough a)))
+            (omega (lengths, run_least_pos s)) (leb_yes h))
+          tt)
+
+  lengths_took : (f : ℕ) (acc bs : List ℕ) → AllLe n acc → length acc ≤ most
+      → Holds (Lengths n most acc bs) (lengths_from f cs total acc bs)
+  unfolding lengths_from
+  lengths_took zero acc bs a l = tt
+  lengths_took (suc f) acc bs a l =
+      let P = Lengths n most acc bs in
+      either_way P (ltb (length acc) total)
+        (λ _. code_took P n cs bs _ short λ s r t.
+          run_took P s acc r (λ more u. lengths_from f cs total more u) a λ more u t' a' grows inside.
+            weaken P _ (lengths_took f more u a' omega) λ p h.
+              (h.0, omega (h.1, grows), h.2,
+                took_both _ (took_both (n + 7) t t' omega) h.3
+                  (one_more (n + 7) (length p.0 - length more) (length p.0 - length acc) (omega (grows, h.1)))))
+        (a, omega, l, took_none _ bs)
+
+-- the two codes that a header gives: no length is above `n`, and it took `b` bits at most
+abbrev Codes : (n b : ℕ) (bs : List ℕ) → List ℕ × List ℕ × List ℕ → Type 0
+Codes n b bs h = AllLe n h.0 × AllLe n h.1 × Took b bs h.2
+
+split_took : (n most literals : ℕ) (acc bs : List ℕ) (d : Option (List ℕ × List ℕ))
+    → Holds (Lengths n most acc bs) d
+    → Holds (Codes n ((n + 7) * most) bs) (split literals d)
+unfolding split
+split_took n most literals acc bs none h = tt
+split_took n most literals acc bs (some p) h =
+    either_way (Codes n ((n + 7) * most) bs) (literals_do (take literals p.0) && distances_do (drop literals p.0))
+      (λ _. (All-take n literals p.0 h.0, All-drop n literals p.0 h.0,
+        (h.3.0, h.3.1, omega (h.3.2, fewer (n + 7) (length p.0 - length acc) most (omega h.2)))))
+      tt
+
+under_spent : (n b : ℕ) (bs out : List ℕ) (h : Option (List ℕ × List ℕ × List ℕ))
+    → Holds (Codes n b bs) h
+    → Holds (Spent (n + 5 + (n + 13)) b bs out) (under_header h out)
+unfolding under_header
+under_spent n b bs out none c = tt
+under_spent n b bs out (some h) c =
+    weaken (Spent (n + 5 + (n + 13)) b bs out) _
+      (coded_spent n (words h.0) (words h.1) (short_words n h.0 c.0) (short_words n h.1 c.1) (suc (length h.2)) h.2 out)
+      λ p s. (s.0, took_both _ c.2 s.1 omega)
+
+place_small : (n : ℕ) (places values table : List ℕ)
+    → AllLe n values → AllLe n table → AllLe n (place places values table)
+unfolding place
+place_small n places [] table a b = b
+place_small n [] (v ∷ values) table a b = b
+place_small n (at ∷ places) (v ∷ values) table a b =
+    place_small n places values (set table at v) a.1 (All-set n table at v b a.0)
+
+code_small : (n : ℕ) (given : List ℕ) → AllLe n given → AllLe n (length_code given)
+unfolding length_code
+code_small n given a = place_small n length_code_order given (replicate 19 0) a (All-replicate n 19 0 zero-le)
+
+mod _ (n literals total : ℕ) (enough : 15 ≤ n) where
+  after_took : (bs ts : List ℕ) → AllLe n ts → Holds (Codes n ((n + 7) * total) bs) (after_triples literals total ts bs)
+  after_took bs ts a =
+      let cs = words (length_code ts) in
+      let P = Codes n ((n + 7) * total) bs in
+      either_way P (whole (length_code ts)) {y = none}
+        (λ _. split_took n total literals [] bs _
+          (lengths_took n cs total total (short_words n (length_code ts) (code_small n ts a)) enough omega
+            (suc total) [] bs tt omega)) tt
+
+  triples_took : (count : ℕ) (given bs : List ℕ) → IsBits bs → AllLe n given
+      → Holds (Codes n (count * 3 + (n + 7) * total) bs) (triples_after (after_triples literals total) given count bs)
+  unfolding with_triples
+  triples_took zero given bs b a =
+      weaken (Codes n (0 * 3 + (n + 7) * total) bs) _ (after_took bs (given ++ []) (All-append n given [] a tt))
+        λ h c. (c.0, c.1, (c.2.0, c.2.1, omega c.2.2))
+  triples_took (suc count) given bs b a =
+      number_small (Codes n (suc count * 3 + (n + 7) * total) bs) 3 bs _ b λ t r took small i.
+        subst (λ (k : List ℕ → List ℕ → Option (List ℕ × List ℕ × List ℕ)).
+            Holds (Codes n (suc count * 3 + (n + 7) * total) bs) (with_triples count r k))
+          (λ j ts. after_triples literals total (append_snoc given t ts j))
+          (weaken (Codes n (suc count * 3 + (n + 7) * total) bs) _
+            (triples_took count (given ++ [ t ]) r i (All-append n given [ t ] a (omega, tt)))
+            λ h c. (c.0, c.1, took_both _ took c.2 omega))
+
+header_took : (bs : List ℕ) → IsBits bs → Holds (Codes 15 (14 + 19 * 3 + 22 * 320) bs) (header bs)
+unfolding header read_lengths
+header_took bs b =
+    let P = Codes 15 (14 + 19 * 3 + 22 * 320) bs in
+    number_small P 5 bs _ b λ hlit r₁ t₁ s₁ b₁. number_small P 5 r₁ _ b₁ λ hdist r₂ t₂ s₂ b₂.
+      number_small P 4 r₂ _ b₂ λ hclen r₃ t₃ s₃ b₃.
+        either_way P (leb (hlit + 257) 286 && leb (hdist + 1) 30) {y = none}
+          (λ _. weaken P {Q = Codes 15 ((hclen + 4) * 3 + (15 + 7) * (hlit + 257 + (hdist + 1))) r₃} _
+            (triples_took 15 (hlit + 257) (hlit + 257 + (hdist + 1)) omega (hclen + 4) [] r₃ b₃ tt)
+            λ h c. (c.0, c.1, took_both _ (took_both 14 (took_both 10 t₁ t₂ omega) t₃ omega) c.2 omega))
+          tt
+
+-- ---- any place inside of a block
+
+-- the same place in a block that is the last one
+abbrev pub in_last : Place → Place
+in_last Head = Head
+in_last (StoredLen last) = StoredLen true
+in_last (StoredCheck last len) = StoredCheck true len
+in_last (Raw last left) = Raw true left
+in_last (Counts last) = Counts true
+in_last (Triples last literals total count given) = Triples true literals total count given
+in_last (Runs last literals total cs acc) = Runs true literals total cs acc
+in_last (RunExtra last literals total cs acc s) = RunExtra true literals total cs acc s
+in_last (Symbol last ls ds) = Symbol true ls ds
+in_last (LenExtra last ls ds k) = LenExtra true ls ds k
+in_last (Dist last ls ds len) = Dist true ls ds len
+in_last (DistExtra last ls ds len k) = DistExtra true ls ds len k
+in_last Done = Done
+in_last Bad = Bad
+
+last_holds : (P : List ℕ × List ℕ → Type 0) (d : Option (List ℕ × List ℕ)) → Holds P d → Holds P (proceed true d)
+unfolding and_then pick
+last_holds P none h = tt
+last_holds P (some p) h = h
+
+later : (n k b : ℕ) (bs r out : List ℕ) (d : Option (List ℕ × List ℕ))
+    → Took n bs r → Holds (Spent k b r out) d → Holds (Spent k (n + b) bs out) d
+later n k b bs r out d t h = weaken (Spent k (n + b) bs out) d h λ p s. (s.0, took_both _ t s.1 omega)
+
+-- With `k` and `b` for the place, whatever comes: an end of the stream is no further away than `Spent` says.
+abbrev pub Bounded : Place → Type 0
+Bounded p = (k b : ℕ) × ((bs out : List ℕ) → IsBits bs → Holds (Spent k b bs out) (resume p out bs))
+
+abbrev pub InBlock : Place → Type 0
+InBlock Head = ⊥
+InBlock Done = ⊥
+InBlock _ = Unit {0}
+
+mod _ (ls ds : List ℕ) where
+  abbrev widest : ℕ
+  widest = top ls + top ds
+
+  abbrev rate : ℕ
+  rate = widest + 5 + (widest + 13)
+
+  data_spent : (bs out : List ℕ) → Holds (Spent rate 0 bs out) (coded (words ls) (words ds) bs out)
+  data_spent bs out =
+      coded_spent widest (words ls) (words ds) (short_words widest ls (below_top widest ls omega))
+        (short_words widest ds (below_top widest ds omega)) (suc (length bs)) bs out
+
+  match_spent : (len : ℕ) (bs out : List ℕ)
+      → Holds (Spent rate rate bs out) (copied (words ls) (words ds) len bs out)
+  match_spent len bs out =
+      let P = Spent rate rate bs out in
+      copied_took widest (words ls) (words ds) (short_words widest ls (below_top widest ls omega))
+        (short_words widest ds (below_top widest ds omega)) P len bs out (λ r o. coded (words ls) (words ds) r o)
+        λ u out' t l. weaken P _ (data_spent u out') λ p s. paid rate p t omega omega s
+
+pub bounded : (p : Place) → InBlock p → Bounded (in_last p)
+unfolding block dynamic
+bounded Head h = elim h [ ]
+bounded Done h = elim h [ ]
+bounded (StoredLen last) h = (8, 32, λ bs out b.
+    last_holds (Spent 8 32 bs out) _ (number_took (Spent 8 32 bs out) 16 bs _ λ len r t.
+      number_took (Spent 8 32 bs out) 16 r _ λ nlen u t'.
+        later 32 8 0 bs u out _ (took_both 32 t t' omega) (check_spent len nlen u out)))
+bounded (StoredCheck last len) h = (8, 16, λ bs out b.
+    last_holds (Spent 8 16 bs out) _ (number_took (Spent 8 16 bs out) 16 bs _ λ nlen r t.
+      later 16 8 0 bs r out _ t (check_spent len nlen r out)))
+bounded (Raw last left) h = (8, 0, λ bs out b. last_holds (Spent 8 0 bs out) _ (raw_spent left bs out))
+bounded (Counts last) h =
+    (15 + 5 + (15 + 13), 14 + 19 * 3 + 22 * 320, λ bs out b.
+      last_holds (Spent (15 + 5 + (15 + 13)) (14 + 19 * 3 + 22 * 320) bs out) _
+        (counted bs out b))
+  where
+    counted : (bs out : List ℕ) → IsBits bs
+        → Holds (Spent (15 + 5 + (15 + 13)) (14 + 19 * 3 + 22 * 320) bs out) (block 2 bs out)
+    counted bs out b = under_spent 15 (14 + 19 * 3 + 22 * 320) bs out (header bs) (header_took bs b)
+bounded (Triples last literals total count given) h =
+    let n = 15 + top given in
+    let b = (count - length given) * 3 + (n + 7) * total in
+    (n + 5 + (n + 13), b, λ bs out i.
+      last_holds (Spent (n + 5 + (n + 13)) b bs out) _
+        (under_spent n b bs out _ (triples_took n literals total omega (count - length given) given bs i
+          (below_top n given omega))))
+bounded (Runs last literals total cs acc) h =
+    let n = 15 + (top cs + top acc) in
+    let most = total + length acc in
+    (n + 5 + (n + 13), (n + 7) * most, λ bs out i.
+      last_holds (Spent (n + 5 + (n + 13)) ((n + 7) * most) bs out) _
+        (under_spent n ((n + 7) * most) bs out _ (split_took n most literals acc bs _
+          (lengths_took n (words cs) total most (short_words n cs (below_top n cs omega)) omega omega
+            (suc total) acc bs (below_top n acc omega) omega))))
+bounded (RunExtra last literals total cs acc s) h =
+    let n = 15 + (top cs + top acc) in
+    let most = total + length acc in
+    let short = short_words n cs (below_top n cs omega) in
+    (n + 5 + (n + 13), (n + 7) * most, λ bs out i.
+      last_holds (Spent (n + 5 + (n + 13)) ((n + 7) * most) bs out) _
+        (under_spent n ((n + 7) * most) bs out _ (split_took n most literals acc bs _
+          (run_took n (words cs) total most short omega omega (Lengths n most acc bs) s acc bs
+            (lengths_after (words cs) total) (below_top n acc omega) λ more r t a grows inside.
+              weaken (Lengths n most acc bs) _
+                (lengths_took n (words cs) total most short omega omega (suc total) more r a omega) λ p h.
+                  (h.0, omega (h.1, grows), h.2, took_both _ t h.3
+                    (omega (one_more (n + 7) (length p.0 - length more) (length p.0 - length acc)
+                      (omega (grows, h.1))))))))) 
+bounded (Symbol last ls ds) h =
+    (rate ls ds, 0, λ bs out b. last_holds (Spent (rate ls ds) 0 bs out) _ (data_spent ls ds bs out))
+bounded (LenExtra last ls ds k) h =
+    (rate ls ds, length_extra k + rate ls ds, λ bs out b.
+      last_holds (Spent (rate ls ds) (length_extra k + rate ls ds) bs out) _
+        (number_took (Spent (rate ls ds) (length_extra k + rate ls ds) bs out) (length_extra k) bs _ λ e r t.
+          later (length_extra k) (rate ls ds) (rate ls ds) bs r out _ t (match_spent ls ds (length_base k + e) r out)))
+bounded (Dist last ls ds len) h =
+    (rate ls ds, rate ls ds, λ bs out b.
+      last_holds (Spent (rate ls ds) (rate ls ds) bs out) _ (match_spent ls ds len bs out))
+bounded (DistExtra last ls ds len k) h =
+    (rate ls ds, distance_extra k, λ bs out b.
+      let P = Spent (rate ls ds) (distance_extra k) bs out in
+      last_holds P _ (distance_took P (distance_extra k) len k bs out (λ r o. coded (words ls) (words ds) r o) omega
+        λ u out' t l. weaken P _ (data_spent ls ds u out') λ p s. paid (distance_extra k) p t omega omega s))
+bounded Bad h = (0, 0, λ bs out b. tt)

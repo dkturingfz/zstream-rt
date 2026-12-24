@@ -1,6 +1,6 @@
 -- What a sender that flushes may count on: the receiver has the whole message, before any more is sent.
 --
--- `Arrives` is a statement, and not proved yet.
+-- `Arrives` is proved in `Arriving`.
 
 from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from Rattle.format.specs.Bits use bits, from_lsb, on_bits
@@ -73,7 +73,7 @@ empty_block out bs whole =
         {x = length r % 8} {y = 5} omega
     ∙ ap (stream bs) (append-nil out)
 
-past_marker : (out more : List ℕ) → from_block out (marker ++ more) ≡ from_block out more
+pub past_marker : (out more : List ℕ) → from_block out (marker ++ more) ≡ from_block out more
 past_marker out more =
     from_head out (marker ++ more)
     ∙ future_reads Head Head out out 0 0 0 0 0 5 (marker ++ more) tt tt (inl omega) omega

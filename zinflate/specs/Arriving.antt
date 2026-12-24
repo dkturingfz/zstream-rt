@@ -1,0 +1,288 @@
+-- `Arrives` holds: once a flushed message is read, all of it was handed out.
+--
+-- The proof takes a decoder that holds something back, and finds what may come next that shows it. The reference is at
+-- the start of a block, where two bytes can end the stream. A decoder inside of a block that isn't the last one can't
+-- end with those, since it needs a bit of them for its own block. And one inside of the last block has to write or to
+-- end, while the reference may read any number of empty blocks.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from Rattle.format.specs.Bits use bits, lsb
+from Rattle.format.specs.Parser use and_then
+from Rattle.lemmas.specs.Base use
+    Bool, List, [], ap, append-nil, append_assoc, drop, drop-drop, drop_all, drop_at, false, inl, inr, length,
+    length-append, length-drop, none, none-ne-some, refl, replicate, some, some-injective, subst, sym, true, ◌++◌, ◌∙◌,
+    ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.lemmas.specs.BitLaws use length-lsb
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Chained.Deflate use Decoded, block, blocks, coded_block, dynamic, fixed_block, stored_block
+from Rattle.lemmas.specs.Readers use Holds
+from Rattle.lemmas.specs.Steps use stream, stream_short
+from Rattle.zinflate.specs.Buffer use ahead, ahead-IsBits, length-ahead
+from Rattle.zinflate.specs.Flush use Arrives, from_block, from_head, marker, past_marker
+from Rattle.zinflate.specs.Moves use future, prepend
+from Rattle.zinflate.specs.Resume use
+    Bad, Counts, Dist, DistExtra, Done, Head, LenExtra, Place, Raw, RunExtra, Runs, StoredCheck, StoredLen, Symbol,
+    Triples, in_bytes, proceed, resume
+from Rattle.zinflate.specs.Spent use InBlock, Spent, bounded, fewer, in_last
+from Rattle.zinflate.specs.Waits use Valid, Waits, waits_ends
+
+-- An end of the stream: a last block of the fixed codes with nothing in it, and six more bits
+abbrev end : (pad : ℕ) → List ℕ
+end pad = [ 3, pad ]
+
+ended_at : (out : List ℕ) → stream (bits (end 0)) out ≡ some (out, replicate 6 0)
+unfolding blocks block fixed_block coded_block replicate
+ended_at out = refl
+
+-- Nothing ends in it but what starts with it.
+dead_after : (out : List ℕ) (n : ℕ) → 14 ≤ n → stream (drop n (bits (end 252))) out ≡ none
+dead_after out n h = stream_short (drop n (bits (end 252))) out (omega (h, length-drop n (bits (end 252))))
+
+dead : (out : List ℕ) (j : ℕ) → stream (drop (suc j) (bits (end 252))) out ≡ none
+unfolding blocks block stored_block dynamic
+dead out zero = refl
+dead out (suc zero) = refl
+dead out (suc (suc zero)) = refl
+dead out (suc (suc (suc zero))) = refl
+dead out (suc (suc (suc (suc zero)))) = refl
+dead out (suc (suc (suc (suc (suc zero))))) = refl
+dead out (suc (suc (suc (suc (suc (suc zero)))))) = refl
+dead out (suc (suc (suc (suc (suc (suc (suc zero))))))) = refl
+dead out (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))) = refl
+dead out (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))) = refl
+dead out (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))) = refl
+dead out (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero))))))))))) = refl
+dead out (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc zero)))))))))))) = refl
+dead out (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc j))))))))))))) =
+    dead_after out (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc (suc j)))))))))))))) omega
+
+ended_too : (out : List ℕ) → stream (bits (end 252)) out ≡ some (out, replicate 6 1)
+unfolding blocks block fixed_block coded_block replicate
+ended_too out = refl
+
+marks : ℕ → List ℕ
+marks zero = []
+marks (suc k) = marker ++ marks k
+
+length-marks : (k : ℕ) → length (marks k) ≡ 5 * k
+unfolding marks
+length-marks zero = omega
+length-marks (suc k) = omega (length-marks k)
+
+ends : (out : List ℕ) → (from_block out (end 0) ≡ some (out, [])) × (from_block out (end 252) ≡ some (out, []))
+unfolding and_then replicate
+ends out =
+    (from_head out (end 0) ∙ ap (in_bytes 0 (end 0)) (ended_at out),
+      from_head out (end 252) ∙ ap (in_bytes 0 (end 252)) (ended_too out))
+
+ends_later : (k : ℕ) (out : List ℕ) → from_block out (marks k ++ end 0) ≡ some (out, [])
+unfolding marks
+ends_later zero out = (ends out).0
+ends_later (suc k) out =
+    ap (from_block out) (append_assoc marker (marks k) (end 0)) ∙ past_marker out (marks k ++ end 0) ∙ ends_later k out
+
+-- ---- a decoder inside of a block
+
+apart : (d : Decoded) → proceed false d ≡ and_then (proceed true d) λ o r. stream r o
+unfolding and_then pick
+apart none = refl
+apart (some p) = refl
+
+LastOrNot : (at : List ℕ → List ℕ → Decoded) (last_at : List ℕ → List ℕ → Decoded) → Type 0
+LastOrNot at last_at =
+    ((out bs : List ℕ) → at out bs ≡ last_at out bs)
+    ⊎ ((out bs : List ℕ) → at out bs ≡ and_then (last_at out bs) λ o r. stream r o)
+
+either_last : (last : Bool) (d : List ℕ → List ℕ → Decoded)
+    → LastOrNot (λ out bs. proceed last (d out bs)) (λ out bs. proceed true (d out bs))
+unfolding LastOrNot
+either_last true d = inl λ out bs. refl
+either_last false d = inr λ out bs. apart (d out bs)
+
+last_or_not : (p : Place) → InBlock p → LastOrNot (resume p) (resume (in_last p))
+unfolding LastOrNot
+last_or_not Head h = elim h [ ]
+last_or_not Done h = elim h [ ]
+last_or_not Bad h = inl λ out bs. refl
+last_or_not (StoredLen last) h = either_last last _
+last_or_not (StoredCheck last len) h = either_last last _
+last_or_not (Raw last left) h = either_last last _
+last_or_not (Counts last) h = either_last last _
+last_or_not (Triples last literals total count given) h = either_last last _
+last_or_not (Runs last literals total cs acc) h = either_last last _
+last_or_not (RunExtra last literals total cs acc s) h = either_last last _
+last_or_not (Symbol last ls ds) h = either_last last _
+last_or_not (LenExtra last ls ds k) h = either_last last _
+last_or_not (Dist last ls ds len) h = either_last last _
+last_or_not (DistExtra last ls ds len k) h = either_last last _
+
+same_waits : (p : Place) (w c : ℕ) → Valid p c → Waits p w c → Valid (in_last p) c × Waits (in_last p) w c
+same_waits Head w c v h = (v, h)
+same_waits Done w c v h = (v, h)
+same_waits Bad w c v h = (v, h)
+same_waits (StoredLen last) w c v h = (v, h)
+same_waits (StoredCheck last len) w c v h = (v, h)
+same_waits (Raw last left) w c v h = (v, h)
+same_waits (Counts last) w c v h = (v, h)
+same_waits (Triples last literals total count given) w c v h = (v, h)
+same_waits (Runs last literals total cs acc) w c v h = (v, h)
+same_waits (RunExtra last literals total cs acc s) w c v h = (v, h)
+same_waits (Symbol last ls ds) w c v h = (v, h)
+same_waits (LenExtra last ls ds k) w c v h = (v, h)
+same_waits (Dist last ls ds len) w c v h = (v, h)
+same_waits (DistExtra last ls ds len k) w c v h = (v, h)
+
+-- what it takes to end with all of the bytes read
+was_some : (sent : ℕ) (more o' : List ℕ) (d : Decoded)
+    → 0 < length more
+    → in_bytes sent more d ≡ some (o', [])
+    → (o r : List ℕ) × (d ≡ some (o, r)) × (o' ≡ drop sent o) × (length r < 8)
+unfolding and_then
+was_some sent more o' none h e = absurd (none-ne-some (o', []) e)
+was_some sent more o' (some (o, r)) h e =
+    let both = some-injective _ _ e in
+    let left : drop (length more - length r / 8) more ≡ [] = ap (λ (x : List ℕ × List ℕ). x.1) both in
+    (o, r, refl, sym (ap (λ (x : List ℕ × List ℕ). x.0) both),
+      omega (h, ap length left, length-drop (length more - length r / 8) more))
+
+then_some : (d : Decoded) (K : List ℕ → List ℕ → Decoded) (p : List ℕ × List ℕ)
+    → and_then d K ≡ some p
+    → (o r : List ℕ) × (d ≡ some (o, r)) × (K o r ≡ some p)
+unfolding and_then
+then_some none K p e = absurd (none-ne-some p e)
+then_some (some (o, r)) K p e = (o, r, refl, e)
+
+mod _ (p : Place) (inside : InBlock p) (out o' : List ℕ) (w c : ℕ) (valid : Valid p c) (waits : Waits p w c) where
+  spent : (more o r : List ℕ) (e : resume (in_last p) out (ahead w c more) ≡ some (o, r))
+      → Spent (bounded p inside).0 (bounded p inside).1 (ahead w c more) out (o, r)
+  spent more o r e =
+      let b = bounded p inside in
+      subst (Holds (Spent b.0 b.1 (ahead w c more) out)) e (b.2 (ahead w c more) out (ahead-IsBits w c more))
+
+  -- the last block: so many empty blocks would have made it write more
+  not_last : ((o bs : List ℕ) → resume p o bs ≡ resume (in_last p) o bs)
+      → ((k : ℕ) → future p out (length out) w c (marks k ++ end 0) ≡ some (o', []))
+      → ⊥
+  not_last same all =
+      let b = bounded p inside in
+      let k = b.1 + b.0 * suc (length o') in
+      let more = marks k ++ end 0 in
+      let long : length more ≡ 5 * k + 2 = omega (length-append (marks k) (end 0), length-marks k) in
+      let was = was_some (length out) more o' _ (omega long) (all k) in
+      let s = spent more was.0 was.1 (sym (same out (ahead w c more)) ∙ was.2) in
+      omega (ap length was.3, length-drop (length out) was.0, s.0, s.1.2, was.4, long, length-ahead w c more,
+        ap length s.1.1, length-append s.1.0 was.1,
+        fewer b.0 (suc (length was.0) - length out) (suc (length o'))
+          (omega (ap length was.3, length-drop (length out) was.0, s.0)))
+
+  -- not the last block: it would have to end two bytes after it needs one more bit
+  not_before : ((o bs : List ℕ) → resume p o bs ≡ and_then (resume (in_last p) o bs) λ o r. stream r o)
+      → future p out (length out) w c (end 252) ≡ some (o', [])
+      → ⊥
+  not_before same all =
+      let was = was_some (length out) (end 252) o' _ omega all in
+      let bs = ahead w c (end 252) in
+      let first = then_some (resume (in_last p) out bs) (λ o r. stream r o) _ (sym (same out bs) ∙ was.2) in
+      let s = spent (end 252) first.0 first.1 first.2 in
+      let v = same_waits p w c valid waits in
+      let few = waits_ends (in_last p) out w c (end 252) v.0 v.1 first.0 first.1 first.2 in
+      let u = s.1.0 in
+      let j = length u - c - 1 in
+      let is : first.1 ≡ drop (suc j) (bits (end 252)) =
+        sym (drop_at u first.1 (length u) refl)
+        ∙ ap (drop (length u)) (sym s.1.1)
+        ∙ ap (λ n. drop n bs) {x = length u} {y = c + suc j}
+            (omega (few, ap length s.1.1, length-append u first.1, length-ahead w c (end 252)))
+        ∙ sym (drop-drop (suc j) c bs)
+        ∙ ap (drop (suc j)) (drop_at (lsb c w) (bits (end 252)) c (length-lsb c w)) in
+      absurd (none-ne-some _ (sym (dead first.0 j) ∙ ap (λ r. stream r first.0) (sym is) ∙ first.3))
+
+  nothing_held : ((k : ℕ) → future p out (length out) w c (marks k ++ end 0) ≡ some (o', []))
+      → future p out (length out) w c (end 252) ≡ some (o', [])
+      → ⊥
+  unfolding LastOrNot
+  nothing_held all other = elim (last_or_not p inside) [
+      | inl same ↦ not_last same all
+      | inr same ↦ not_before same other
+    ]
+
+-- ---- a decoder at the start of a block, with less than the three bits of its head
+
+at_none : (out : List ℕ) (w : ℕ) (o' : List ℕ) → future Head out (length out) w 0 (end 0) ≡ some (o', []) → o' ≡ []
+unfolding and_then replicate
+at_none out w o' e =
+    ap (λ (x : List ℕ × List ℕ). x.0) (some-injective _ _ (sym e ∙ ap (in_bytes (length out) (end 0)) (ended_at out)))
+    ∙ drop_all (length out) out omega
+
+-- The bits that `end` begins with make no block, after one or two others.
+at_one : (out : List ℕ) (a : ℕ) → stream (a ∷ bits (end 0)) out ≡ none
+unfolding blocks block
+at_one out a = refl
+
+at_two : (out : List ℕ) (a b : ℕ) → b < 2 → stream (a ∷ b ∷ bits (end 0)) out ≡ none
+unfolding blocks block dynamic
+at_two out a zero h = refl
+at_two out a (suc zero) h = refl
+at_two out a (suc (suc b)) h = absurd omega
+
+at_head : (out : List ℕ) (w c : ℕ) (o' : List ℕ) → c < 3
+    → future Head out (length out) w c (end 0) ≡ some (o', [])
+    → o' ≡ []
+unfolding and_then
+at_head out w zero o' h e = at_none out w o' e
+at_head out w (suc zero) o' h e =
+    absurd (none-ne-some _ (sym (ap (in_bytes (length out) (end 0)) (at_one out (w % 2))) ∙ e))
+at_head out w (suc (suc zero)) o' h e =
+    absurd (none-ne-some _ (sym (ap (in_bytes (length out) (end 0)) (at_two out (w % 2) (w / 2 % 2) omega)) ∙ e))
+at_head out w (suc (suc (suc c))) o' h e = absurd omega
+
+-- ---- both together
+
+in_block : (p : Place) → (p ≡ Head) ⊎ (p ≡ Done) ⊎ InBlock p
+in_block Head = inl refl
+in_block Done = inr (inl refl)
+in_block Bad = inr (inr tt)
+in_block (StoredLen last) = inr (inr tt)
+in_block (StoredCheck last len) = inr (inr tt)
+in_block (Raw last left) = inr (inr tt)
+in_block (Counts last) = inr (inr tt)
+in_block (Triples last literals total count given) = inr (inr tt)
+in_block (Runs last literals total cs acc) = inr (inr tt)
+in_block (RunExtra last literals total cs acc s) = inr (inr tt)
+in_block (Symbol last ls ds) = inr (inr tt)
+in_block (LenExtra last ls ds k) = inr (inr tt)
+in_block (Dist last ls ds len) = inr (inr tt)
+in_block (DistExtra last ls ds len k) = inr (inr tt)
+
+none_left : (p : Place) (out o' : List ℕ) (w c : ℕ) → Valid p c → Waits p w c
+    → ((k : ℕ) → future p out (length out) w c (marks k ++ end 0) ≡ some (o', []))
+    → future p out (length out) w c (end 252) ≡ some (o', [])
+    → o' ≡ []
+unfolding marks
+none_left p out o' w c valid waits all other = elim (in_block p) [
+    | inl is ↦ at_head out w c o' (subst (λ q. Waits q w c) is waits)
+        (subst (λ q. future q out (length out) w c (end 0) ≡ some (o', [])) is (all 0))
+    | inr (inl is) ↦ elim (subst (λ q. Waits q w c) is waits) [ ]
+    | inr (inr inside) ↦ absurd (nothing_held p inside out o' w c valid waits all other)
+  ]
+
+-- what is still to come, if the reference gives `out` in all
+to_come : (sent out : List ℕ) (d : Decoded)
+    → prepend sent d ≡ some (out, [])
+    → (out ≡ sent ++ drop (length sent) out) × (d ≡ some (drop (length sent) out, []))
+unfolding and_then
+to_come sent out none e = absurd (none-ne-some (out, []) e)
+to_come sent out (some (o, r)) e =
+    let both = some-injective _ _ e in
+    let all : sent ++ o ≡ out = ap (λ (x : List ℕ × List ℕ). x.0) both in
+    let rest : drop (length sent) out ≡ o = ap (drop (length sent)) (sym all) ∙ drop_at sent o (length sent) refl in
+    (sym all ∙ ap (λ x. sent ++ x) (sym rest), λ i. some (sym rest i, (both i).1))
+
+pub arrives : Arrives
+arrives input sent rest same (p, before, w, c, valid, waits, is) out flushed =
+    let gives : (more : List ℕ) → from_block out more ≡ prepend sent (future p before (length before) w c more) =
+      λ more. sym (flushed more) ∙ same more ∙ ap (prepend sent) (is more) in
+    let come = λ (k : ℕ). to_come sent out _ (sym (gives (marks k ++ end 0)) ∙ ends_later k out) in
+    let other = to_come sent out _ (sym (gives (end 252)) ∙ (ends out).1) in
+    let left = none_left p before (drop (length sent) out) w c valid waits (λ k. (come k).1) other.1 in
+    sym (other.0 ∙ ap (λ x. sent ++ x) left ∙ append-nil sent)
