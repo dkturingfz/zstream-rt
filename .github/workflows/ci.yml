@@ -23,7 +23,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,15 +44,10 @@ jobs:
           echo "$COMPILER_SHA256  rattle" | sha256sum --check
           chmod +x rattle
 
-      # Mostly the checked logic and library of Rattle, which only change with these files. It is saved once for each key.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/bazel-cache
-          key: bazel-${{ env.RATTLE_COMMIT }}-${{ hashFiles('MODULE.bazel', '.bazelversion', '.bazelrc') }}
-
+      # Nothing is cached: with it the disk would fill up, and a verdict would rest on earlier runs.
       - name: Check the proofs, and build the programs
         run: >
-          bazelisk build --disk_cache="$HOME/bazel-cache"
+          bazelisk build
           //symbols //zinflate //gunzip //unzlib //crc32 //adler32 //unpack //bench/rattle
 
       - name: Try all of the fixed codes
