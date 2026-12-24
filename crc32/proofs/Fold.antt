@@ -1,0 +1,133 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Fold {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Rattle.crc32.crate.needs {𝓁} use
+    added-returns-clause-plus-goal, fold-blocks-init-goal, fold-blocks-preserved-goal, fold-last-preserved-goal,
+    fold-returns-goal, fold-sums-init-goal, fold-sums-preserved-goal, unshift-bits-init-goal,
+    unshift-bits-preserved-goal, unshift-overflow_add-before-goal, unshift-overflow_mul-before-goal, unshift-returns-goal
+from Rattle.crc32.specs.Fold use
+    Plain, Summed, block-done, byte-lt, lowered, moved_to_front, plain-done, plain-more, register, shift-back,
+    shifts-first, start-done, summed-more, summed-none
+from Rattle.crc32.specs.Tables use shifts-none
+from Rattle.crc32.specs use byte, five, run, shifts
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with
+from Rattle.core.specs.Sequences.Slice.Bound use end_index, first_index
+from Rattle.lemmas.specs.Paste use paste
+from Prim.Native.Nat use bit_xor, suc, ℕ, ◌+◌, ◌-◌, ◌<◌
+from native.List use drop, get_or-drop, get_or-take, length, replicate, take
+from std.List use List, zip_with
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+lane : (l v : List ℕ) (at i : ℕ) → v ≡ take 32 (drop at l) → i < 32 → byte v i ≡ byte l (at + i)
+lane l v at i is h = ap (λ v. byte v i) is ∙ get_or-take 32 (drop at l) i 0 h ∙ get_or-drop at l i 0
+
+both : (a b v : List ℕ) (i : ℕ) → v ≡ zip_with bit_xor a b → length a ≡ 32 → length b ≡ 32 → i < 32
+    → byte v i ≡ bit_xor (byte a i) (byte b i)
+both a b v i is la lb h = ap (λ v. byte v i) is ∙ get_or-zip_with bit_xor a b i 0 0 0 (omega (la, h)) (omega (lb, h))
+
+pub added-returns-clause-plus : added-returns-clause-plus-goal
+added-returns-clause-plus known i h =
+    let at = known.args.at in
+    let sums = known.args.sums.now in
+    let term : (v : List ℕ) (from n : ℕ) → v ≡ take 32 (drop from sums) → from + i ≡ n → byte v i ≡ byte sums n =
+      λ v from n is e. lane sums v from i is h ∙ ap (byte sums) e in
+    let one = both _ _ _ i known.bitxor.ensures.value known.lanes.range-length known.lanes-2.range-length h in
+    let two = both _ _ _ i known.bitxor-2.ensures.value known.bitxor.range-length known.lanes-3.range-length h in
+    let three = both _ _ _ i known.bitxor-3.ensures.value known.bitxor-2.range-length known.lanes-4.range-length h in
+    let four = both _ _ _ i known.bitxor-4.ensures.value known.bitxor-3.range-length known.lanes-5.range-length h in
+    four
+    ∙ ap (λ x. bit_xor x (byte known.lanes-5.result i)) (three
+      ∙ ap (λ x. bit_xor x (byte known.lanes-4.result i)) (two
+        ∙ ap (λ x. bit_xor x (byte known.lanes-3.result i)) one))
+    ∙ λ j. five
+        (lane known.args.bytes.now _ at i known.lanes.ensures.value h j)
+        (term _ (at + 318) (at + i + 608 - 290) known.lanes-2.ensures.value omega j)
+        (term _ (at + 242) (at + i + 608 - 366) known.lanes-3.ensures.value omega j)
+        (term _ (at + 186) (at + i + 608 - 422) known.lanes-4.ensures.value omega j)
+        (term _ (at + 8) (at + i + 608 - 600) known.lanes-5.ensures.value omega j)
+
+pub fold-blocks-init : fold-blocks-init-goal
+fold-blocks-init known =
+    ap (λ r. run r known.args.bytes.now)
+      (start-done known.borrow-put.new known.to_le_bytes.result known.unshift.result known.args.register
+        known.unshift.range known.to_le_bytes.ensures.value known.to_le_bytes.range-length known.put.ensures.value
+        known.unshift.ensures.value)
+
+pub fold-sums-init : fold-sums-init-goal
+fold-sums-init known = (omega, summed-none known.blocks.rest.now known.blocks.sums)
+
+pub fold-sums-preserved : fold-sums-preserved-goal
+fold-sums-preserved known =
+    (omega (known.sums.invariant.0, known.sums.invariant.1.whole, known.sums-test.is, known.size.is, known.at.is),
+      subst (Summed known.blocks.rest.now known.blocks.sums known.borrow-put-2.new) (sym known.at.is) (
+        summed-more known.blocks.rest.now known.blocks.sums known.sums.sums known.borrow-put-2.new known.to_array.result
+          known.sums.at known.sums.invariant.1 known.put-2.ensures.value known.to_array.range-length
+          (omega (known.ranges-sums.sums-length, known.sums.invariant.1.whole, known.sums-test.is, known.size.is,
+            known.min.ensures.value))
+          (λ i h. ap (λ l. byte l i) known.to_array.ensures.value ∙ known.added-sum.ensures.plus i h)))
+
+pub fold-blocks-preserved : fold-blocks-preserved-goal
+fold-blocks-preserved known =
+    let size = known.size.result in
+    let all = known.sums.invariant.1 in
+    let done : known.sums.at ≡ size = omega (known.sums.invariant.0, known.sums-test.is) in
+    let moved = known.copy_within.ensures.value in
+    let a : first_index moved.0 ≡ size = ap first_index moved.2 in
+    let b : end_index (length known.sums.sums) moved.1 ≡ size + 608 =
+      ap (end_index (length known.sums.sums)) moved.3 in
+    (λ i. run (register (byte known.borrow-copy_within.new) 608) (known.split_at-rest.ensures.rest i))
+    ∙ block-done known.blocks.rest.now known.blocks.sums known.sums.sums known.borrow-copy_within.new size
+        (subst (Summed known.blocks.rest.now known.blocks.sums known.sums.sums) done all)
+        (omega (known.size.is, known.min.ensures.value, known.len-2.ensures.value))
+        (byte-lt known.sums.sums known.ranges-sums.sums-items)
+        (λ i h.
+          moved_to_front known.sums.sums known.borrow-copy_within.new (first_index moved.0)
+            (end_index (length known.sums.sums) moved.1) _ (omega (a, b)) moved.5 moved.6.1 i h
+          ∙ ap (λ n. byte known.sums.sums (n + i)) a)
+    ∙ known.blocks.invariant
+
+pub fold-last-preserved : fold-last-preserved-goal
+fold-last-preserved known =
+    subst (Plain known.blocks.sums known.borrow-put-3.new known.borrow-put-4.new) (sym known.at.is) (
+      plain-more known.blocks.sums known.borrow-put-3.new known.last.plain known.borrow-put-4.new known.to_array-2.result
+        known.last.at known.last.invariant known.put-4.ensures.value known.to_array-2.range-length
+        (omega (known.ranges-last.plain-length, known.last-test.is, known.last.invariant.0))
+        (λ i h. ap (λ l. byte l i) known.to_array-2.ensures.value ∙ known.added-sum-2.ensures.plus i h))
+
+pub fold-returns : fold-returns-goal
+fold-returns known =
+    ap (λ r. run r known.blocks.rest.now) (
+      known.by_tables.ensures.value
+      ∙ plain-done known.blocks.sums known.borrow-put-3.new known.last.plain known.last.at known.last.invariant
+          (omega (known.ranges-last.plain-length, known.last-test.is)) known.ranges-last.plain-length
+          (omega known.ranges-blocks.sums-length)
+          (known.put-3.ensures.value ∙ ap (paste 608 (replicate 1216 0)) known.split_at.ensures.front)
+          (byte-lt known.borrow-put-3.new known.ranges-returned-last.last-items))
+    ∙ known.blocks.invariant
+
+pub unshift-overflow_mul-before : unshift-overflow_mul-before-goal
+unshift-overflow_mul-before known = omega (lowered known.bits.before known.if-before-eq1.is)
+
+pub unshift-overflow_add-before : unshift-overflow_add-before-goal
+unshift-overflow_add-before known = omega (lowered known.bits.before known.if-before-eq1.is)
+
+pub unshift-bits-init : unshift-bits-init-goal
+unshift-bits-init known = (omega, shifts-none known.args.register)
+
+pub unshift-bits-preserved : unshift-bits-preserved-goal
+unshift-bits-preserved known =
+    let b = known.if-before-eq1.value in
+    let i = known.bits.i in
+    (omega (known.i.is, known.bits-test.is),
+    ap (λ n. shifts n b) {x = known.i.result} {y = suc i} (omega known.i.is)
+    ∙ shifts-first i b
+    ∙ ap (shifts i) (elim known.if-before-eq1.branch [
+      | inl way ↦ shift-back known.bits.before b known.ranges-bits.before (λ _. way.value-is) (λ not. absurd (not way.if-before-eq1.is))
+      | inr way ↦ shift-back known.bits.before b known.ranges-bits.before (λ is. absurd (way.if-before-eq1.is is)) (λ _. way.value-is)
+    ])
+    ∙ known.bits.invariant.1)
+
+pub unshift-returns : unshift-returns-goal
+unshift-returns known =
+    ap (λ n. shifts n known.bits.before) {x = 32} {y = known.bits.i} (omega (known.bits-test.is, known.bits.invariant.0)) ∙ known.bits.invariant.1

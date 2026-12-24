@@ -1,16 +1,34 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.crc32.crate.given use impl-Crc32-update-given
-from Rattle.crc32.specs use run
-from Rattle.crc32.specs.Tables use fold
-from RattleGenerated.Prelude use length, ◌≡◌
+from Rattle.crc32.crate.given use by_tables-given, fold-given, unshift-given
+from Rattle.crc32.specs use byte, run, shifts
+from Rattle.crc32.specs.Fold use Plain, Summed, register
+from Rattle.crc32.specs.Tables use fold as joined
+from RattleGenerated.Prelude use length, ◌-◌, ◌≡◌, ◌≤◌
 
-abbrev pub impl-Crc32-update {𝓁} : impl-Crc32-update-given {𝓁, _}
-impl-Crc32-update = record {
-  blocks = λ now. run (fold now.a now.b now.c now.d) now.rest.now ≡ run now.args.self.old now.bytes.now;
+
+abbrev pub by_tables {𝓁} : by_tables-given {𝓁, _}
+by_tables = record {
+  blocks = λ now. run (joined now.a now.b now.c now.d) now.rest.now ≡ run now.args.start now.bytes.now;
   blocks-measure = λ now. length now.rest;
-  words = λ now. run now.register now.rest.now ≡ run now.args.self.old now.bytes.now;
+  words = λ now. run now.register now.rest.now ≡ run now.args.start now.bytes.now;
   words-measure = λ now. length now.rest;
-  loop-byte = λ now. run now.register now.byte-iterator ≡ run now.args.self.old now.bytes.now;
+  loop-byte = λ now. run now.register now.byte-iterator ≡ run now.args.start now.bytes.now;
+}
+
+abbrev pub fold {𝓁} : fold-given {𝓁, _}
+fold = record {
+  blocks = λ now. run (register (byte now.sums) 608) now.rest.now ≡ run now.args.register now.args.bytes.now;
+  blocks-measure = λ now. length now.rest;
+  sums = λ now. now.at ≤ now.size × Summed now.rest.now now.sums-initial now.sums now.at;
+  sums-measure = λ now. now.size - now.at;
+  last = λ now. Plain now.sums now.last now.plain now.at;
+  last-measure = λ now. 608 - now.at;
+}
+
+abbrev pub unshift {𝓁} : unshift-given {𝓁, _}
+unshift = record {
+  bits = λ now. (now.i ≤ 32) × (shifts now.i now.before ≡ now.args.register);
+  bits-measure = λ now. 32 - now.i;
 }

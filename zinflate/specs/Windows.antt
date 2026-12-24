@@ -26,7 +26,7 @@ in_window w n s = record {
   lengths = s.lengths; window = w; end = n; sent = n;
 }
 
-suits_window : (m : Mode) (w : List ℕ) (n : ℕ) (s : State) → n + 258 ≤ 98304 → Suits m s → Suits m (in_window w n s)
+suits_window : (m : Mode) (w : List ℕ) (n : ℕ) (s : State) → n + 258 ≤ 163840 → Suits m s → Suits m (in_window w n s)
 suits_window Mode.Head w n s room h = h
 suits_window Mode.StoredLen w n s room h = h
 suits_window (Mode.StoredCheck x) w n s room h = h
@@ -78,8 +78,8 @@ sends_paste s out wrote n fine inside less all =
 pub slides_moved : (s : State) (w : List ℕ)
     → Fine s
     → s.sent ≡ s.end
-    → 98304 < s.end + 258
-    → length w ≡ 98304
+    → 163840 < s.end + 258
+    → length w ≡ 163840
     → take 32768 w ≡ take 32768 (drop (s.end - 32768) s.window)
     → Slides s (in_window w 32768 s)
 slides_moved s w fine sent full long kept =
@@ -92,14 +92,14 @@ slides_moved s w fine sent full long kept =
         suits = suits_window s.mode w 32768 s omega fine.suits;
       })
 
-pub slides_none : (s : State) → Fine s → s.sent ≡ s.end → s.end + 258 ≤ 98304 → Slides s s
+pub slides_none : (s : State) → Fine s → s.sent ≡ s.end → s.end + 258 ≤ 163840 → Slides s s
 slides_none s fine sent room = record { fine = fine; room = room; sent = sent; same = λ rest. refl; }
 
 pub starts_fine : (s : State)
     → s.mode ≡ Mode.Head
     → s.bits.word ≡ 0 × s.bits.count ≡ 0
     → s.end ≡ 0 × s.sent ≡ 0
-    → length s.window ≡ 98304 × length s.given ≡ 19 × length s.lengths ≡ 316
+    → length s.window ≡ 163840 × length s.given ≡ 19 × length s.lengths ≡ 316
     → Fine s
 starts_fine s head clear empty sizes = record {
   clean = rw (clear.0, clear.1) omega;

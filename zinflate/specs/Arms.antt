@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
 from native.List use elements, length-set, lengths, take-set_of_le
-from Rattle.zinflate.specs.Table use Canonical, Filled, lengths_of
+from Rattle.zinflate.specs.Table use Filled, lengths_of
 from Rattle.zinflate.types use table-Kind as Kind, table-Table as Table
 from Rattle.format.specs.Deflate use copy_back, fixed_distances, fixed_lengths, length_code
 from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
@@ -88,7 +88,7 @@ both_yes true true h k = tt
 both_yes true false h k = k
 both_yes false c h k = h
 
-either_no : (a c : Bool) → T (not a) ⊎ T (not c) → T (not (a && c))
+pub either_no : (a c : Bool) → T (not a) ⊎ T (not c) → T (not (a && c))
 either_no false c h = tt
 either_no true false h = tt
 either_no true true (inl h) = h
@@ -268,7 +268,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
     pub triples_last : (back' : Table) (ok : Bool)
         → ¬ (got + 1 < count)
         → ok ≡ whole (length_code (take count given'))
-        → (ok ≡ true → Canonical back'.code × (lengths_of back' ≡ length_code (take count given')))
+        → (ok ≡ true → Filled Kind.Main back' × (lengths_of back' ≡ length_code (take count given')))
         → (m : Mode) → m ≡ pick ok (Mode.Runs literals total 0) Mode.Bad
         → Steps input s at
             (record { bits = b; mode = m; last = s.last; main = s.main; back = back'; given = given';
@@ -283,7 +283,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
           lengths = s.lengths; window = s.window; end = s.end; sent = s.sent }
         go : (ok : Bool)
             → ok ≡ whole (length_code (take count given'))
-            → (ok ≡ true → Canonical back'.code × (lengths_of back' ≡ length_code (take count given')))
+            → (ok ≡ true → Filled Kind.Main back' × (lengths_of back' ≡ length_code (take count given')))
             → (f : Fine (to s s.bits (Mode.Triples literals total got count)))
             → Steps input (to s s.bits (Mode.Triples literals total got count)) at
                 (t (pick ok (Mode.Runs literals total 0) Mode.Bad)) at' Flow.Go
@@ -310,13 +310,13 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
               (rank_is ok)
           where
             suit : (ok : Bool)
-                → (ok ≡ true → Canonical back'.code × (lengths_of back' ≡ length_code (take count given')))
+                → (ok ≡ true → Filled Kind.Main back' × (lengths_of back' ≡ length_code (take count given')))
                 → Fine (to s s.bits (Mode.Triples literals total got count))
                 → Suits (pick ok (Mode.Runs literals total 0) Mode.Bad) (t (pick ok (Mode.Runs literals total 0) Mode.Bad))
             suit true codes f = (f.suits.0, omega f.suits.0, tt, (codes refl).0)
             suit false codes f = tt
             place_is : (ok : Bool)
-                → (ok ≡ true → Canonical back'.code × (lengths_of back' ≡ length_code (take count given')))
+                → (ok ≡ true → Filled Kind.Main back' × (lengths_of back' ≡ length_code (take count given')))
                 → pick ok (Runs s.last literals total (length_code (take count given')) []) Bad
                   ≡ place (t (pick ok (Mode.Runs literals total 0) Mode.Bad))
             place_is true codes = λ j. Runs s.last literals total (sym (codes refl).1 j) []
@@ -415,7 +415,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       → s.mode ≡ Mode.DistExtra len k
       → Takes input s.bits at b at' (distance_extra k) v
       → distance_base k + v ≤ s.end
-      → length window' ≡ 98304
+      → length window' ≡ 163840
       → take (s.end + len) window' ≡ copy_back len (distance_base k + v) (take s.end s.window)
       → Steps input s at
           (record { bits = b; mode = Mode.Symbol; last = s.last; main = s.main; back = s.back; given = s.given;
@@ -514,7 +514,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
   -- ---- a literal, the end of a block, or a length
 
   mod _ (v : ℕ) (e : s.mode ≡ Mode.Symbol) (read : Reads input s.bits at b at' (lengths_of s.main) v)
-      (room : s.end + 258 ≤ 98304) where
+      (room : s.end + 258 ≤ 163840) where
     pub literal :
         v < 256
         → Steps input s at
@@ -753,7 +753,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (b : Bits) (at' : ℕ) (fine : F
       → s.mode ≡ Mode.Raw left
       → 0 < n × n ≤ left
       → at' ≡ at + n × at' ≤ length input
-      → s.end + n ≤ 98304
+      → s.end + n ≤ 163840
       → ((i x : ℕ) → get_elem? input i ≡ some x → x < 256)
       → window' ≡ paste s.end s.window (take n (drop at input))
       → Steps input s at

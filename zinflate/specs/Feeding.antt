@@ -25,7 +25,7 @@ suits_valid (Mode.StoredCheck len) s h = tt
 suits_valid (Mode.Raw left) s h = h.0
 suits_valid Mode.Counts s h = tt
 suits_valid (Mode.Triples literals total got count) s h = omega (h.1, length-take got s.given)
-suits_valid (Mode.Runs literals total filled) s h = (omega (h.1, length-take filled s.lengths), h.3.code)
+suits_valid (Mode.Runs literals total filled) s h = (omega (h.1, length-take filled s.lengths), h.3.sorted.code)
 suits_valid (Mode.RunExtra literals total filled symbol) s h = tt
 suits_valid Mode.Symbol s h = h.0.sorted.code
 suits_valid (Mode.LenExtra k) s h = tt
@@ -200,7 +200,7 @@ sends s out wrote out' n fine inside less all before now = record {
 pub slides : (s s' : State)
     → Fine s
     → s.sent ≡ s.end
-    → 98304 < s.end + 258
+    → 163840 < s.end + 258
     → place s' ≡ place s
     → s'.bits ≡ s.bits
     → s'.end ≡ 32768 × s'.sent ≡ 32768

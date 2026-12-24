@@ -3,7 +3,7 @@
 use bytes::put;
 use core::marker::Model;
 use crate::bits::Bits;
-use crate::decode::{Flow, MOST, Mode, State, WINDOW};
+use crate::decode::{Flow, MOST, Mode, PART, State, WINDOW};
 use crate::table::Table;
 
 ghost { from Rattle.format.specs.Deflate use inflate };
@@ -151,7 +151,7 @@ impl State {
         }
     }
 
-    /// Steps until one can't go on.
+    /// Steps until one can't go on, or until there is a part to hand out.
     fn run(&mut self, input: &[u8], at: &mut usize) -> Flow
         requires fine { specs.Fine self.old }
         requires at { at.old ≤ length input.now }
@@ -159,8 +159,12 @@ impl State {
     {
         'steps: loop {
             self.burst(input, at);
+            self.burst_lengths(input, at);
             let flow = self.step(input, at);
             let Flow::Go = flow else { return flow };
+            if self.end - self.sent >= PART {
+                return Flow::Go;
+            }
         }
     }
 }

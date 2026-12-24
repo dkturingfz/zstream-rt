@@ -4,15 +4,16 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.zinflate.crate.given use
     table-impl-Table-look_long-given, bits-impl-Bits-number-given, bits-impl-Bits-symbol-given,
     decode-impl-State-repeat-given, decode-impl-State-set_first-given, stream-impl-State-feed-given,
-    stream-impl-State-run-given, decode-impl-State-burst-given, table-fill-given
-from Rattle.zinflate.specs.Burst use Held
-from Rattle.zinflate.specs.Table use Quick, code_lengths
+    stream-impl-State-run-given, decode-impl-State-burst-given, decode-impl-State-burst_lengths-given, table-fill-given
+from Rattle.zinflate.specs.Burst use Grown, Held
+from Rattle.zinflate.specs.Resume use Runs
+from Rattle.zinflate.specs.Table use Quick, code_lengths, lengths_of
 from Rattle.format.specs.Deflate use length_code
 from Rattle.lemmas.specs.HeaderLaws use AllLe
 from native.List use get_or, replicate, take
 from Rattle.zinflate.specs.Loading use Near
 from Rattle.zinflate.specs.Feeding use Fed
-from Rattle.zinflate.specs.State use Follows, Loads, work
+from Rattle.zinflate.specs.State use Follows, Loads, place, work, written
 from RattleGenerated.Prelude use length, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
 
 abbrev pub bits-impl-Bits-number {𝓁} : bits-impl-Bits-number-given {𝓁, _}
@@ -70,11 +71,20 @@ table-fill = record {
 
 abbrev pub decode-impl-State-burst {𝓁} : decode-impl-State-burst-given {𝓁, _}
 decode-impl-State-burst = record {
-  loads = λ now. Held now.input.now now.args.self.old now.args.at.old now.self.old now.word now.left now.at.old;
+  loads = λ now. Held now.input.now now.args.self.old now.args.at.old (place now.self.old) (written now.self.old) now.word
+      now.left now.at.old
+    × Grown now.input.now now.args.self.old now.args.at.old now.self.old;
   loads-measure = λ now. now.left + 8 * (length now.input - now.at);
-  turns = λ now. Held now.input.now now.args.self.old now.args.at.old now.self.old now.word now.left now.at.old
-    × now.left ≤ now.left-initial;
-  turns-measure = λ now. now.left;
+}
+
+abbrev pub decode-impl-State-burst_lengths {𝓁} : decode-impl-State-burst_lengths-given {𝓁, _}
+decode-impl-State-burst_lengths = record {
+  lengths = λ now. Held now.input.now now.args.self.old now.args.at.old
+      (Runs now.self.old.last now.literals now.total (lengths_of now.self.old.back) (take now.filled now.self.old.lengths))
+      (written now.self.old) now.word now.left now.at.old
+    × AllLe 15 (take now.filled now.self.old.lengths) × length now.self.old.lengths ≡ 316
+    × now.filled < now.total;
+  lengths-measure = λ now. now.total - now.filled;
 }
 
 abbrev pub table-impl-Table-look_long {𝓁} : table-impl-Table-look_long-given {𝓁, _}

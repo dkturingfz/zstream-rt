@@ -1,0 +1,42 @@
+-- The lengths of codes that stand for themselves, taken from bits that are all there.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.format.specs.Bits use lsb
+from Rattle.lemmas.specs.Base use
+    Bool, List, [], ap, get_or, leb, length, length-append, length-take, ltb, no_eqb, no_ltb, refl, replicate, sym,
+    take, yes_leb, yes_ltb, ◌&&◌, ◌++◌, ◌==◌, ◌∙◌, ◌∷◌, ◌≡◌, inl
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Chained.Deflate use run_extra, run_least, run_value
+from Rattle.lemmas.specs.HuffmanLaws use Code
+from Rattle.lemmas.specs.Look use At
+from Rattle.lemmas.specs.Words use pick_no, pick_yes
+from Rattle.zinflate.specs.Arms use either_no
+from Rattle.zinflate.specs.Buffer use ahead, found
+from Rattle.zinflate.specs.Next use number_go, symbol_go, with_lengths
+from Rattle.zinflate.specs.Resume use Bad, Place, RunExtra, Runs, resume
+
+mod _ (last : Bool) (literals total : ℕ) (cs : List ℕ) (code : Code cs) (out : List ℕ) where
+  itself : (acc : List ℕ) (v : ℕ) (r : List ℕ) → v < 16 → length acc + 1 < total
+      → resume (RunExtra last literals total cs acc v) out r ≡ resume (Runs last literals total cs (acc ++ [ v ])) out r
+  unfolding run_extra run_least run_value replicate
+  itself acc v r small more =
+      let none : run_extra v ≡ 0 = pick_yes (ltb v 16) 0 (pick (v == 16) 2 (pick (v == 17) 3 7)) (yes_ltb small) in
+      let one : acc ++ replicate (run_least v + 0) (run_value v acc) ≡ acc ++ [ v ] = λ i.
+        acc ++ replicate (pick_yes (ltb v 16) 1 (pick (v == 16) 3 (pick (v == 17) 3 11)) (yes_ltb small) i + 0) (pick_yes (ltb v 16) v (pick (v == 16) (get_or acc (length acc - 1) 0) 0) (yes_ltb small) i) in
+      let long : length (acc ++ [ v ]) ≡ length acc + 1 = length-append acc [ v ] in
+      ap (λ n. resume (RunExtra last literals total cs acc v) out (lsb n 0 ++ r)) (sym none)
+      ∙ number_go (RunExtra last literals total cs acc v) out 0 r tt (omega (ap (λ n. 2 ^ n) none))
+      ∙ ap (λ (p : Place). resume p out r)
+          (pick_no (v == 16 && length acc == 0) Bad _ (either_no (v == 16) (length acc == 0) (inl (no_eqb omega)))
+            ∙ ap (λ l. pick (leb (length l) total) (with_lengths last literals total cs l) Bad) one
+            ∙ pick_yes (leb (length (acc ++ [ v ])) total) _ Bad (yes_leb (omega (long, more)))
+            ∙ pick_yes (ltb (length (acc ++ [ v ])) total) _ _ (yes_ltb (omega (long, more))))
+
+  pub length_taken : (acc : List ℕ) (w c v n : ℕ) → At cs v n w → n ≤ c → v < 16 → length acc + 1 < total
+      → (rest : List ℕ)
+      → resume (Runs last literals total cs acc) out (ahead w c rest)
+        ≡ resume (Runs last literals total cs (acc ++ [ v ])) out (ahead (w / 2 ^ n) (c - n) rest)
+  length_taken acc w c v n a h small more rest =
+      let r = ahead (w / 2 ^ n) (c - n) rest in
+      symbol_go (Runs last literals total cs acc) out (ahead w c rest) v r omega (found cs code w c rest v n a h)
+      ∙ itself acc v r small more

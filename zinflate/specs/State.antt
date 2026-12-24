@@ -1,7 +1,7 @@
 -- How the decoder's fields stand for a place in the stream, and what its functions do in these terms.
 
 from Prim.Native.Nat use ℕ, ◌/◌, ◌*◌, ◌+◌, ◌-◌, ◌%◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.zinflate.specs.Table use Canonical, Filled, lengths_of
+from Rattle.zinflate.specs.Table use Filled, lengths_of
 from Rattle.lemmas.specs.Chained.Deflate use Decoded
 from Rattle.lemmas.specs.Chained.Huffman use decode, words
 from Rattle.lemmas.specs.HeaderLaws use AllLe
@@ -132,7 +132,7 @@ Codes s = Filled Kind.Main s.main × Filled Kind.Back s.back
 
 -- There is room for a match.
 abbrev pub Room : State → Type 0
-Room s = s.end + 258 ≤ 98304
+Room s = s.end + 258 ≤ 163840
 
 abbrev pub Suits : Mode → State → Type 0
 Suits Mode.StoredLen s = s.bits.count % 8 ≡ 0
@@ -141,9 +141,9 @@ Suits (Mode.Raw left) s = s.bits.count ≡ 0 × left < 2 ^ 16
 Suits (Mode.Triples literals total got count) s =
     Sizes literals total × got < count × count ≤ 19 × AllLe 7 (take got s.given)
 Suits (Mode.Runs literals total filled) s =
-    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Canonical s.back.code
+    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Filled Kind.Main s.back
 Suits (Mode.RunExtra literals total filled symbol) s =
-    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Canonical s.back.code
+    Sizes literals total × filled < total × AllLe 15 (take filled s.lengths) × Filled Kind.Main s.back
 Suits Mode.Symbol s = Codes s
 Suits (Mode.LenExtra k) s = Codes s × Room s × k ≤ 28
 Suits (Mode.Dist len) s = Codes s × Room s × len ≤ 258
@@ -153,8 +153,8 @@ Suits _ s = Unit {0}
 pub record Fine (s : State) : Type 0 where
   pub clean : IsClean s.bits
   pub loaded : Loaded (place s) s.bits.word s.bits.count
-  pub sizes : length s.window ≡ 98304 × length s.given ≡ 19 × length s.lengths ≡ 316
-  pub inside : s.sent ≤ s.end × s.end ≤ 98304
+  pub sizes : length s.window ≡ 163840 × length s.given ≡ 19 × length s.lengths ≡ 316
+  pub inside : s.sent ≤ s.end × s.end ≤ 163840
   pub suits : Suits s.mode s
 
 -- how many turns a mode may take without a bit
@@ -169,9 +169,10 @@ rank _ = 0
 abbrev pub work : (size : ℕ) → State → (at : ℕ) → ℕ
 work size s at = 3 * (8 * (size - at) + s.bits.count) + rank s.mode
 
-abbrev pub Stopped : Flow → Type 0
-Stopped Flow.Go = ⊥
-Stopped _ = Unit {0}
+-- It can't go on, or there is output to hand out.
+abbrev pub Stopped : State → Flow → Type 0
+Stopped s Flow.Go = s.sent < s.end
+Stopped s _ = Unit {0}
 
 mod _ (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) where
   pub record Follows : Type 0 where
@@ -184,7 +185,7 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) where
   abbrev pub Ends : Flow → Type 0
   Ends Flow.Go = Unit {0}
   Ends Flow.Short = at' ≡ length input × Waits (place s') s'.bits.word s'.bits.count
-  Ends Flow.Full = 98304 < s'.end + 258
+  Ends Flow.Full = 163840 < s'.end + 258
   Ends Flow.Stop = (s'.mode ≡ Mode.Done) ⊎ (s'.mode ≡ Mode.Bad)
 
   abbrev pub Less : Flow → Type 0
@@ -196,11 +197,11 @@ mod _ (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) where
     pub ends : Ends f
     pub less : Less f
 
-  -- many steps, the last of which can't go on
+  -- many steps
   pub record Runs_to (f : Flow) : Type 0 where
     pub follows : Follows
     pub ends : Ends f
-    pub stops : Stopped f
+    pub stops : Stopped s' f
 
 -- ---- making codes
 

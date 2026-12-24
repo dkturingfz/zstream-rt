@@ -8,11 +8,18 @@ from Rattle.lemmas.specs.Base use
     mod-lt, mod-mul, pow_pos, refl, subst, suc, sym, take, take-append-drop, zero, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≢◌
 from Rattle.lemmas.specs.BitLaws use bits-append, length-bits, length-lsb, lsb-append, lsb-mod, lsb_joined
 from Rattle.zinflate.specs.Buffer use ahead, ahead-take
-from Rattle.zinflate.specs.Resume use resume
-from Rattle.zinflate.specs.State use Codes, Fine, Follows, Suits, coming, place, rank, rest_of, work, written
-from Rattle.zinflate.specs.Turn use Turned, grown, place_symbol, shifted
-from Rattle.zinflate.types use decode-Mode as Mode, decode-State as State
-from native.Nat use add-mul, mul-le-mul_right, dvd-mul_right, mod-mod_of_dvd, mul-div_left, mul-mod_left, pow-add
+from Rattle.zinflate.specs.Resume use Place, resume
+from Rattle.zinflate.specs.State use
+    Codes, Fine, Follows, IsClean, Suits, coming, place_of, rank, rest_of, work, written
+from Rattle.zinflate.specs.Turn use Ready, Turned, grown, low_high, place_symbol, shifted
+from Rattle.zinflate.types use bits-Bits as Bits, decode-Mode as Mode, decode-State as State
+from RattleGenerated.Prelude use bit_and, bit_or
+from native.Bits use
+    bit_and-two-pow-sub-one, bit_or-bit_and_self, bit_or-div-two-pow, bit_or-mod-two-pow, bit_or-zero, bit_or_comm
+from native.List use get_or, get_or-drop, get_or-take
+from native.Nat use
+    add-mul-div_right, div-add-mod, div-eq_of_lt, dvd-mul_right, mod-mod_of_dvd, mul-div_left, mul-mod_left, mul_comm,
+    pow-add
 
 pub record Bursts (input : List ℕ) (s : State) (at : ℕ) (s' : State) (at' : ℕ) : Type 0 where
   pub follows : Follows input s at s' at'
@@ -67,22 +74,16 @@ shifted_up x c h =
     ∙ (λ i. mul-div_left x (pow_pos c) i % m * 2 ^ c + mul-mod_left x (2 ^ c) i)
     ∙ omega
 
-pub word_fits : (w x c : ℕ) → c ≤ 64 → w % 2 ^ c + x * 2 ^ c % 2 ^ 64 < 2 ^ 64
-word_fits w x c h =
-    let high = x % 2 ^ (64 - c) in
-    let whole : 2 ^ (64 - c) * 2 ^ c ≡ 2 ^ 64 =
-      sym (pow-add 2 (64 - c) c) ∙ ap (λ d. 2 ^ d) {x = 64 - c + c} {y = 64} omega in
-    let below : (high + 1) * 2 ^ c ≤ 2 ^ (64 - c) * 2 ^ c =
-      mul-le-mul_right (2 ^ c) (omega (mod-lt x (pow_pos (64 - c)))) in
-    omega (shifted_up x c h, mod-lt w (pow_pos c), add-mul high 1 (2 ^ c), below, whole)
+mod_mod : (x m d : ℕ) → m ≤ d → x % 2 ^ d % 2 ^ m ≡ x % 2 ^ m
+mod_mod x m d h = mod-mod_of_dvd (2 ^ m) {b = 2 ^ d} x
+    (subst (λ y. 2 ^ m ∣ y)
+      (sym (ap (λ k. 2 ^ k) {x = d} {y = m + (d - m)} omega ∙ pow-add 2 m (d - m)))
+      (dvd-mul_right (2 ^ m) (2 ^ (d - m))))
 
 lsb_low : (m d x : ℕ) → m ≤ d → lsb m (x % 2 ^ d) ≡ lsb m x
 lsb_low m d x h =
     sym (lsb-mod m (x % 2 ^ d))
-    ∙ ap (lsb m) (mod-mod_of_dvd (2 ^ m) {b = 2 ^ d} x
-        (subst (λ y. 2 ^ m ∣ y)
-          (sym (ap (λ k. 2 ^ k) {x = d} {y = m + (d - m)} omega ∙ pow-add 2 m (d - m)))
-          (dvd-mul_right (2 ^ m) (2 ^ (d - m)))))
+    ∙ ap (lsb m) (mod_mod x m d h)
     ∙ lsb-mod m x
 
 -- The word after a load: its bits above the first c may be anything.
@@ -98,6 +99,30 @@ load_word w c x k rest h =
           ∙ sym (lsb_joined (w % 2 ^ c) high c (k * 8) (mod-lt w (pow_pos c)))
           ∙ ap (lsb (c + k * 8)) {x = high * 2 ^ c + w % 2 ^ c} {y = w % 2 ^ c + x * 2 ^ c % 2 ^ 64}
               (omega (shifted_up x c omega)))
+
+-- The word may already have some of the bits above the first c.
+word_or : (w c x n : ℕ) → n + c ≤ 64 → w / 2 ^ c ≡ x % 2 ^ n
+    → bit_or w (x * 2 ^ c % 2 ^ 64) ≡ w % 2 ^ c + x * 2 ^ c % 2 ^ 64
+word_or w c x n h above =
+    let high = x % 2 ^ (64 - c) in
+    let up = shifted_up x c omega in
+    let o = bit_or w (high * 2 ^ c) in
+    let part : w / 2 ^ c ≡ bit_and high (2 ^ n - 1) =
+      above ∙ sym (mod_mod x n (64 - c) omega) ∙ sym (bit_and-two-pow-sub-one n high) in
+    let top : o / 2 ^ c ≡ high =
+      bit_or-div-two-pow c w (high * 2 ^ c)
+      ∙ (λ i. bit_or (part i) (mul-div_left high (pow_pos c) i))
+      ∙ bit_or_comm (bit_and high (2 ^ n - 1)) high
+      ∙ bit_or-bit_and_self high (2 ^ n - 1) in
+    let low : o % 2 ^ c ≡ w % 2 ^ c =
+      bit_or-mod-two-pow c w (high * 2 ^ c)
+      ∙ ap (bit_or (w % 2 ^ c)) (mul-mod_left high (2 ^ c))
+      ∙ bit_or-zero (w % 2 ^ c) in
+    ap (bit_or w) up
+    ∙ sym (div-add-mod o (2 ^ c))
+    ∙ (λ i. 2 ^ c * top i + low i)
+    ∙ ap (λ y. y + w % 2 ^ c) (mul_comm (2 ^ c) high)
+    ∙ omega up
 
 -- The next eight bytes are a number, of which it uses the first k.
 first_bytes : (input : List ℕ) (f x k : ℕ)
@@ -116,6 +141,22 @@ first_bytes input f x k h e =
     ∙ ap (λ t. l ++ t) (sym (sym (drop-drop k f input) ∙ ap (drop k) whole
         ∙ drop_at l (u ++ drop 8 (drop f input)) k (length-bytes k x)))
 
+byte_of : (n v k : ℕ) → k < n → get_or (little_endian n v) k 0 ≡ v / 2 ^ (k * 8) % 256
+byte_of zero v k h = absurd (omega h)
+byte_of (suc n) v zero h = ap (λ x. x % 256) (sym (div-one v))
+byte_of (suc n) v (suc k) h =
+    byte_of n (v / 256) k omega
+    ∙ ap (λ x. x % 256) (shifted v 8 (k * 8) ∙ ap (λ d. v / 2 ^ d) {x = 8 + k * 8} {y = suc k * 8} omega)
+
+-- the byte after the first k
+next_byte : (input : List ℕ) (f x k : ℕ)
+    → k < 8
+    → little_endian 8 x ≡ take 8 (drop f input)
+    → get_or input (f + k) 0 ≡ x / 2 ^ (k * 8) % 256
+next_byte input f x k h e =
+    sym (get_or-take 8 (drop f input) k 0 h ∙ get_or-drop f input k 0)
+    ∙ ap (λ l. get_or l k 0) (sym e) ∙ byte_of 8 x k h
+
 joined : (w c : ℕ) (xs more : List ℕ) → ahead w c (xs ++ more) ≡ (lsb c w ++ bits xs) ++ bits more
 joined w c xs more =
     ap (λ l. lsb c w ++ l) (bits-append xs more) ∙ sym (append_assoc (lsb c w) (bits xs) (bits more))
@@ -126,141 +167,228 @@ drop_bits n xs h =
       (length-bits (take n xs) ∙ omega (length-take n xs, h)))
     ∙ ap (drop (n * 8)) (sym (bits-append (take n xs) (drop n xs)) ∙ ap bits (take-append-drop n xs))
 
--- ---- the loop
+-- ---- a loop over the bits
 
 mod _ (input : List ℕ) (s : State) (at : ℕ) where
   -- all the bits from the start of the loop
   abbrev all : List ℕ
   all = lsb s.bits.count s.bits.word ++ bits (drop at input)
 
-  -- It wrote some output, c bits of the word are left, and the input's bytes from f on.
-  pub record Held (s' : State) (w c f : ℕ) : Type 0 where
-    pub state : s' ≡ grown s s'.window s'.end
-    pub range : s.end ≤ s'.end × s'.end ≤ 98304
-    pub size : length s'.window ≡ 98304
+  -- It is at p with the output `out`, c bits of the word are left, and the input's bytes from f on. What the word has
+  -- above these c bits are the first bits of the next byte.
+  pub record Held (p : Place) (out : List ℕ) (w c f : ℕ) : Type 0 where
     pub place : at ≤ f × f ≤ length input
     pub few : c < 64
+    pub more : ℕ
+    pub above : (more ≤ 8) × (more + c ≤ 64) × (w / 2 ^ c ≡ get_or input f 0 % 2 ^ more)
     pub taken : ℕ
     pub count : taken + (c + 8 * (length input - f)) ≡ s.bits.count + 8 * (length input - at)
     pub rest : lsb c w ++ bits (drop f input) ≡ drop taken all
     pub same : (more : List ℕ)
-        → rest_of s (coming s.bits (drop at input ++ more))
-          ≡ resume (Rattle.zinflate.specs.State.place s) (written s') (ahead w c (drop f input ++ more))
+        → rest_of s (coming s.bits (drop at input ++ more)) ≡ resume p out (ahead w c (drop f input ++ more))
 
-  mod _ (fine : Fine s) (symbol : s.mode ≡ Mode.Symbol) where
-    codes : Codes s
-    codes = subst (λ (m : Mode). Suits m s) symbol fine.suits
+  pub held_starts : IsClean s.bits → s.bits.count < 8 → at ≤ length input
+      → Held (Rattle.zinflate.specs.State.place s) (written s) s.bits.word s.bits.count at
+  held_starts clean few inside = record {
+    place = (omega, inside);
+    few = omega few;
+    more = 0;
+    above = (omega, omega few, div-eq_of_lt clean ∙ omega);
+    taken = 0;
+    count = omega;
+    rest = refl;
+    same = λ more. refl;
+  }
 
-    mod _ (s' : State) (w c f : ℕ) (held : Held s' w c f) where
-      pub held_load : (x : ℕ)
-          → little_endian 8 x ≡ take 8 (drop f input)
-          → f + 8 ≤ length input
-          → Held s' (w % 2 ^ c + x * 2 ^ c % 2 ^ 64) (56 + c % 8) (f + (63 - c) / 8)
-      held_load x e long =
-          let k = (63 - c) / 8 in
-          let w' = w % 2 ^ c + x * 2 ^ c % 2 ^ 64 in
-          let c_is : c + k * 8 ≡ 56 + c % 8 = omega held.few in
-          let step : (more : List ℕ) → ahead w c (drop f input ++ more) ≡ ahead w' (56 + c % 8) (drop (f + k) input ++ more) = λ more.
-            ap (λ l. ahead w c (l ++ more)) (first_bytes input f x k omega e)
-            ∙ ap (ahead w c) (append_assoc (little_endian k x) (drop (f + k) input) more)
-            ∙ load_word w c x k (drop (f + k) input ++ more) (omega held.few)
-            ∙ ap (λ n. ahead w' n (drop (f + k) input ++ more)) c_is in
-          record {
-            state = held.state;
-            range = held.range;
-            size = held.size;
-            place = omega (held.place, long);
-            few = omega;
-            taken = held.taken;
-            count = omega (held.count, held.place, long, held.few);
-            rest =
-                ap (λ l. lsb (56 + c % 8) w' ++ bits l) (sym (append-nil (drop (f + k) input)))
-                ∙ sym (step [])
-                ∙ ap (λ l. lsb c w ++ bits l) (append-nil (drop f input))
-                ∙ held.rest;
-            same = λ more. held.same more ∙ ap (resume (place s) (written s')) (step more);
-          }
+  mod _ (p : Place) (out : List ℕ) (w c f : ℕ) (held : Held p out w c f) where
+    pub held_load : (x : ℕ)
+        → little_endian 8 x ≡ take 8 (drop f input)
+        → f + 8 ≤ length input
+        → Held p out (bit_or w (x * 2 ^ c % 2 ^ 64)) (56 + c % 8) (f + (63 - c) / 8)
+    held_load x e long =
+        let k = (63 - c) / 8 in
+        let c' = 56 + c % 8 in
+        let w' = w % 2 ^ c + x * 2 ^ c % 2 ^ 64 in
+        let c_is : c + k * 8 ≡ c' = omega held.few in
+        let next : w / 2 ^ c ≡ x % 2 ^ held.more =
+          held.above.2
+          ∙ ap (λ b. b % 2 ^ held.more) (ap (λ n. get_or input n 0) {x = f} {y = f + 0} omega
+              ∙ next_byte input f x 0 omega e ∙ ap (λ y. y % 2 ^ 8) (div-one x))
+          ∙ mod_mod x held.more 8 held.above.0 in
+        let high = x % 2 ^ (64 - c) in
+        let w_is : w' ≡ w % 2 ^ c + high * 2 ^ c = ap (λ y. w % 2 ^ c + y) (shifted_up x c (omega held.few)) in
+        let top : w' / 2 ^ c' ≡ get_or input (f + k) 0 % 2 ^ (64 - c') =
+          ap (λ n. w' / 2 ^ n) (sym c_is) ∙ sym (shifted w' c (k * 8))
+          ∙ ap (λ y. y / 2 ^ (k * 8)) (ap (λ y. y / 2 ^ c) w_is
+              ∙ add-mul-div_right (w % 2 ^ c) high (pow_pos c)
+              ∙ omega (div-eq_of_lt (mod-lt w (pow_pos c))))
+          ∙ ap (λ n. x % 2 ^ n / 2 ^ (k * 8)) {x = 64 - c} {y = k * 8 + (64 - c')} (omega held.few)
+          ∙ low_high x (k * 8) (64 - c')
+          ∙ sym (mod_mod (x / 2 ^ (k * 8)) (64 - c') 8 omega)
+          ∙ ap (λ b. b % 2 ^ (64 - c')) (sym (next_byte input f x k omega e)) in
+        let step : (more : List ℕ) → ahead w c (drop f input ++ more) ≡ ahead w' c' (drop (f + k) input ++ more) = λ more.
+          ap (λ l. ahead w c (l ++ more)) (first_bytes input f x k omega e)
+          ∙ ap (ahead w c) (append_assoc (little_endian k x) (drop (f + k) input) more)
+          ∙ load_word w c x k (drop (f + k) input ++ more) (omega held.few)
+          ∙ ap (λ n. ahead w' n (drop (f + k) input ++ more)) c_is in
+        rw (word_or w c x held.more held.above.1 next) (record {
+          place = omega (held.place, long);
+          few = omega;
+          more = 64 - c';
+          above = (omega, omega, top);
+          taken = held.taken;
+          count = omega (held.count, held.place, long, held.few);
+          rest =
+              ap (λ l. lsb c' w' ++ bits l) (sym (append-nil (drop (f + k) input)))
+              ∙ sym (step [])
+              ∙ ap (λ l. lsb c w ++ bits l) (append-nil (drop f input))
+              ∙ held.rest;
+          same = λ more. held.same more ∙ ap (resume p out) (step more);
+        })
 
-      pub held_turn : (s'' : State) (w' c' : ℕ) → Turned s' w c s'' w' c' → Held s'' w' c' f
-      held_turn s'' w' c' t =
-          let d = c - c' in
-          let c_is : c - d ≡ c' = omega t.fewer in
-          record {
-            state = t.state ∙ ap (λ y. grown y s''.window s''.end) held.state;
-            range = omega (held.range, t.range);
-            size = t.size;
-            place = held.place;
-            few = omega (held.few, t.fewer);
-            taken = held.taken + d;
-            count = omega (held.count, t.fewer);
-            rest =
-                sym (drop_at (lsb d (w % 2 ^ d)) (ahead (w / 2 ^ d) (c - d) (drop f input)) d (length-lsb d (w % 2 ^ d))
-                  ∙ λ i. ahead (sym t.word i) (c_is i) (drop f input))
-                ∙ ap (drop d) (sym (ahead-take w c d (drop f input) omega) ∙ held.rest)
-                ∙ drop-drop d held.taken all;
+    pub held_step : (p' : Place) (out' : List ℕ) (w' c' : ℕ)
+        → c' ≤ c
+        → w' ≡ w / 2 ^ (c - c')
+        → ((rest : List ℕ) → resume p out (ahead w c rest) ≡ resume p' out' (ahead w' c' rest))
+        → Held p' out' w' c' f
+    held_step p' out' w' c' fewer word same =
+        let d = c - c' in
+        let c_is : c - d ≡ c' = omega fewer in
+        record {
+          place = held.place;
+          few = omega (held.few, fewer);
+          more = held.more;
+          above = (held.above.0, omega (held.above.1, fewer),
+            ap (λ y. y / 2 ^ c') word ∙ shifted w d c' ∙ ap (λ n. w / 2 ^ n) {x = d + c'} {y = c} (omega fewer) ∙ held.above.2);
+          taken = held.taken + d;
+          count = omega (held.count, fewer);
+          rest =
+              sym (drop_at (lsb d (w % 2 ^ d)) (ahead (w / 2 ^ d) (c - d) (drop f input)) d (length-lsb d (w % 2 ^ d))
+                ∙ λ i. ahead (sym word i) (c_is i) (drop f input))
+              ∙ ap (drop d) (sym (ahead-take w c d (drop f input) omega) ∙ held.rest)
+              ∙ drop-drop d held.taken all;
+          same = λ more. held.same more ∙ same (drop f input ++ more);
+        }
+
+    abbrev j : ℕ
+    j = c / 8
+
+    abbrev r : ℕ
+    r = c % 8
+
+    pub held_ends : (s' : State)
+        → Fine s
+        → s.bits.count < 8
+        → s'.bits ≡ record { word = w % 2 ^ r; count = r; }
+        → Rattle.zinflate.specs.State.place s' ≡ p
+        → written s' ≡ out
+        → length s'.window ≡ 163840 × length s'.given ≡ 19 × length s'.lengths ≡ 316
+        → s'.sent ≡ s.sent × s.end ≤ s'.end × s'.end ≤ 163840
+        → Suits s'.mode s'
+        → rank s'.mode ≡ rank s.mode
+        → Bursts input s at s' (f - j)
+    held_ends s' fine few bits_are at_p out_is sizes inside suits same_rank =
+        let m = f - j - at in
+        let back_far : at + j ≤ f = omega (held.count, held.place, few) in
+        let after = ahead (w / 2 ^ r) (c - r) (drop f input) in
+        let parts : lsb c w ++ bits (drop f input) ≡ lsb r (w % 2 ^ r) ++ after =
+          ahead-take w c r (drop f input) omega in
+        let bytes : bits (drop (f - j) input) ≡ after =
+          ap (λ n. bits (drop n input)) {x = f - j} {y = at + m} (omega back_far)
+          ∙ ap bits (sym (drop-drop m at input))
+          ∙ drop_bits m (drop at input) (omega (length-drop at input, held.place))
+          ∙ ap (drop (m * 8)) (sym (drop_at (lsb s.bits.count s.bits.word) (bits (drop at input)) s.bits.count
+              (length-lsb s.bits.count s.bits.word)))
+          ∙ drop-drop (m * 8) s.bits.count all
+          ∙ ap (λ n. drop n all) {x = s.bits.count + m * 8} {y = held.taken + r}
+              (omega (held.count, held.place, few, back_far))
+          ∙ sym (drop-drop r held.taken all)
+          ∙ ap (drop r) (sym held.rest ∙ parts)
+          ∙ drop_at (lsb r (w % 2 ^ r)) after r (length-lsb r (w % 2 ^ r)) in
+        let count_is : s'.bits.count ≡ r = ap (λ (b : Bits). b.count) bits_are in
+        record {
+          follows = record {
+            fine = record {
+              clean = subst (λ (b : Bits). IsClean b) (sym bits_are) (mod-lt w (pow_pos r));
+              loaded = inl (omega count_is);
+              sizes = sizes;
+              inside = omega (inside, fine.inside);
+              suits = suits;
+            };
+            range = omega (back_far, held.place);
+            sent = (inside.0, inside.1);
             same = λ more.
               held.same more
-              ∙ subst (λ p. resume p (written s') (ahead w c (drop f input ++ more))
-                    ≡ resume p (written s'') (ahead w' c' (drop f input ++ more)))
-                  (ap place held.state ∙ place_symbol (grown s s'.window s'.end) symbol ∙ sym (place_symbol s symbol))
-                  (t.same (drop f input ++ more));
-          }
+              ∙ ap (resume p out)
+                  (joined w c (drop f input) more
+                    ∙ ap (λ l. l ++ bits more) (parts ∙ ap (λ l. lsb r (w % 2 ^ r) ++ l) (sym bytes))
+                    ∙ sym (joined (w % 2 ^ r) r (drop (f - j) input) more))
+              ∙ λ i. resume (sym at_p i) (sym out_is i) (coming (sym bits_are i) (drop (f - j) input ++ more));
+          };
+          less = omega (same_rank, count_is, held.count, held.place, back_far);
+        }
 
-      abbrev j : ℕ
-      j = c / 8
+  -- ---- literals and matches
 
-      abbrev r : ℕ
-      r = c % 8
+  -- Only the window and its end change.
+  pub record Grown (s' : State) : Type 0 where
+    pub state : s' ≡ grown s s'.window s'.end
+    pub range : s.end ≤ s'.end × s'.end ≤ 163840
+    pub size : length s'.window ≡ 163840
 
-      abbrev closed : State → State
-      closed y = record {
-        bits = record { word = w % 2 ^ r; count = r; }; mode = y.mode; last = y.last; main = y.main; back = y.back;
-        given = y.given; lengths = y.lengths; window = y.window; end = y.end; sent = y.sent;
-      }
+  mod _ (symbol : s.mode ≡ Mode.Symbol) (s' : State) (g : Grown s') where
+    same_place : Rattle.zinflate.specs.State.place s' ≡ Rattle.zinflate.specs.State.place s
+    same_place = ap (λ (y : State). place_of y.mode y) g.state
+      ∙ place_symbol (grown s s'.window s'.end) symbol ∙ sym (place_symbol s symbol)
 
-      pub held_ends : s.bits.count < 8 → Bursts input s at (closed s') (f - j)
-      held_ends few =
-          let s'' = closed s' in
-          let m = f - j - at in
-          let back_far : at + j ≤ f = omega (held.count, held.place, few) in
-          let after = ahead (w / 2 ^ r) (c - r) (drop f input) in
-          let parts : lsb c w ++ bits (drop f input) ≡ lsb r (w % 2 ^ r) ++ after =
-            ahead-take w c r (drop f input) omega in
-          let bytes : bits (drop (f - j) input) ≡ after =
-            ap (λ n. bits (drop n input)) {x = f - j} {y = at + m} (omega back_far)
-            ∙ ap bits (sym (drop-drop m at input))
-            ∙ drop_bits m (drop at input) (omega (length-drop at input, held.place))
-            ∙ ap (drop (m * 8)) (sym (drop_at (lsb s.bits.count s.bits.word) (bits (drop at input)) s.bits.count
-                (length-lsb s.bits.count s.bits.word)))
-            ∙ drop-drop (m * 8) s.bits.count all
-            ∙ ap (λ n. drop n all) {x = s.bits.count + m * 8} {y = held.taken + r}
-                (omega (held.count, held.place, few, back_far))
-            ∙ sym (drop-drop r held.taken all)
-            ∙ ap (drop r) (sym held.rest ∙ parts)
-            ∙ drop_at (lsb r (w % 2 ^ r)) after r (length-lsb r (w % 2 ^ r)) in
-          record {
-            follows = record {
-              fine = record {
-                clean = mod-lt w (pow_pos r);
-                loaded = inl omega;
-                sizes = (held.size, ap (λ (y : State). length y.given) held.state ∙ fine.sizes.1,
-                  ap (λ (y : State). length y.lengths) held.state ∙ fine.sizes.2);
-                inside = omega (ap (λ (y : State). y.sent) held.state, fine.inside, held.range);
-                suits = subst (λ (m : Mode). Suits m s'') (sym (ap (λ (y : State). y.mode) held.state ∙ symbol))
-                  (subst (λ (y : State). Codes y) (sym held.state) codes);
-              };
-              range = omega (back_far, held.place);
-              sent = (ap (λ (y : State). y.sent) held.state, held.range.0);
-              same = λ more.
-                held.same more
-                ∙ ap (resume (place s) (written s'))
-                    (joined w c (drop f input) more
-                      ∙ ap (λ l. l ++ bits more) (parts ∙ ap (λ l. lsb r (w % 2 ^ r) ++ l) (sym bytes))
-                      ∙ sym (joined (w % 2 ^ r) r (drop (f - j) input) more))
-                ∙ ap (λ p. resume p (written s') (coming s''.bits (drop (f - j) input ++ more)))
-                    (place_symbol s symbol
-                      ∙ sym (ap (λ (y : State). place y) (ap closed held.state)
-                          ∙ place_symbol (closed (grown s s'.window s'.end)) symbol));
-            };
-            less = omega (ap rank (ap (λ (y : State). y.mode) held.state), held.count, held.place, back_far);
-          }
+    pub grown_ready : Fine s → s'.end + 258 ≤ 163840 → Ready s'
+    grown_ready fine room = record {
+      symbol = ap (λ (y : State). y.mode) g.state ∙ symbol;
+      codes = subst (λ (y : State). Codes y) (sym g.state) (subst (λ (m : Mode). Suits m s) symbol fine.suits);
+      room = room;
+      size = g.size;
+    }
+
+    pub grown_more : (w c : ℕ) (s'' : State) (w' c' : ℕ) → Turned s' w c s'' w' c' → Grown s''
+    grown_more w c s'' w' c' t = record {
+      state = t.state ∙ ap (λ y. grown y s''.window s''.end) g.state;
+      range = omega (g.range, t.range);
+      size = t.size;
+    }
+
+  pub held_turn : (symbol : s.mode ≡ Mode.Symbol) (s' : State) (w c f : ℕ) (s'' : State) (w' c' : ℕ)
+      → Held (Rattle.zinflate.specs.State.place s') (written s') w c f
+      → Grown s'
+      → Turned s' w c s'' w' c'
+      → Held (Rattle.zinflate.specs.State.place s'') (written s'') w' c' f × Grown s''
+  held_turn symbol s' w c f s'' w' c' held g t =
+      let g' = grown_more symbol s' g w c s'' w' c' t in
+      (held_step (Rattle.zinflate.specs.State.place s') (written s') w c f held
+        (Rattle.zinflate.specs.State.place s'') (written s'') w' c' t.fewer t.word
+        (λ rest. t.same rest
+          ∙ ap (λ p. resume p (written s'') (ahead w' c' rest)) (same_place symbol s' g ∙ sym (same_place symbol s'' g'))),
+        g')
+
+  pub burst_ends : (fine : Fine s) (symbol : s.mode ≡ Mode.Symbol) (s' : State) (w c f : ℕ)
+      → Held (Rattle.zinflate.specs.State.place s') (written s') w c f
+      → Grown s'
+      → s.bits.count < 8
+      → Bursts input s at
+          (record {
+            bits = record { word = w % 2 ^ (c % 8); count = c % 8; }; mode = s'.mode; last = s'.last; main = s'.main;
+            back = s'.back; given = s'.given; lengths = s'.lengths; window = s'.window; end = s'.end; sent = s'.sent;
+          }) (f - c / 8)
+  burst_ends fine symbol s' w c f held g few =
+      let is = ap (λ (y : State). y.mode) g.state ∙ symbol in
+      let t : State = record {
+        bits = record { word = w % 2 ^ (c % 8); count = c % 8; }; mode = s'.mode; last = s'.last; main = s'.main;
+        back = s'.back; given = s'.given; lengths = s'.lengths; window = s'.window; end = s'.end; sent = s'.sent;
+      } in
+      held_ends (Rattle.zinflate.specs.State.place s') (written s') w c f held t
+        fine few refl (place_symbol t is ∙ sym (place_symbol s' is)) refl
+        (g.size, ap (λ (y : State). length y.given) g.state ∙ fine.sizes.1,
+          ap (λ (y : State). length y.lengths) g.state ∙ fine.sizes.2)
+        (ap (λ (y : State). y.sent) g.state, g.range.0, g.range.1)
+        (subst (λ (m : Mode). Suits m t) (sym is)
+          (subst (λ (y : State). Codes y) (sym g.state) (subst (λ (m : Mode). Suits m s) symbol fine.suits)))
+        (ap rank (ap (λ (y : State). y.mode) g.state))

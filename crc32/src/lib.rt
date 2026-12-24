@@ -5,7 +5,9 @@
 #![targets("x86_64-linux")]
 #![total]
 
+use bytes::put;
 use core::marker::Model;
+use core::simd::Simd;
 
 #[derive(Clone, Copy)]
 pub struct Crc32 {
@@ -27,34 +29,8 @@ impl Crc32 {
     pub fn update(&mut self, bytes: &[u8])
         ensures { self.new ≡ specs.run self.old bytes.now }
     {
-        let mut register = self.register;
-        let mut rest = bytes;
-        if let Some((a, b, c, d)) = four_words(rest) {
-            // Each of four words goes on by itself, 32 bytes at a time, so that none waits for another.
-            let (mut a, mut b, mut c, mut d) = (a ^ register as u64, b, c, d);
-            rest = rest.split_at(32).1;
-            'blocks: loop {
-                let Some((e, f, g, h)) = four_words(rest) else { break };
-                a = e ^ shift_word(a, 24) as u64;
-                b = f ^ shift_word(b, 24) as u64;
-                c = g ^ shift_word(c, 24) as u64;
-                d = h ^ shift_word(d, 24) as u64;
-                rest = rest.split_at(32).1;
-            }
-            b ^= shift_word(a, 0) as u64;
-            c ^= shift_word(b, 0) as u64;
-            d ^= shift_word(c, 0) as u64;
-            register = shift_word(d, 0);
-        }
-        'words: loop {
-            let Some((word, more)) = rest.split_first_chunk::<8>() else { break };
-            register = shift_word(u64::from_le_bytes(*word) ^ register as u64, 0);
-            rest = more;
-        }
-        for &byte in rest {
-            register = register >> 8 ^ TABLES[0][(register % 256) as usize ^ byte as usize];
-        }
-        self.register = register;
+        let (register, rest) = if bytes.len() >= LEAST { fold(self.register, bytes) } else { (self.register, bytes) };
+        self.register = by_tables(register, rest);
     }
 
     /// The CRC of all the bytes so far
@@ -63,6 +39,125 @@ impl Crc32 {
     {
         self.register ^ 0xffff_ffff
     }
+}
+
+// Where a multiple of the polynomial has its bits, as RFC 1952 orders them: x^4800 + x^2480 + x^1872 + x^1424 + 1.
+// So a byte may go, if it is added to the bytes this far after it.
+const NEAR: usize = 290;
+const NEXT: usize = 366;
+const THIRD: usize = 422;
+const FAR: usize = 600;
+
+/// `FAR` in whole vectors
+const REACH: usize = 608;
+const BLOCK: usize = 4096;
+/// Fewer bytes than this are faster by tables.
+const LEAST: usize = 2048;
+
+/// Takes most of the bytes with no tables, and gives the register and the bytes that are left.
+///
+/// Each byte is added to four later ones and is then nothing, so only the sums of the last `FAR` matter.
+#[inline(never)]
+fn fold(register: u32, bytes: &[u8]) -> (u32, &[u8])
+    ensures { specs.run result.0 result.1.now ≡ specs.run register bytes.now }
+{
+    let mut sums = [0; REACH + BLOCK];
+    // As if the register came from a word after nothing but zeros
+    put(&mut sums, REACH - 4, &unshift(register).to_le_bytes());
+    let mut rest = bytes;
+    'blocks: while rest.len() >= 32 {
+        let size = rest.len().min(BLOCK) / 32 * 32;
+        let mut at = 0;
+        'sums: while at < size {
+            let sum = added(rest, &sums, at);
+            put(&mut sums, REACH + at, &sum.to_array());
+            at += 32;
+        }
+        sums.copy_within(size..size + REACH, 0);
+        rest = rest.split_at(size).1;
+    }
+    // The bytes that have these last sums after nothing but zeros
+    let mut last = [0; 2 * REACH];
+    put(&mut last, REACH, sums.split_at(REACH).0);
+    let mut plain = [0; REACH];
+    let mut at = 0;
+    'last: while at < REACH {
+        let sum = added(&sums, &last, at);
+        put(&mut plain, at, &sum.to_array());
+        at += 32;
+    }
+    (by_tables(0, &plain), rest)
+}
+
+/// The 32 bytes from `at` on, with what the sums before them add to them. `sums` begins `REACH` earlier.
+#[inline(always)]
+fn added(bytes: &[u8], sums: &[u8], at: usize) -> Simd<u8, 32>
+    requires { (at + 32 ≤ length bytes.now) × (at + 608 ≤ length sums.now) }
+    ensures long { length result ≡ 32 }
+    ensures plus {
+        (i : ℕ) → i < 32 → specs.byte result i ≡ specs.plus (specs.byte bytes.now (at + i)) (specs.byte sums.now) (at + i + 608)
+    }
+{
+    lanes(bytes, at)
+        ^ lanes(sums, at + (REACH - NEAR))
+        ^ lanes(sums, at + (REACH - NEXT))
+        ^ lanes(sums, at + (REACH - THIRD))
+        ^ lanes(sums, at + (REACH - FAR))
+}
+
+#[inline(always)]
+fn lanes(bytes: &[u8], at: usize) -> Simd<u8, 32>
+    requires { at + 32 ≤ length bytes.now }
+    ensures { result ≡ take 32 (drop at bytes.now) }
+{
+    Simd::from_slice(bytes.split_at(at).1)
+}
+
+/// What is `register` after 32 shifts
+fn unshift(register: u32) -> u32
+    ensures { specs.shifts 32 result ≡ register }
+{
+    let mut before = register;
+    let mut i: usize = 0;
+    'bits: while i < 32 {
+        before = if before >> 31 == 1 { (before ^ 0xedb8_8320) * 2 + 1 } else { before * 2 };
+        i += 1;
+    }
+    before
+}
+
+/// The register after these bytes too
+fn by_tables(start: u32, bytes: &[u8]) -> u32
+    ensures { result ≡ specs.run start bytes.now }
+{
+    let mut register = start;
+    let mut rest = bytes;
+    if let Some((a, b, c, d)) = four_words(rest) {
+        // Each of four words goes on by itself, 32 bytes at a time, so that none waits for another.
+        let (mut a, mut b, mut c, mut d) = (a ^ register as u64, b, c, d);
+        rest = rest.split_at(32).1;
+        'blocks: loop {
+            let Some((e, f, g, h)) = four_words(rest) else { break };
+            a = e ^ shift_word(a, 24) as u64;
+            b = f ^ shift_word(b, 24) as u64;
+            c = g ^ shift_word(c, 24) as u64;
+            d = h ^ shift_word(d, 24) as u64;
+            rest = rest.split_at(32).1;
+        }
+        b ^= shift_word(a, 0) as u64;
+        c ^= shift_word(b, 0) as u64;
+        d ^= shift_word(c, 0) as u64;
+        register = shift_word(d, 0);
+    }
+    'words: loop {
+        let Some((word, more)) = rest.split_first_chunk::<8>() else { break };
+        register = shift_word(u64::from_le_bytes(*word) ^ register as u64, 0);
+        rest = more;
+    }
+    for &byte in rest {
+        register = register >> 8 ^ TABLES[0][(register % 256) as usize ^ byte as usize];
+    }
+    register
 }
 
 /// `TABLES[n][byte]` is `byte` after `8 * (n + 1)` shifts.

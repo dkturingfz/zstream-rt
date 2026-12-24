@@ -74,7 +74,7 @@ decode-impl-State-set_first-returns-clause-code known =
       let is = known.loop-i.invariant.1
         ∙ all_given known.args.self.old.given known.loop-i.invariant.0 known.loop-i-test.is in
       rw known.end-self
-        (known.set.ensures.canonical (whole_room known.loop-i.first
+        (known.set.ensures.filled (whole_room known.loop-i.first
             (ap whole (sym known.set.ensures.lengths) ∙ sym known.is_whole.ensures.value ∙ yes)),
           known.set.ensures.lengths ∙ is)
 

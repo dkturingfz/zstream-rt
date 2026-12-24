@@ -1,0 +1,492 @@
+-- CRC-32 with no tables. A multiple of the polynomial has five bits, all at whole bytes. So a byte is as good as
+-- nothing, once it is added to the bytes 290, 366, 422 and 600 after it.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.crc32.specs use
+    byte, five, plus, polynomial, run, run-append, run-next, run-none, shift, shift-even, shift-odd, shifts
+from Rattle.crc32.specs.Tables use run-word, shifts-add, shifts-bit_xor, shifts-none, swapped
+from Rattle.format.specs.Parser use if◌then◌else◌
+from Rattle.lemmas.specs.Paste use get_or-paste_at, get_or-paste_below, paste
+from native.Bits use
+    bit_xor-div-two-pow, bit_xor-lt-two-pow, bit_xor-zero, bit_xor_assoc, bit_xor_cancel_left, bit_xor_cancel_right,
+    bit_xor_comm, bit_xor_left_comm, bit_xor_self, mul-two-pow-bit_xor, zero-bit_xor
+from native.List use
+    drop, get_elem?, get_elem?-eq-get_or, get_or, get_or-append, get_or-drop, get_or-eq_default, get_or-replicate,
+    get_or-take, length, length-drop, length-replicate, length-take_of_le, replicate, take, take-append-drop
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The register after `n` bytes, from 0
+unfoldable pub after : (bytes : ℕ → ℕ) (n : ℕ) → ℕ
+after bytes zero = 0
+after bytes (suc n) = shifts 8 (bit_xor (after bytes n) (bytes n))
+
+-- The register after `n` bytes, by their sums
+unfoldable pub register : (sums : ℕ → ℕ) (n : ℕ) → ℕ
+register sums n =
+    five (after sums n) (after sums (n - 290)) (after sums (n - 366)) (after sums (n - 422)) (after sums (n - 600))
+
+-- ---- five at once
+
+five-bit_xor : (a b c d e a' b' c' d' e' : ℕ)
+    → bit_xor (five a b c d e) (five a' b' c' d' e')
+      ≡ five (bit_xor a a') (bit_xor b b') (bit_xor c c') (bit_xor d d') (bit_xor e e')
+five-bit_xor a b c d e a' b' c' d' e' =
+    swapped _ e _ e'
+    ∙ ap (λ x. bit_xor x (bit_xor e e')) (swapped _ d _ d'
+      ∙ ap (λ x. bit_xor x (bit_xor d d')) (swapped _ c _ c'
+        ∙ ap (λ x. bit_xor x (bit_xor c c')) (swapped a b a' b')))
+
+shifts-five : (n a b c d e : ℕ)
+    → shifts n (five a b c d e) ≡ five (shifts n a) (shifts n b) (shifts n c) (shifts n d) (shifts n e)
+shifts-five n a b c d e =
+    shifts-bit_xor n _ e
+    ∙ ap (λ x. bit_xor x (shifts n e)) (shifts-bit_xor n _ d
+      ∙ ap (λ x. bit_xor x (shifts n d)) (shifts-bit_xor n _ c
+        ∙ ap (λ x. bit_xor x (shifts n c)) (shifts-bit_xor n a b)))
+
+five-same : {a b c d e a' b' c' d' e' : ℕ} → a ≡ a' → b ≡ b' → c ≡ c' → d ≡ d' → e ≡ e'
+    → five a b c d e ≡ five a' b' c' d' e'
+five-same p q r s t i = five (p i) (q i) (r i) (s i) (t i)
+
+-- What is added twice is gone.
+pub plus-plus : (a b c d e x : ℕ) → x ≡ five a b c d e → a ≡ five x b c d e
+plus-plus a b c d e x h =
+    sym (bit_xor_cancel_right a b)
+    ∙ ap (λ y. bit_xor y b) (sym (bit_xor_cancel_right _ c)
+      ∙ ap (λ y. bit_xor y c) (sym (bit_xor_cancel_right _ d)
+        ∙ ap (λ y. bit_xor y d) (sym (bit_xor_cancel_right _ e) ∙ ap (λ y. bit_xor y e) (sym h))))
+    ∙ around x b c d e
+  where
+  last_two : (y b c : ℕ) → bit_xor (bit_xor y b) c ≡ bit_xor (bit_xor y c) b
+  last_two y b c = bit_xor_assoc y b c ∙ ap (bit_xor y) (bit_xor_comm b c) ∙ sym (bit_xor_assoc y c b)
+
+  around : (x b c d e : ℕ) → bit_xor (bit_xor (bit_xor (bit_xor x e) d) c) b ≡ five x b c d e
+  around x b c d e =
+      last_two _ c b
+      ∙ ap (λ y. bit_xor y c) (last_two _ d b ∙ ap (λ y. bit_xor y d) (last_two x e b))
+      ∙ last_two _ d c
+      ∙ ap (λ y. bit_xor y d) (last_two _ e c)
+      ∙ last_two _ e d
+
+-- ---- the multiple of the polynomial
+
+unfoldable sparse : ℕ → ℕ
+sparse c = five (shifts 4800 c) (shifts 2480 c) (shifts 1872 c) (shifts 1424 c) c
+
+sparse-bit_xor : (a b : ℕ) → sparse (bit_xor a b) ≡ bit_xor (sparse a) (sparse b)
+unfolding sparse
+sparse-bit_xor a b =
+    five-same (shifts-bit_xor 4800 a b) (shifts-bit_xor 2480 a b) (shifts-bit_xor 1872 a b) (shifts-bit_xor 1424 a b) refl
+    ∙ sym (five-bit_xor _ _ _ _ a _ _ _ _ b)
+
+swap : (m n c : ℕ) → shifts m (shifts n c) ≡ shifts n (shifts m c)
+swap m n c = sym (shifts-add n m c) ∙ ap (λ k. shifts k c) {x = n + m} {y = m + n} omega ∙ shifts-add m n c
+
+sparse-shifts : (n c : ℕ) → sparse (shifts n c) ≡ shifts n (sparse c)
+unfolding sparse
+sparse-shifts n c =
+    five-same (swap 4800 n c) (swap 2480 n c) (swap 1872 n c) (swap 1424 n c) refl ∙ sym (shifts-five n _ _ _ _ c)
+
+shifts-zero : (n : ℕ) → shifts n 0 ≡ 0
+unfolding shifts shift if◌then◌else◌
+shifts-zero zero = refl
+shifts-zero (suc n) = shifts-zero n
+
+sparse-highest : sparse (2 ^ 31) ≡ 0
+unfolding sparse shifts shift if◌then◌else◌
+sparse-highest = refl
+
+halves : (n k : ℕ) → shifts n (2 ^ (n + k)) ≡ 2 ^ k
+unfolding shifts
+halves zero k = ap (λ m. 2 ^ m) {x = zero + k} {y = k} omega
+halves (suc n) k = ap (shifts n) (shift-even (2 ^ (suc n + k)) (λ odd. absurd (omega (odd, double (n + k), ap (λ m. 2 ^ m) {x = suc n + k} {y = suc (n + k)} omega)))
+      ∙ omega (double (n + k), ap (λ m. 2 ^ m) {x = suc n + k} {y = suc (n + k)} omega)) ∙ halves n k
+  where
+  double : (m : ℕ) → 2 ^ suc m ≡ 2 * 2 ^ m
+  double m = omega
+
+sparse-power : (k : ℕ) → k ≤ 31 → sparse (2 ^ k) ≡ 0
+sparse-power k h =
+    ap sparse (sym (halves (31 - k) k) ∙ ap (λ m. shifts (31 - k) (2 ^ m)) {x = 31 - k + k} {y = 31} omega)
+    ∙ sparse-shifts (31 - k) (2 ^ 31)
+    ∙ ap (shifts (31 - k)) sparse-highest
+    ∙ shifts-zero (31 - k)
+
+sparse-zero : sparse 0 ≡ 0
+unfolding sparse
+sparse-zero = five-same (shifts-zero 4800) (shifts-zero 2480) (shifts-zero 1872) (shifts-zero 1424) refl
+
+sparse-short : (n c : ℕ) → n ≤ 32 → c < 2 ^ n → sparse c ≡ 0
+sparse-short zero c h k = ap sparse {x = c} {y = 0} omega ∙ sparse-zero
+sparse-short (suc n) c h k =
+    let cases : (c < 2 ^ n) ⊎ (2 ^ n ≤ c) = omega in
+    elim cases [
+      | inl low ↦ sparse-short n c omega low
+      | inr high ↦
+          let rest : c - 2 ^ n < 2 ^ n = omega (k, high, double n) in
+          ap sparse (omega (high, one n) ∙ sym (mul-two-pow-bit_xor n 1 (c - 2 ^ n) rest))
+          ∙ sparse-bit_xor (1 * 2 ^ n) (c - 2 ^ n)
+          ∙ ap₂' (ap sparse (one n) ∙ sparse-power n omega) (sparse-short n (c - 2 ^ n) omega rest)
+    ]
+  where
+  double : (m : ℕ) → 2 ^ suc m ≡ 2 * 2 ^ m
+  double m = omega
+
+  one : (m : ℕ) → 1 * 2 ^ m ≡ 2 ^ m
+  one m = omega
+
+  ap₂' : {a b : ℕ} → a ≡ 0 → b ≡ 0 → bit_xor a b ≡ 0
+  ap₂' p q = (λ i. bit_xor (p i) (q i)) ∙ bit_xor-zero 0
+
+-- ---- the register
+
+-- A sequence of registers that follows a list of bytes
+pub reads : (registers : ℕ → ℕ) (bytes : List ℕ) (k : ℕ)
+    → ((i : ℕ) → i < length bytes → registers (suc (k + i)) ≡ shifts 8 (bit_xor (registers (k + i)) (byte bytes i)))
+    → run (registers k) bytes ≡ registers (k + length bytes)
+reads registers [] k h = run-none (registers k) ∙ ap registers {x = k} {y = k + 0} omega
+reads registers (x ∷ xs) k h =
+    run-next (registers k) x xs
+    ∙ ap (λ r. run r xs) (
+      (λ i. shifts 8 (bit_xor (registers (here i)) x)) ∙ sym (h 0 omega) ∙ ap (λ n. registers (suc n)) (sym here))
+    ∙ reads registers xs (suc k) (λ i below.
+      ap registers {x = suc (suc k + i)} {y = suc (k + suc i)} omega
+      ∙ h (suc i) omega
+      ∙ ap (λ n. shifts 8 (bit_xor (registers n) (byte xs i))) {x = k + suc i} {y = suc k + i} omega)
+    ∙ ap registers {x = suc k + length xs} {y = k + suc (length xs)} omega
+  where
+  here : k ≡ k + 0
+  here = omega
+
+after-next : (bytes : ℕ → ℕ) (n : ℕ) → after bytes (suc n) ≡ shifts 8 (bit_xor (after bytes n) (bytes n))
+unfolding after
+after-next bytes n = refl
+
+-- One byte more
+pub register-next : (sums : ℕ → ℕ) (n : ℕ) → 600 ≤ n
+    → register sums (suc n) ≡ shifts 8 (bit_xor (register sums n) (plus (sums n) sums n))
+unfolding register
+register-next sums n h =
+    five-same (after-next sums n) (back 290 omega) (back 366 omega) (back 422 omega) (back 600 omega)
+    ∙ sym (shifts-five 8 _ _ _ _ _)
+    ∙ ap (shifts 8) (sym (five-bit_xor _ _ _ _ _ _ _ _ _ _))
+  where
+  back : (d : ℕ) → d ≤ n → after sums (suc n - d) ≡ shifts 8 (bit_xor (after sums (n - d)) (sums (n - d)))
+  back d h = ap (after sums) {x = suc n - d} {y = suc (n - d)} omega ∙ after-next sums (n - d)
+
+-- The bytes in two parts
+after-add : (bytes : ℕ → ℕ) (m n : ℕ)
+    → after bytes (m + n) ≡ bit_xor (shifts (8 * n) (after bytes m)) (after (λ i. bytes (m + i)) n)
+unfolding after
+after-add bytes m zero =
+    ap (after bytes) {x = m + 0} {y = m} omega ∙ sym (bit_xor-zero _ ∙ shifts-none (after bytes m))
+after-add bytes m (suc n) =
+    ap (after bytes) {x = m + suc n} {y = suc (m + n)} omega
+    ∙ after-next bytes (m + n)
+    ∙ ap (λ r. shifts 8 (bit_xor r (bytes (m + n)))) (after-add bytes m n)
+    ∙ ap (shifts 8) (bit_xor_assoc _ _ _)
+    ∙ shifts-bit_xor 8 _ _
+    ∙ ap (λ r. bit_xor r (after (λ i. bytes (m + i)) (suc n))) (sym (shifts-add (8 * n) 8 _) ∙ ap (λ k. shifts k (after bytes m)) {x = 8 * n + 8} {y = 8 * suc n} omega)
+
+shift-lt : (c : ℕ) → c < 2 ^ 32 → shift c < 2 ^ 32
+shift-lt c h =
+    let cases : (c % 2 ≡ 0) ⊎ (c % 2 ≡ 1) = omega in
+    elim cases [
+      | inl even ↦ omega (shift-even c (λ odd. absurd omega), h)
+      | inr odd ↦ subst (λ d. d < 2 ^ 32) (sym (shift-odd c odd)) (bit_xor-lt-two-pow 32 (c / 2) polynomial omega omega)
+    ]
+
+shifts-lt : (n c : ℕ) → c < 2 ^ 32 → shifts n c < 2 ^ 32
+unfolding shifts
+shifts-lt zero c h = h
+shifts-lt (suc n) c h = shifts-lt n (shift c) (shift-lt c h)
+
+after-lt : (bytes : ℕ → ℕ) (n : ℕ) → ((i : ℕ) → bytes i < 2 ^ 32) → after bytes n < 2 ^ 32
+unfolding after
+after-lt bytes zero h = omega
+after-lt bytes (suc n) h = shifts-lt 8 _ (bit_xor-lt-two-pow 32 _ _ (after-lt bytes n h) (h n))
+
+-- Only the last sums matter.
+pub register-drop : (sums : ℕ → ℕ) (n : ℕ) → ((i : ℕ) → sums i < 2 ^ 32)
+    → register sums (n + 608) ≡ register (λ i. sums (n + i)) 608
+unfolding register sparse
+register-drop sums n h =
+    five-same whole (part 290 318 omega) (part 366 242 omega) (part 422 186 omega) (part 600 8 omega)
+    ∙ sym (five-bit_xor _ _ _ _ _ _ _ _ _ _)
+    ∙ ap (λ r. bit_xor r (register (λ i. sums (n + i)) 608)) gone
+    ∙ zero-bit_xor _
+  where
+  r : ℕ
+  r = after sums n
+
+  part : (d k : ℕ) → d + k ≡ 608
+      → after sums (n + 608 - d) ≡ bit_xor (shifts (8 * k) r) (after (λ i. sums (n + i)) (608 - d))
+  part d k e =
+      ap (after sums) {x = n + 608 - d} {y = n + k} omega
+      ∙ after-add sums n k
+      ∙ ap (λ m. bit_xor (shifts (8 * k) r) (after (λ i. sums (n + i)) m)) {x = k} {y = 608 - d} omega
+
+  whole : after sums (n + 608) ≡ bit_xor (shifts 4864 r) (after (λ i. sums (n + i)) 608)
+  whole = after-add sums n 608
+
+  gone : five (shifts 4864 r) (shifts 2544 r) (shifts 1936 r) (shifts 1488 r) (shifts 64 r) ≡ 0
+  gone =
+      five-same (shifts-add 4800 64 r) (shifts-add 2480 64 r) (shifts-add 1872 64 r) (shifts-add 1424 64 r) refl
+      ∙ sym (shifts-five 64 _ _ _ _ r)
+      ∙ ap (shifts 64) (sparse-short 32 r omega (after-lt sums n h))
+      ∙ shifts-zero 64
+
+same-after : (f g : ℕ → ℕ) (n : ℕ) → ((i : ℕ) → i < n → f i ≡ g i) → after f n ≡ after g n
+unfolding after
+same-after f g zero h = refl
+same-after f g (suc n) h = λ i. shifts 8 (bit_xor (same-after f g n (λ j below. h j omega) i) (h n omega i))
+
+pub same-register : (f g : ℕ → ℕ) (n : ℕ) → ((i : ℕ) → i < n → f i ≡ g i) → register f n ≡ register g n
+unfolding register
+same-register f g n h =
+    five-same (same-after f g n h) (same-after f g _ (λ i below. h i omega)) (same-after f g _ (λ i below. h i omega))
+      (same-after f g _ (λ i below. h i omega)) (same-after f g _ (λ i below. h i omega))
+
+after-zeros : (f : ℕ → ℕ) (n : ℕ) → ((i : ℕ) → i < n → f i ≡ 0) → after f n ≡ 0
+unfolding after
+after-zeros f zero h = refl
+after-zeros f (suc n) h =
+    (λ i. shifts 8 (bit_xor (after-zeros f n (λ i below. h i omega) i) (h n omega i))) ∙ shifts-zero 8
+
+pub register-zeros : (f : ℕ → ℕ) (n : ℕ) → ((i : ℕ) → i < n → f i ≡ 0) → register f n ≡ 0
+unfolding register
+register-zeros f n h =
+    five-same (after-zeros f n h) (after-zeros f _ (λ i below. h i omega)) (after-zeros f _ (λ i below. h i omega))
+      (after-zeros f _ (λ i below. h i omega)) (after-zeros f _ (λ i below. h i omega))
+
+none-yet : (bytes : ℕ → ℕ) → after bytes 0 ≡ 0
+unfolding after
+none-yet bytes = refl
+
+-- Sums that are nothing but a word at the end
+pub register-first : (f : ℕ → ℕ) (w : ℕ) → w < 2 ^ 32 → ((i : ℕ) → i < 604 → f i ≡ 0)
+    → ((i : ℕ) → i < 4 → f (604 + i) ≡ byte (little_endian 4 w) i) → register f 608 ≡ shifts 32 w
+unfolding register
+register-first f w short h k =
+    five-same last (after-zeros f _ (λ i below. h i omega)) (after-zeros f _ (λ i below. h i omega))
+      (after-zeros f _ (λ i below. h i omega)) (after-zeros f _ (λ i below. h i omega))
+    ∙ bit_xor-zero _ ∙ bit_xor-zero _ ∙ bit_xor-zero _ ∙ bit_xor-zero _
+  where
+  word : ℕ → ℕ
+  word = byte (little_endian 4 w)
+
+  next : (m i : ℕ) → m ≡ i → after word (suc m) ≡ shifts 8 (bit_xor (after word m) (byte (little_endian 4 w) i))
+  next m i e = after-next word m ∙ ap (λ j. shifts 8 (bit_xor (after word m) (word j))) e
+
+  last : after f 608 ≡ shifts 32 w
+  last =
+      after-add f 604 4
+      ∙ ap (λ r. bit_xor r (after (λ i. f (604 + i)) 4)) (ap (shifts 32) (after-zeros f 604 h) ∙ shifts-zero 32)
+      ∙ zero-bit_xor _
+      ∙ same-after (λ i. f (604 + i)) word 4 k
+      ∙ sym (reads (after word) (little_endian 4 w) 0 (λ i below. next (0 + i) i omega))
+      ∙ ap (λ r. run r (little_endian 4 w)) (none-yet word)
+      ∙ run-word 4 0 w short
+      ∙ ap (shifts 32) (zero-bit_xor w)
+
+-- Its highest bit goes, as the polynomial has it too.
+pub lowered : (c : ℕ) → c / 2 ^ 31 ≡ 1 → bit_xor c polynomial < 2 ^ 31
+lowered c h = omega (bit_xor-div-two-pow 31 c polynomial ∙ ap (λ d. bit_xor d 1) h)
+
+-- The register before a shift, by its highest bit
+pub shift-back : (c b : ℕ) → c < 2 ^ 32
+    → (c / 2 ^ 31 ≡ 1 → b ≡ bit_xor c polynomial * 2 + 1) → (¬ (c / 2 ^ 31 ≡ 1) → b ≡ c * 2) → shift b ≡ c
+shift-back c b h one none =
+    let cases : (c / 2 ^ 31 ≡ 1) ⊎ (c / 2 ^ 31 ≡ 0) = omega in
+    elim cases [
+      | inl high ↦
+          shift-odd b (omega (one high))
+          ∙ ap (λ d. bit_xor d polynomial) {x = b / 2} {y = bit_xor c polynomial} (omega (one high))
+          ∙ bit_xor_cancel_right c polynomial
+      | inr low ↦
+          let even : b ≡ c * 2 = none (λ high. absurd omega) in
+          shift-even b (λ odd. absurd omega) ∙ omega
+    ]
+
+pub shifts-first : (n c : ℕ) → shifts (suc n) c ≡ shifts n (shift c)
+unfolding shifts
+shifts-first n c = refl
+
+-- ---- the loops
+
+pub byte-lt : (l : List ℕ) → ((i x : ℕ) → get_elem? l i ≡ some x → x < 2 ^ 8) → (i : ℕ) → byte l i < 2 ^ 32
+byte-lt l h i =
+    let cases : (i < length l) ⊎ (length l ≤ i) = omega in
+    elim cases [
+      | inl inside ↦ omega (h i (byte l i) (get_elem?-eq-get_or l 0 inside))
+      | inr past ↦ omega (get_or-eq_default l 0 past)
+    ]
+
+-- The sums of the first `count` bytes are made, after the 608 from before.
+pub record Summed (rest before sums : List ℕ) (count : ℕ) : Type 0 where
+  pub whole : count % 32 ≡ 0
+  pub earlier : (i : ℕ) → i < 608 → byte sums i ≡ byte before i
+  pub made : (i : ℕ) → i < count → byte sums (608 + i) ≡ plus (byte rest i) (byte sums) (608 + i)
+
+pub summed-none : (rest before : List ℕ) → Summed rest before before 0
+summed-none rest before = record {whole = refl; earlier = λ i below. refl; made = λ i below. absurd omega}
+
+pub summed-more : (rest before sums sums' lane : List ℕ) (count : ℕ)
+    → Summed rest before sums count
+    → sums' ≡ paste (608 + count) sums lane
+    → length lane ≡ 32
+    → 608 + count + 32 ≤ length sums
+    → ((i : ℕ) → i < 32 → byte lane i ≡ plus (byte rest (count + i)) (byte sums) (count + i + 608))
+    → Summed rest before sums' (count + 32)
+summed-more rest before sums sums' lane count was is long room adds = record {
+    whole = omega (was.whole);
+    earlier = λ i below. kept i omega ∙ was.earlier i below;
+    made = λ i below.
+      let cases : (i < count) ⊎ (count ≤ i) = omega in
+      elim cases [
+        | inl old ↦ kept (608 + i) omega ∙ was.made i old ∙ sym (same (byte rest i) (608 + i) omega omega)
+        | inr new ↦
+            ap (λ l. byte l (608 + i)) is
+            ∙ get_or-paste_at (608 + count) sums lane omega (608 + i) omega omega
+            ∙ ap (byte lane) {x = 608 + i - (608 + count)} {y = i - count} omega
+            ∙ adds (i - count) omega
+            ∙ (λ j. plus (byte rest (there i new j)) (byte sums) (at i new j))
+            ∙ sym (same (byte rest i) (608 + i) omega omega)
+      ];
+  }
+  where
+  there : (i : ℕ) → count ≤ i → count + (i - count) ≡ i
+  there i h = omega
+
+  at : (i : ℕ) → count ≤ i → count + (i - count) + 608 ≡ 608 + i
+  at i h = omega
+
+  kept : (i : ℕ) → i < 608 + count → byte sums' i ≡ byte sums i
+  kept i h = ap (λ l. byte l i) is ∙ get_or-paste_below (608 + count) sums lane omega i h
+
+  same : (b n : ℕ) → 608 ≤ n → n < 608 + count + 32 → plus b (byte sums') n ≡ plus b (byte sums) n
+  same b n least most =
+      five-same refl (kept (n - 290) omega) (kept (n - 366) omega) (kept (n - 422) omega) (kept (n - 600) omega)
+
+-- A block is done, and its last sums go to the start.
+pub block-done : (rest before sums sums' : List ℕ) (size : ℕ)
+    → Summed rest before sums size
+    → size ≤ length rest
+    → ((i : ℕ) → byte sums i < 2 ^ 32)
+    → ((i : ℕ) → i < 608 → byte sums' i ≡ byte sums (size + i))
+    → run (register (byte sums') 608) (drop size rest) ≡ run (register (byte before) 608) rest
+block-done rest before sums sums' size was fits short moved =
+    ap (λ r. run r (drop size rest)) (
+      same-register (byte sums') (λ i. byte sums (size + i)) 608 moved
+      ∙ sym (register-drop (byte sums) size short)
+      ∙ ap (register (byte sums)) {x = size + 608} {y = 608 + length (take size rest)} (omega (length-take_of_le size rest fits))
+      ∙ sym (reads (register (byte sums)) (take size rest) 608 λ i below.
+        register-next (byte sums) (608 + i) omega
+        ∙ ap (λ b. shifts 8 (bit_xor (register (byte sums) (608 + i)) b))
+            (sym (plus-plus (byte rest i) _ _ _ _ (byte sums (608 + i)) (was.made i (in_size i below)))
+            ∙ sym (get_or-take size rest i 0 (in_size i below))))
+      ∙ ap (λ r. run r (take size rest)) (same-register (byte sums) (byte before) 608 was.earlier))
+    ∙ sym (run-append (register (byte before) 608) (take size rest) (drop size rest))
+    ∙ ap (run (register (byte before) 608)) (take-append-drop size rest)
+  where
+  in_size : (i : ℕ) → i < length (take size rest) → i < size
+  in_size i h = omega (length-take_of_le size rest fits)
+
+-- The first `count` bytes with these sums are made.
+abbrev pub Plain : (sums last plain : List ℕ) (count : ℕ) → Type 0
+Plain sums last plain count =
+    (count % 32 ≡ 0) × ((i : ℕ) → i < count → byte plain i ≡ plus (byte sums i) (byte last) (i + 608))
+
+pub plain-more : (sums last plain plain' lane : List ℕ) (count : ℕ)
+    → Plain sums last plain count
+    → plain' ≡ paste count plain lane
+    → length lane ≡ 32
+    → count + 32 ≤ length plain
+    → ((i : ℕ) → i < 32 → byte lane i ≡ plus (byte sums (count + i)) (byte last) (count + i + 608))
+    → Plain sums last plain' (count + 32)
+plain-more sums last plain plain' lane count was is long room adds =
+    (omega (was.0), λ i below.
+      let cases : (i < count) ⊎ (count ≤ i) = omega in
+      ap (λ l. byte l i) is
+      ∙ elim cases [
+        | inl old ↦ get_or-paste_below count plain lane omega i old ∙ was.1 i old
+        | inr new ↦
+            get_or-paste_at count plain lane omega i omega omega
+            ∙ adds (i - count) omega
+            ∙ ap (λ k. plus (byte sums k) (byte last) (k + 608)) {x = count + (i - count)} {y = i} omega
+      ])
+
+pub plain-done : (sums last plain : List ℕ) (count : ℕ)
+    → Plain sums last plain count
+    → length plain ≤ count
+    → length plain ≡ 608
+    → 608 ≤ length sums
+    → last ≡ paste 608 (replicate 1216 0) (take 608 sums)
+    → ((i : ℕ) → byte last i < 2 ^ 32)
+    → run 0 plain ≡ register (byte sums) 608
+plain-done sums last plain count was done long fits is short =
+    ap (λ r. run r plain) (sym (register-zeros (byte last) 608 zeros))
+    ∙ reads (register (byte last)) plain 608 (λ i below.
+      register-next (byte last) (608 + i) omega
+      ∙ ap (λ b. shifts 8 (bit_xor (register (byte last) (608 + i)) b))
+          ((λ j. plus (copied i omega j) (byte last) (turned i j)) ∙ sym (was.1 i omega)))
+    ∙ ap (register (byte last)) {x = 608 + length plain} {y = 608 + 608} omega
+    ∙ register-drop (byte last) 608 short
+    ∙ same-register (λ i. byte last (608 + i)) (byte sums) 608 copied
+  where
+  part : length (take 608 sums) ≡ 608
+  part = length-take_of_le 608 sums fits
+
+  zeroes : length (replicate {A = ℕ} 1216 0) ≡ 1216
+  zeroes = length-replicate 1216 0
+
+  zeros : (i : ℕ) → i < 608 → byte last i ≡ 0
+  zeros i h =
+      ap (λ l. byte l i) is
+      ∙ get_or-paste_below 608 (replicate 1216 0) (take 608 sums) (omega (part, zeroes)) i h
+      ∙ get_or-replicate 0 0 1216 omega
+
+  copied : (i : ℕ) → i < 608 → byte last (608 + i) ≡ byte sums i
+  copied i h =
+      ap (λ l. byte l (608 + i)) is
+      ∙ get_or-paste_at 608 (replicate 1216 0) (take 608 sums) (omega (part, zeroes)) (608 + i) omega (omega part)
+      ∙ ap (byte (take 608 sums)) {x = 608 + i - 608} {y = i} omega
+      ∙ get_or-take 608 sums i 0 h
+
+  turned : (i : ℕ) → 608 + i ≡ i + 608
+  turned i = omega
+
+pub start-done : (sums word : List ℕ) (w r : ℕ) → w < 2 ^ 32 → word ≡ little_endian 4 w → length word ≡ 4
+    → sums ≡ paste 604 (replicate 4704 0) word → shifts 32 w ≡ r → register (byte sums) 608 ≡ r
+start-done sums word w r short e long is back =
+    register-first (byte sums) w short
+      (λ i below.
+        ap (λ l. byte l i) is
+        ∙ get_or-paste_below 604 (replicate 4704 0) word (omega (long, zeroes)) i below
+        ∙ get_or-replicate 0 0 4704 omega)
+      (λ i below.
+        ap (λ l. byte l (604 + i)) is
+        ∙ get_or-paste_at 604 (replicate 4704 0) word (omega (long, zeroes)) (604 + i) omega (omega long)
+        ∙ (λ j. byte (e j) (same i j)))
+    ∙ back
+  where
+  zeroes : length (replicate {A = ℕ} 4704 0) ≡ 4704
+  zeroes = length-replicate 4704 0
+
+  same : (i : ℕ) → 604 + i - 604 ≡ i
+  same i = omega
+
+-- What `copy_within` leaves at the start
+pub moved_to_front : (old new : List ℕ) (a b : ℕ) (rest : List ℕ)
+    → b ≡ a + 608 → b ≤ length old → new ≡ take 0 old ++ (take (b - a) (drop a old) ++ rest)
+    → (i : ℕ) → i < 608 → byte new i ≡ byte old (a + i)
+moved_to_front old new a b rest far fits is i h =
+    ap (λ l. byte l i) is
+    ∙ get_or-append (take (b - a) (drop a old)) rest 0 i
+        (omega (length-take_of_le (b - a) (drop a old) (omega (length-drop a old)), length-drop a old))
+    ∙ get_or-take (b - a) (drop a old) i 0 omega
+    ∙ get_or-drop a old i 0

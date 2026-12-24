@@ -102,6 +102,13 @@ fn entry(kind: Kind, symbol: usize, bits: usize) -> u32
     (base * 65536 + bits * 257 + extra) as u32
 }
 
+#[inline(always)]
+pub fn is_literal(entry: u32) -> bool
+    ensures { (result ≡ true) ↔ (entry / 4096 % 2 ≡ 1) }
+{
+    entry / 4096 % 2 == 1
+}
+
 /// The number that `word` starts with, by its entry
 #[inline(always)]
 pub fn number(entry: u32, word: u64) -> usize

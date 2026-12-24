@@ -10,7 +10,8 @@ from Rattle.lemmas.specs.Chained.Bits use pick
 from Rattle.zinflate.specs.Buffer use ahead, length-ahead
 from Rattle.zinflate.specs.Moves use raw_end, raw_go
 from Rattle.zinflate.specs.Next use
-    IsNumber, IsSymbol, after_block, code, go_on, number, number_go, skip, symbol, symbol_go, symbol_none, width, with_head
+    IsNumber, IsSymbol, after_block, code, go_on, number, number_go, skip, symbol, symbol_go, symbol_none, width,
+    with_head
 from Rattle.zinflate.specs.Resume use Head, Raw, StoredLen, resume
 from Rattle.zinflate.specs.State use
     Exhausts, Fine, Follows, IsClean, Reads, Steps, Suits, Takes, TakesSymbol, coming, place, place_of, rank, rest_of,
@@ -21,8 +22,8 @@ from Rattle.zinflate.types use
 
 -- what stays the same, or is known anew, in every step
 pub record Kept (s s' : State) : Type 0 where
-  pub sizes : length s'.window ≡ 98304 × length s'.given ≡ 19 × length s'.lengths ≡ 316
-  pub inside : s'.sent ≡ s.sent × s.end ≤ s'.end × s'.end ≤ 98304
+  pub sizes : length s'.window ≡ 163840 × length s'.given ≡ 19 × length s'.lengths ≡ 316
+  pub inside : s'.sent ≡ s.sent × s.end ≤ s'.end × s'.end ≤ 163840
   pub suits : Suits s'.mode s'
 
 rank_of : {m n : Mode} → m ≡ n → rank m ≡ rank n
@@ -248,3 +249,13 @@ follows_trans input a b c i j k f g = record {
   sent = omega (f.sent, g.sent);
   same = λ more. f.same more ∙ g.same more;
 }
+
+-- three times more
+pub follows_thrice : (input : List ℕ) (a b c d e : State) (i j k l m : ℕ)
+    → Follows input a i b j
+    → Follows input b j c k
+    → Follows input c k d l
+    → Follows input d l e m
+    → Follows input a i e m
+follows_thrice input a b c d e i j k l m one two three four =
+    follows_trans input a c e i k m (follows_trans input a b c i j k one two) (follows_trans input c d e k l m three four)

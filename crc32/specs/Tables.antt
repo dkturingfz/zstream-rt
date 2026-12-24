@@ -45,7 +45,7 @@ low-bit_xor (suc (suc x)) y h k = absurd omega
 low-bit_xor zero (suc (suc y)) h k = absurd omega
 low-bit_xor (suc zero) (suc (suc y)) h k = absurd omega
 
-swapped : (a b c d : ℕ) → bit_xor (bit_xor a b) (bit_xor c d) ≡ bit_xor (bit_xor a c) (bit_xor b d)
+pub swapped : (a b c d : ℕ) → bit_xor (bit_xor a b) (bit_xor c d) ≡ bit_xor (bit_xor a c) (bit_xor b d)
 swapped a b c d =
   bit_xor_assoc a b (bit_xor c d)
     ∙ ap (bit_xor a) (bit_xor_left_comm b c d)
@@ -105,7 +105,7 @@ aside c w = ap (bit_xor c) (split w ∙ bit_xor_comm _ _) ∙ sym (bit_xor_assoc
 the_zero : (w : ℕ) → w < 2 ^ (8 * 0) → w ≡ 0
 the_zero w h = omega
 
-shifts-none : (c : ℕ) → shifts 0 c ≡ c
+pub shifts-none : (c : ℕ) → shifts 0 c ≡ c
 unfolding shifts
 shifts-none c = refl
 

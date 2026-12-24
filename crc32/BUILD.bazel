@@ -4,7 +4,9 @@ rattle_library(
     name = "crc32",
     visibility = ["//visibility:public"],
     deps = [
+        "@rattle//examples/zlib/bytes",
         "@rattle//examples/zlib/format",
+        "@rattle//examples/zlib/lemmas",
         "@rattle//library/std",
     ],
 )

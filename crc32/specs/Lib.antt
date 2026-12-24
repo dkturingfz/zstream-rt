@@ -1,11 +1,12 @@
+pub mod Fold
 pub mod Tables
 
 -- CRC-32, as RFC 1952 defines it in 8: a bit at a time, on a register that starts and ends inverted.
 
-from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
 from Rattle.format.specs.Parser use if◌then◌else◌, ◌==◌
 from Rattle.core.specs.Numbers.Bits use little_endian
-from native.List use drop, length
+from native.List use drop, get_or, length
 from std.Option use Option, none, some
 from std.List use List, [], ◌++◌, ◌∷◌
 from native.Bool use eqb-eq-false_iff, eqb-eq-true_iff
@@ -63,3 +64,15 @@ four a b c d rest = little_endian 8 a ++ (little_endian 8 b ++ (little_endian 8 
 abbrev pub Four : List ℕ → Option (ℕ × ℕ × ℕ × ℕ) → Type 0
 Four bytes none = Unit {0}
 Four bytes (some r) = 32 ≤ length bytes × bytes ≡ four r.0 r.1 r.2 r.3 (drop 32 bytes)
+
+-- ---- sums, for `fold`
+
+abbrev pub byte : List ℕ → ℕ → ℕ
+byte bytes i = get_or bytes i 0
+
+abbrev pub five : (a b c d e : ℕ) → ℕ
+five a b c d e = bit_xor (bit_xor (bit_xor (bit_xor a b) c) d) e
+
+-- `b` with what the sums before place `n` add to it
+abbrev pub plus : (b : ℕ) (sums : ℕ → ℕ) (n : ℕ) → ℕ
+plus b sums n = five b (sums (n - 290)) (sums (n - 366)) (sums (n - 422)) (sums (n - 600))

@@ -70,7 +70,7 @@ decode-impl-State-symbol-returns known =
     let v = known.in-Symbol.field-0 in
     let e = known.requires.fine.1 in
     let fine = known.requires.fine.0 in
-    let room : known.args.self.old.end + 258 ≤ 98304 = omega known.if-end-lt258.is in
+    let room : known.args.self.old.end + 258 ≤ 163840 = omega known.if-end-lt258.is in
     let read : Reads known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new
         (lengths_of known.args.self.old.main) v =
       subst (TakesSymbol known.args.input.now known.args.self.old.bits known.args.at.old b known.args.at.new
