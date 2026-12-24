@@ -1,0 +1,94 @@
+-- How the output grows from piece to piece
+from Rattle.lemmas.specs.Base use
+    [], ap, append-nil, append_assoc, take-append-le, take_at, drop, drop-drop, drop_at, inl, inr, length,
+    length-append, length-drop, refl, some, sym, take, take-append-drop, true, false, List, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌∙◌,
+    ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌
+from Rattle.lemmas.specs.BitLaws use IsBits
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Chained.Deflate use Decoded
+from Rattle.lemmas.specs.Num use ahead, ahead-bits
+from Rattle.lemmas.specs.Steps use stream
+from Rattle.splice.specs.Parts use going
+from Rattle.splice.specs.Rename use Renames, dressed, stream_dressed
+from Rattle.splice.specs.Rounds use Adds, IsWindow, Ran
+from Rattle.zinflate.specs.Resume use Head
+from std.Option use none
+from Rattle.zinflate.specs.Shift use Reach, resume_extends
+from native.List use length-map
+from std.Bool use Bool
+from std.List use map
+
+dressed_going : (f : ℕ → ℕ) (pre rest after : List ℕ) (last : Bool)
+    → Renames f
+    → IsBits rest
+    → Reach pre (map f after)
+    → dressed f pre (going last rest after) ≡ going last rest (pre ++ map f after)
+unfolding pick
+dressed_going f pre rest after true low b reach = refl
+dressed_going f pre rest after false low b reach = sym (stream_dressed f pre after rest low b reach)
+
+-- If the stream is valid, what is after a place in it goes on from what is there.
+extends : (last : Bool) (rest all o r : List ℕ)
+    → IsBits rest
+    → going last rest all ≡ some (o, r)
+    → (more : List ℕ) × (o ≡ all ++ more)
+unfolding pick
+extends true rest all o r b is = ([], ap first (sym is) ∙ sym (append-nil all))
+  where
+    first : Decoded → List ℕ
+    first none = o
+    first (some p) = p.0
+extends false rest all o r b is = (resume_extends Head all rest b tt o r is).0
+
+same_start : (p q s t : List ℕ) → p ++ s ≡ q ++ t → length p ≤ length q → q ≡ p ++ drop (length p) q
+same_start p q s t is l =
+    sym (take-append-drop (length p) q)
+    ∙ ap (◌++ drop (length p) q) (sym (take-append-le (length p) q t l) ∙ ap (take (length p)) (sym is) ∙ take_at p s (length p) refl)
+
+-- one run of blocks more, whose output started as `before` where the stream's ends with `w`
+pub stepped : (f : ℕ → ℕ) (d : Decoded) (input : List ℕ) (at at' : ℕ) (last : Bool) (pre w before after : List ℕ)
+    → Renames f
+    → map f before ≡ w
+    → (length w ≡ 32768) ⊎ (pre ≡ [])
+    → Ran input at before after at' last
+    → d ≡ stream (ahead input at) (pre ++ w)
+    → (d ≡ going last (ahead input at') (pre ++ map f after))
+      × Adds d (pre ++ w) (drop (length w) (map f after)) (pre ++ map f after)
+stepped f d input at at' last pre w before after low is reach (ran, longer) stands =
+    let rest = ahead input at' in
+    let b = ahead-bits input at' in
+    let same = length-map before f in
+    let same' = length-map after f in
+    let size : length w ≡ length before = ap length (sym is) ∙ same in
+    let near : Reach pre (map f before) = elim reach [ | inl l ↦ inr (omega (l, size, same)) | inr e ↦ inl e ] in
+    let near' : Reach pre (map f after) = elim reach [ | inl l ↦ inr (omega (l, size, same', longer)) | inr e ↦ inl e ] in
+    let now : d ≡ going last rest (pre ++ map f after) =
+      stands ∙ ap (λ x. stream (ahead input at) (pre ++ x)) (sym is)
+      ∙ stream_dressed f pre before (ahead input at) low (ahead-bits input at) near
+      ∙ ap (dressed f pre) ran ∙ dressed_going f pre rest after last low b near' in
+    (now, λ o r valid.
+      let (s, first) = (resume_extends Head (pre ++ w) (ahead input at) (ahead-bits input at) tt o r (sym stands ∙ valid)).0 in
+      let (t, second) = extends last rest (pre ++ map f after) o r b (sym now ∙ valid) in
+      same_start (pre ++ w) (pre ++ map f after) s t (sym first ∙ second)
+        (omega (length-append pre w, length-append pre (map f after), size, same', longer))
+      ∙ ap (pre ++ w ++◌) (ap (λ n. drop n (pre ++ map f after)) (length-append pre w)
+          ∙ sym (drop-drop (length w) (length pre) (pre ++ map f after))
+          ∙ ap (drop (length w)) (drop_at pre (map f after) (length pre) refl)))
+
+-- the window after it
+pub window_on : (pre after : List ℕ) (n : ℕ)
+    → n ≡ length after
+    → (32768 ≤ length after) ⊎ (pre ≡ [])
+    → IsWindow (drop (n - 32768) after) (pre ++ after)
+window_on pre after n is reach =
+    let k = n - 32768 in
+    let cases : (32768 ≤ length after) ⊎ (length after < 32768) = omega in
+    (pre ++ take k after,
+      ap (pre ++◌) (sym (take-append-drop k after)) ∙ sym (append_assoc pre (take k after) (drop k after)),
+      elim cases [
+        | inl long ↦ inl (length-drop k after ∙ omega)
+        | inr short ↦ elim reach [
+            | inl long ↦ absurd omega
+            | inr e ↦ inr (rw e (ap (λ i. take i after) {x = k} {y = 0} omega))
+          ]
+      ])

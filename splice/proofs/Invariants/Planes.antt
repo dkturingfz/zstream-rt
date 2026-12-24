@@ -1,17 +1,16 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Planes {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.splice.crate.given {𝓁} use planes-impl-Planes-marked-given
-from Rattle.symbols.specs.Marked use joined
+from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.splice.crate.given {𝓁} use planes-impl-Planes-mark-given
 from native.List use get_or, length
 from std.Path use ◌≡◌
 
-abbrev pub planes-impl-Planes-marked : planes-impl-Planes-marked-given
-planes-impl-Planes-marked = record {
+abbrev pub planes-impl-Planes-mark : planes-impl-Planes-mark-given
+planes-impl-Planes-mark = record {
   marks = λ now.
-      now.end ≤ 32768
-      × (length now.low ≡ now.end)
-      × (length now.high ≡ now.end)
-      × ((k : ℕ) → k < now.end → get_or (joined now.high now.low) k 0 ≡ 32768 + k);
-  marks-measure = λ now. 32768 - now.end;
+      now.i ≤ 32768
+      × (32768 ≤ length now.self.old.low)
+      × (length now.self.old.high ≡ length now.self.old.low)
+      × ((k : ℕ) → k < now.i → (get_or now.self.old.low k 0 ≡ k % 256) × (get_or now.self.old.high k 0 ≡ 128 + k / 256));
+  marks-measure = λ now. 32768 - now.i;
 }

@@ -1,0 +1,113 @@
+-- What the rounds have, and what they have given.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Chained.Deflate use Decoded
+from Rattle.lemmas.specs.Base use ◌⊎◌
+from Rattle.lemmas.specs.Num use ahead
+from Rattle.lemmas.specs.Steps use stream
+from Rattle.splice.specs.Parts use Fits, going, numbers
+from Rattle.splice.specs.Rename use AreMarks, IsFull, looked
+from Rattle.splice.types use
+    lane-Lane as Lane, lane-Piece as Piece, rounds-Head as Head, rounds-Place as Place, rounds-Rounds as Rounds
+from native.List use drop, length, take
+from std.Bool use Bool, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- a piece
+
+-- It stays so from round to round.
+abbrev pub Whole : Piece → Type 0
+Whole p = IsFull p.full × Fits p.planes × (p.used ≡ true → (p.planes.marks ≡ true) × 32768 ≤ p.planes.end)
+
+-- what a run of blocks from `at` on found, if its output started as `before`
+abbrev pub Ran : (input : List ℕ) (at : ℕ) (before after : List ℕ) (at' : ℕ) (last : Bool) → Type 0
+Ran input at before after at' last =
+    (stream (ahead input at) before ≡ going last (ahead input at') after) × length before ≤ length after
+
+abbrev pub Found : List ℕ → Piece → Type 0
+Found input p =
+    (p.planes.marks ≡ true) × ((marks : List ℕ) × AreMarks marks × Ran input p.start marks (numbers p.planes) p.at p.last)
+
+abbrev pub Finds : List ℕ → Piece → Type 0
+Finds input p = IsFull p.full × Fits p.planes × (p.used ≡ true → Found input p)
+
+-- what a piece is going to give
+abbrev pub meaning : Piece → List ℕ
+meaning p = pick p.used (drop 32768 (map (looked p.full) (numbers p.planes))) []
+
+-- and what one has that is ready
+abbrev pub ready : Piece → List ℕ
+ready p = pick p.used (drop 32768 (take p.planes.end p.planes.low)) []
+
+-- ---- the lanes
+
+unfoldable pub AreWhole : List Lane → Type 0
+AreWhole [] = Unit {0}
+AreWhole (l ∷ ls) = (Whole l.done × Whole l.next) × AreWhole ls
+
+unfoldable pub Turned : (input : List ℕ) → List Lane → Type 0
+Turned input [] = Unit {0}
+Turned input (l ∷ ls) = (Whole l.done × Finds input l.next) × Turned input ls
+
+unfoldable pub waiting : List Lane → List ℕ
+waiting [] = []
+waiting (l ∷ ls) = meaning l.next ++ waiting ls
+
+unfoldable pub given : List Lane → List ℕ
+given [] = []
+given (l ∷ ls) = ready l.done ++ given ls
+
+-- ---- the stream
+
+-- `w` is the end of the output, as far as a match may reach.
+abbrev pub IsWindow : (w out : List ℕ) → Type 0
+IsWindow w out = (pre : List ℕ) × (out ≡ pre ++ w) × ((length w ≡ 32768) ⊎ (pre ≡ []))
+
+-- The stream decodes to `d`, and the output up to the place is `out`.
+abbrev pub Stands : (input : List ℕ) → Decoded → Place → (out : List ℕ) → Type 0
+Stands input d at out = (d ≡ going at.last (ahead input at.at) out) × IsWindow at.window out
+
+-- If the stream is valid, `new` comes after `out`.
+abbrev pub Adds : Decoded → (out new all : List ℕ) → Type 0
+Adds d out new all = (o rest : List ℕ) → d ≡ some (o, rest) → all ≡ out ++ new
+
+abbrev pub Moves : (input : List ℕ) → (from to : Place) → (new : List ℕ) → Type 0
+Moves input from to new =
+    (d : Decoded) (out : List ℕ) → Stands input d from out → (all : List ℕ) × Stands input d to all × Adds d out new all
+
+abbrev pub fresh : Head → List ℕ
+fresh h = drop h.skip (take h.planes.end h.planes.low)
+
+-- All that was given so far is `out`, if the stream is valid.
+abbrev pub Holds : (input : List ℕ) → Decoded → Rounds → (out : List ℕ) → Type 0
+Holds input d r out = (all : List ℕ) × Stands input d r.place all × Adds d out (waiting r.lanes) all
+
+-- what a round gives, one piece after the other
+unfoldable pub pieces : List Lane → (last : List ℕ) → List (List ℕ)
+pieces [] last = [ last ]
+pieces (l ∷ ls) last = ready l.done ∷ pieces ls last
+
+unfoldable pub concat : List (List ℕ) → List ℕ
+concat [] = []
+concat (x ∷ xs) = x ++ concat xs
+
+abbrev pub pieces_of : Rounds → List (List ℕ)
+pieces_of r = pieces r.lanes (fresh r.head)
+
+abbrev pub gives : Rounds → List ℕ
+gives r = concat (pieces_of r)
+
+abbrev pub IsSound : Rounds → Type 0
+IsSound r = AreWhole r.lanes × Fits r.head.planes × r.head.skip ≤ r.head.planes.end
+
+-- what the thread that needs no guess has
+abbrev pub Heads : (input : List ℕ) → Place → Option Head → Type 0
+Heads input at none = Unit {0}
+Heads input at (some h) =
+    Fits h.planes × h.skip ≤ h.planes.end
+    × pick at.last (h.planes.end ≡ 0)
+        ((h.skip ≡ length at.window)
+          × Ran input at.at at.window (take h.planes.end h.planes.low) h.at h.last)

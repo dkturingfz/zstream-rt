@@ -1,0 +1,97 @@
+-- The table that says what each number stands for
+from Rattle.format.specs.Bytes use little_endian
+from Rattle.lemmas.specs.Base use
+    ap, drop, ext_get_or, get_or, get_or-append, get_or-drop, get_or-take, get_elem?, inl, inr, length,
+    length-append, length-take, length-drop, length-take-le, [], drop_at, take_at, some, sym, suc, take, zero, List,
+    ℕ, refl, ◌∷◌, ◌*◌, ◌+◌, ◌-◌, ◌++◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌<◌, ◌^◌, ◌⊎◌
+from Rattle.splice.specs.Rename use IsFull, get_or-map, looked
+from Rattle.symbols.specs.Marked use get_or-joined, joined, length-joined, take-joined
+from native.List use get_elem?-eq-get_or, get_or-eq_default, length-map, map-drop
+from std.List use map
+
+pub looked_up : (full high old new : List ℕ)
+    → IsFull full
+    → length high ≡ length old
+    → length new ≡ length old
+    → ((i : ℕ) → i < length old → get_or new i 0 ≡ looked full (get_or high i 0 * 256 + get_or old i 0))
+    → new ≡ map (looked full) (joined high old)
+looked_up full high old new is even long all =
+    let f = looked full in
+    let xs = joined high old in
+    ext_get_or 0 new (map f xs) (long ∙ sym (length-map xs f ∙ length-joined high old even)) λ i h.
+      all i (omega (h, long)) ∙ ap f (sym (get_or-joined high old i even)) ∙ sym (get_or-map f is.1 xs i)
+
+zeros : (n j : ℕ) → get_or (little_endian n 0) j 0 ≡ 0
+zeros zero j = refl
+zeros (suc n) zero = refl
+zeros (suc n) (suc j) = zeros n j
+
+-- eight places without a mark
+pub none_above : (high : List ℕ) (i j : ℕ)
+    → take 8 (drop i high) ≡ little_endian 8 0
+    → i ≤ j
+    → j < i + 8
+    → get_or high j 0 ≡ 0
+none_above high i j is a b =
+    ap (λ k. get_or high k 0) {x = j} {y = i + (j - i)} omega
+    ∙ sym (get_or-drop i high (j - i) 0) ∙ sym (get_or-take 8 (drop i high) (j - i) 0 omega)
+    ∙ ap (λ xs. get_or xs (j - i) 0) is ∙ zeros 8 (j - i)
+
+-- with another window
+pub window_in : (full window : List ℕ)
+    → IsFull full
+    → length window ≡ 32768
+    → IsFull (take 32768 full ++ window)
+window_in full window is long =
+    let early = take 32768 full in
+    let size = length-take-le 32768 full (omega is.0) in
+    (length-append early window ∙ omega (size, long),
+      λ b h. get_or-append early window 0 b (omega (size, h)) ∙ get_or-take 32768 full b 0 omega ∙ is.1 b h)
+
+none_joined : (high : List ℕ) → joined high [] ≡ []
+unfolding joined
+none_joined [] = refl
+none_joined (h ∷ high) = refl
+
+pub drop-joined : (n : ℕ) (high low : List ℕ) → drop n (joined high low) ≡ joined (drop n high) (drop n low)
+unfolding joined
+drop-joined zero high low = refl
+drop-joined (suc n) [] low = refl
+drop-joined (suc n) (h ∷ high) [] = sym (none_joined (drop n high))
+drop-joined (suc n) (h ∷ high) (l ∷ low) = drop-joined n high low
+
+-- the end of the output, looked up
+pub looked_end : (f : ℕ → ℕ) (n end : ℕ) (high low : List ℕ)
+    → map f (joined (drop n (take end high)) (drop n (take end low))) ≡ drop n (map f (take end (joined high low)))
+looked_end f n end high low =
+    ap (map f) (sym (drop-joined n (take end high) (take end low)) ∙ ap (drop n) (sym (take-joined end high low)))
+    ∙ map-drop f n (take end (joined high low))
+
+-- what comes after the first `n`, looked up in its place
+pub settled : (f : ℕ → ℕ) (n end : ℕ) (high low new low' : List ℕ)
+    → n ≤ end
+    → end ≤ length low
+    → length high ≡ length low
+    → low' ≡ (take n (take end low) ++ new) ++ drop end low
+    → new ≡ map f (joined (drop n (take end high)) (drop n (take end low)))
+    → (length low' ≡ length low) × (drop n (take end low') ≡ drop n (map f (take end (joined high low))))
+settled f n end high low new low' a b even is made =
+    let first = take n (take end low) in
+    let size : length first ≡ n = omega (length-take n (take end low), length-take end low) in
+    let long : length new ≡ end - n =
+      ap length made ∙ length-map (joined (drop n (take end high)) (drop n (take end low))) f
+      ∙ length-joined (drop n (take end high)) (drop n (take end low))
+          (omega (length-drop n (take end high), length-drop n (take end low), length-take end high, length-take end low))
+      ∙ omega (length-drop n (take end low), length-take end low) in
+    let all : length (first ++ new) ≡ end = omega (length-append first new, size, long) in
+    (ap length is ∙ omega (length-append (first ++ new) (drop end low), all, length-drop end low),
+      ap (λ xs. drop n (take end xs)) is ∙ ap (drop n) (take_at (first ++ new) (drop end low) end all) ∙ drop_at first new n size
+      ∙ made ∙ looked_end f n end high low)
+
+pub are_bytes : (xs : List ℕ) → ((i x : ℕ) → get_elem? xs i ≡ some x → x < 2 ^ 8) → (i : ℕ) → get_or xs i 0 < 256
+are_bytes xs h i =
+    let cases : (i < length xs) ⊎ (length xs ≤ i) = omega in
+    elim cases [
+      | inl inside ↦ omega (h i (get_or xs i 0) (get_elem?-eq-get_or xs 0 inside))
+      | inr past ↦ omega (get_or-eq_default xs 0 past)
+    ]

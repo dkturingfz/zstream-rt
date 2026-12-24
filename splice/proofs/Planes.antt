@@ -1,35 +1,66 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Planes {𝓁} ⦃this_target : ThisTarget⦄ where
-from Rattle.common.specs.Reading use position, unread
+from Rattle.common.specs.Reading use position, unread, Reads
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_copies
 from Rattle.lemmas.specs.Base use
-    [], ◌∷◌, some, ap, ap₂, drop, length-drop, append-nil, inl, inr, length-append, length-replicate, length-take, length-take-le, refl, replicate, set, sym, take, take_all, true, ◌%◌, ◌/◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌++◌, length, ℕ
+    [], some, ap, ap₂, drop, length-drop, append-nil, inl, inr, length-append, length-take-le, refl, replicate, set,
+    sym, take, take_all, take_at, get_or-take, true, length, ◌∷◌, ◌<◌, ◌⊎◌, ◌%◌, ◌/◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌++◌
 from Rattle.lemmas.specs.Chained.Bits use pick
-from Rattle.common.specs.Reading use Reads
-from Rattle.splice.specs.Parts use coded_from, numbers, Fits
-from Rattle.splice.crate.proofs.Lemmas.Numbers use copied, grown, marked, pushed, take-set, true_no, length-set
+from Rattle.splice.specs.Parts use coded_from, numbers
+from Rattle.splice.crate.proofs.Lemmas.Numbers use copied, grown, pushed, take-set, true_no, length-set
 from Rattle.format.specs.Deflate use copy_back
 from Rattle.splice.crate.proofs.Lemmas.Steps use longer
 from Rattle.splice.crate.proofs.Lemmas.Stored use adds_too, filled, zeros_in
 from Rattle.lemmas.specs.Chained.Deflate use block
-from Rattle.symbols.specs.Marked use joined, length-joined
+from Rattle.symbols.specs.Marked use get_or-joined, joined, length-joined
+from Rattle.lemmas.specs.Ops use get_or-set_at
+from native.List use get_or-set-ne
 use Rattle.splice.crate.needs {𝓁} as needs
 
-pub planes-impl-Planes-marked-marks-preserved : needs.planes-impl-Planes-marked-marks-preserved-goal
-planes-impl-Planes-marked-marks-preserved k =
-    let (_, low, high, all) = k.marks.invariant in
-    rw (k.push.ensures.value, k.push-2.ensures.value, k.end.is)
-      (omega, omega (length-append k.marks.low [ k.marks.end % 256 ]),
-        omega (length-append k.marks.high [ 128 + k.marks.end / 256 ]),
-        marked k.marks.end k.marks.high k.marks.low low high all)
+pub planes-impl-Planes-begin-returns : needs.planes-impl-Planes-begin-returns-goal
+planes-impl-Planes-begin-returns k =
+    let part = k.index.ensures.value in
+    let window = k.args.window.now in
+    let n = k.len-3.result in
+    let more = drop n k.deref_mut.result.old in
+    let low : k.borrow-deref_mut.new ≡ window ++ more =
+      sym k.deref_mut.ensures.after ∙ part.1 ∙ ap (◌++ more) k.copy_from_slice.ensures.value in
+    rw k.end-self (
+      (omega (k.len-end.ensures.value, ap length low, length-append window more), λ is. absurd (true_no (sym is))), refl,
+      k.len-end.ensures.value, ap (take k.len-end.result) low ∙ take_at window more k.len-end.result (sym k.len-end.ensures.value))
 
-pub planes-impl-Planes-marked-returns : needs.planes-impl-Planes-marked-returns-goal
+pub planes-impl-Planes-mark-marks-preserved : needs.planes-impl-Planes-mark-marks-preserved-goal
+planes-impl-Planes-mark-marks-preserved k =
+    let i = k.marks.i in
+    let (_, low, high, all) = k.marks.invariant in
+    let old = k.marks.self-low in
+    let old' = k.marks.self-high in
+    let x = i % 256 in
+    let y = 128 + i / 256 in
+    let now : k.borrow-deref_mut.new ≡ set old i x =
+      sym k.deref_mut.ensures.after ∙ k.end-value ∙ ap (λ xs. set xs i x) k.deref_mut.ensures.before in
+    let now' : k.borrow-deref_mut-2.new ≡ set old' i y =
+      sym k.deref_mut-2.ensures.after ∙ k.end-value-2 ∙ ap (λ xs. set xs i y) k.deref_mut-2.ensures.before in
+    rw (now, now', k.i.is)
+      (omega k.marks-test.is, omega (low, length-set i x old), omega (high, length-set i x old, length-set i y old'),
+        λ j h.
+          let cases : (j < i) ⊎ (j ≡ i) = omega in
+          elim cases [
+            | inl early ↦ (get_or-set-ne old i j x 0 omega ∙ (all j early).0, get_or-set-ne old' i j y 0 omega ∙ (all j early).1)
+            | inr here ↦
+                (get_or-set_at old i j x 0 here (omega (low, k.marks-test.is)) ∙ rw here refl,
+                  get_or-set_at old' i j y 0 here (omega (low, high, k.marks-test.is)) ∙ rw here refl)
+          ])
+
+pub planes-impl-Planes-mark-returns : needs.planes-impl-Planes-mark-returns-goal
 unfolding pick
-planes-impl-Planes-marked-returns k =
-    let (most, low, high, all) = k.marks.invariant in
-    let long = length-joined k.marks.high k.marks.low omega in
-    ((omega, λ _. omega), refl,
-      rw (take_all k.marks.end (joined k.marks.high k.marks.low) (omega long)) (omega long, λ i h. all i omega))
+planes-impl-Planes-mark-returns k =
+    let (_, low, high, all) = k.marks.invariant in
+    let both = joined k.marks.self-high k.marks.self-low in
+    let long = length-joined k.marks.self-high k.marks.self-low high in
+    rw k.end-self ((low, λ _. high), refl, (length-take-le 32768 both (omega (long, low)), λ j h.
+      get_or-take 32768 both j 0 h ∙ get_or-joined k.marks.self-high k.marks.self-low j high
+      ∙ omega (all j (omega (h, k.marks-test.is)))))
 
 pub planes-impl-Planes-grow-returns-clause-same : needs.planes-impl-Planes-grow-returns-clause-same-goal
 planes-impl-Planes-grow-returns-clause-same k = rw k.end-self (elim k.if-len-room.branch [
@@ -59,12 +90,13 @@ gone : (k : needs.planes-impl-Planes-go-known-5)
     → let old = k.args.self.old in
       let r = k.if-marks in
       (r.value-field-1 ≤ length r.self-low × (old.marks ≡ true → length r.self-high ≡ length r.self-low))
+      × (old.end ≤ r.value-field-1)
       × (Reads k.args.input.now r.value-field-0 0 × position k.args.bits ≤ position r.value-field-0)
       × (coded_from k.args.tables.now k.args.input.now k.args.bits (numbers old)
         ≡ coded_from k.args.tables.now k.args.input.now r.value-field-0
             (take r.value-field-1 (pick old.marks (joined r.self-high r.self-low) r.self-low)))
 unfolding pick
-gone k = elim k.if-marks.branch [
+gone k = let old = k.args.self.old in elim k.if-marks.branch [
     | inl way ↦
         let even = rw (way.deref_mut.ensures.after, way.deref_mut-then-marks.ensures.after) at way.marked-after.ensures.length in
         let (reads, on, inside, same) =
@@ -72,27 +104,30 @@ gone k = elim k.if-marks.branch [
               way.deref_mut.ensures.after, way.deref_mut-then-marks.ensures.after)
             at way.marked-after.ensures.went in
         rw (way.self-low-is, way.self-high-is, way.value-field-0-is, way.value-field-1-is, way.if-marks.is)
-          ((omega (inside, length-joined _ _ even), λ _. even), (reads, omega on), same)
+          ((omega (inside, length-joined _ _ even), λ _. even),
+            omega (inside, length-take-le old.end (joined old.high old.low) (omega (length-joined old.high old.low (k.requires.fits.1 way.if-marks.is), k.requires.fits.0))),
+            (reads, omega on), same)
     | inr way ↦
         let (reads, on, inside, same) =
           rw (append-nil k.args.input.now, way.deref_mut-else-marks.ensures.before, way.deref_mut-else-marks.ensures.after)
             at (way.symbols-after.ensures.value []) in
         rw (way.self-low-is, way.self-high-is, way.value-field-0-is, way.value-field-1-is, way.if-marks.is)
-          ((omega inside, λ is. absurd (true_no (sym is))), (reads, omega on), same)
+          ((omega inside, λ is. absurd (true_no (sym is))),
+            omega (inside, length-take-le old.end old.low k.requires.fits.0), (reads, omega on), same)
   ]
 
 pub planes-impl-Planes-go-returns-clause-fits : needs.planes-impl-Planes-go-returns-clause-fits-goal
-planes-impl-Planes-go-returns-clause-fits k = rw k.end-self ((gone k).0, refl)
+planes-impl-Planes-go-returns-clause-fits k = rw k.end-self ((gone k).0, refl, (gone k).1)
 
 pub planes-impl-Planes-go-returns-clause-reads : needs.planes-impl-Planes-go-returns-clause-reads-goal
-planes-impl-Planes-go-returns-clause-reads k = (gone k).1
+planes-impl-Planes-go-returns-clause-reads k = (gone k).2
 
 pub planes-impl-Planes-go-returns-clause-same : needs.planes-impl-Planes-go-returns-clause-same-goal
-planes-impl-Planes-go-returns-clause-same k = rw k.end-self (gone k).2
+planes-impl-Planes-go-returns-clause-same k = rw k.end-self (gone k).3
 
 pub planes-impl-Planes-push-returns : needs.planes-impl-Planes-push-returns-goal
 planes-impl-Planes-push-returns k =
-    let (fits, marks) = k.grow.ensures.fits in
+    let (fits, marks, _) = k.grow.ensures.fits in
     let old = k.borrow-grow.new in
     let low = sym k.deref_mut.ensures.after ∙ k.end-value ∙ ap (λ xs. set xs old.end k.args.byte) k.deref_mut.ensures.before in
     let high : old.marks ≡ true → k.if-marks.self-high ≡ set old.high old.end 0 =
@@ -105,7 +140,7 @@ planes-impl-Planes-push-returns k =
     rw k.end-self (
       ((omega (ap length low, length-set old.end k.args.byte old.low, room),
           λ is. ap length (high is) ∙ length-set old.end 0 old.high ∙ fits.1 is ∙ sym (ap length low ∙ length-set old.end k.args.byte old.low)),
-        marks),
+        marks, omega room),
       pushed old.end k.args.byte old.marks old.high old.low k.if-marks.self-high k.borrow-deref_mut.new
           (ap (take (old.end + 1)) low ∙ take-set old.end k.args.byte old.low (omega room))
           (λ is. (fits.1 is, ap (take (old.end + 1)) (high is) ∙ take-set old.end 0 old.high (omega (room, fits.1 is))))
@@ -113,7 +148,7 @@ planes-impl-Planes-push-returns k =
 
 pub planes-impl-Planes-copy-returns : needs.planes-impl-Planes-copy-returns-goal
 planes-impl-Planes-copy-returns k =
-    let (fits, marks) = k.grow.ensures.fits in
+    let (fits, marks, _) = k.grow.ensures.fits in
     let old = k.borrow-grow.new in
     let end = k.copy_exact-end.result in
     let low : (length k.borrow-deref_mut.new ≡ length old.low)
@@ -133,7 +168,8 @@ planes-impl-Planes-copy-returns k =
         | inr way ↦ absurd (true_no (sym is ∙ way.if-marks.is))
       ] in
     rw k.end-self (
-      ((omega (low.0, k.grow.ensures.room, k.copy_exact-end.ensures.end, k.requires.near.0), λ is. (high is).0 ∙ fits.1 is ∙ sym low.0), marks),
+      ((omega (low.0, k.grow.ensures.room, k.copy_exact-end.ensures.end, k.requires.near.0), λ is. (high is).0 ∙ fits.1 is ∙ sym low.0), marks,
+          omega (k.grow.ensures.room, k.copy_exact-end.ensures.end)),
       copied old.end end k.args.run k.args.distance old.marks old.high old.low k.if-marks.self-high k.borrow-deref_mut.new
           low.1 (λ is. (fits.1 is, (high is).1))
         ∙ ap (copy_back k.args.run k.args.distance) k.grow.ensures.same)

@@ -1,15 +1,21 @@
-//! An experiment: one deflate stream, decoded by two threads.
+//! An experiment: one deflate stream, decoded by several threads in rounds.
 //!
-//! The second thread starts at a guess of where a block starts, with marks for the 32 KiB that it can't know. Only if the
-//! first thread ends exactly there are the two put together, and then they are what the stream decodes to. The
-//! symbols are decoded at nearly the speed of `symbols`, but the whole output stays in memory, and handling that takes more
-//! time than the second thread saves. It gives `None` for whatever it doesn't take.
+//! In each round one thread goes on from where the stream is. The others start further on at guesses of where a block
+//! starts, with marks for the 32 KiB that they can't know. A piece is taken only if it starts exactly where the one before
+//! it ended; its marks are looked up in the next round, on its own thread. Pieces that aren't taken are decoded again.
+//!
+//! If the stream is valid, what the rounds give is what it decodes to, from its start on without a gap. That it is valid is
+//! known only when `is_done` says so: what an invalid stream gave until then may be wrong.
+//!
+//! The buffers are used again from round to round. A piece ends at the first end of a block that is far enough on, so one
+//! huge block makes a huge piece. The whole input has to be there.
 
 #![targets("x86_64-linux")]
 #![total]
 
-mod both;
+mod lane;
 mod part;
 mod planes;
+mod rounds;
 
-pub use both::both;
+pub use rounds::Rounds;

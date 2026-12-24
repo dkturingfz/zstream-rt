@@ -1,0 +1,100 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Lane {𝓁} ⦃this_target : ThisTarget⦄ where
+from std.List use map
+from Rattle.lemmas.specs.Base use
+    [], ap, drop, get_or, inl, inr, length, refl, sym, take, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Num use ahead
+from Rattle.lemmas.specs.Steps use stream
+from Rattle.splice.crate.proofs.Lemmas.Look use are_bytes, looked_up, none_above, settled
+from Rattle.splice.crate.proofs.Lemmas.Numbers use length-numbers
+from Rattle.splice.specs.Parts use numbers
+from Rattle.splice.specs.Rename use looked
+from native.Bits use bit_or-eq-zero_iff
+from Rattle.splice.crate.proofs.Lemmas.Steps use longer
+use Rattle.splice.crate.needs {𝓁} as needs
+
+pub lane-find-header-requires-clause-reads : needs.lane-find-header-requires-clause-reads-goal
+lane-find-header-requires-clause-reads k more = longer k.args.input.now more _ (k.starting.ensures.value _ k.in-Some.is).0
+
+pub lane-look_up-numbers-preserved : needs.lane-look_up-numbers-preserved-goal
+lane-look_up-numbers-preserved k =
+    let old = k.args.low.old in
+    let high = k.args.high.now in
+    let full = k.args.full.now in
+    let i = k.numbers.i in
+    let (_, (long, done, rest)) = k.numbers.invariant in
+    let (abc, d) = (bit_or-eq-zero_iff _ _).0 k.if-load64-eq0.is in
+    let (ab, c) = (bit_or-eq-zero_iff _ _).0 abc in
+    let (a, b) = (bit_or-eq-zero_iff _ _).0 ab in
+    let none_there : (j : ℕ) → i ≤ j → j < i + 32 → get_or high j 0 ≡ 0 = λ j l h.
+      let cases : (j < i + 8) ⊎ ((i + 8 ≤ j) × (j < i + 16)) ⊎ ((i + 16 ≤ j) × (j < i + 24)) ⊎ (i + 24 ≤ j) = omega in
+      elim cases [
+        | inl q ↦ none_above high i j (sym (rw a at k.load64.ensures.value.value)) l q
+        | inr (inl q) ↦ none_above high (i + 8) j (sym (rw b at k.load64-then-len-ge32.ensures.value.value)) q.0 omega
+        | inr (inr (inl q)) ↦ none_above high (i + 16) j (sym (rw c at k.load64-then-len-ge32-2.ensures.value.value)) q.0 omega
+        | inr (inr (inr q)) ↦ none_above high (i + 24) j (sym (rw d at k.load64-then-len-ge32-3.ensures.value.value)) q omega
+      ] in
+    (omega (k.i.is, k.if-len-ge32.is, k.len-2.ensures.value, long), (long,
+      λ j h.
+        let cases : (j < i) ⊎ (i ≤ j) = omega in
+        elim cases [
+          | inl early ↦ done j early
+          | inr here ↦
+              let zero_there = none_there j here (omega (h, k.i.is)) in
+              rest j here
+              ∙ sym (ap (λ y. get_or full (y * 256 + get_or old j 0) 0) zero_there
+                  ∙ ap (looked full) {x = 0 * 256 + get_or old j 0} omega ∙ k.requires.full.1 (get_or old j 0) (are_bytes old k.ranges.low-items j))
+        ],
+      λ j h. rest j (omega (h, k.i.is))))
+
+pub lane-look_up-returns : needs.lane-look_up-returns-goal
+lane-look_up-returns k =
+    let (_, (long, done, _)) = k.numbers.invariant in
+    k.end-low ∙ looked_up k.args.full.now k.args.high.now k.args.low.old k.numbers.low k.requires.full k.requires.even long
+        λ i h. done i (omega (h, k.len.ensures.value, k.numbers-test.is, long))
+
+pub lane-impl-Piece-attempt-returns-clause-found : needs.lane-impl-Piece-attempt-returns-clause-found-goal
+unfolding pick
+lane-impl-Piece-attempt-returns-clause-found k _ =
+    let (_, marks, are) = k.mark.ensures.value in
+    let (_, there) = k.starting-bits.ensures.value _ k.in-Some.is in
+    let (_, same) = rw k.in-Some-blocks.is at k.blocks-bits.ensures.parted in
+    let (_, marks', on) = k.blocks-bits.ensures.fits in
+    rw k.end-self (marks' ∙ marks, (numbers k.borrow-mark.new, are, (
+      ap (λ at. stream (ahead k.args.input.now at) (numbers k.borrow-mark.new)) (sym there) ∙ same,
+      omega (on, length-numbers k.borrow-mark.new k.mark.ensures.value.0, length-numbers k.borrow-blocks.new k.blocks-bits.ensures.fits.0))))
+
+pub lane-impl-Piece-settle-returns : needs.lane-impl-Piece-settle-returns-goal
+unfolding pick
+lane-impl-Piece-settle-returns k =
+    let p = k.args.self in
+    let (full, fits, for_used) = k.requires in
+    let low : (length k.if-used.self-planes-low ≡ length p.planes.low)
+        × (pick p.used (drop 32768 (take p.planes.end k.if-used.self-planes-low)) []
+            ≡ pick p.used (drop 32768 (map (looked p.full) (numbers p.planes))) []) =
+      elim k.if-used.branch [
+        | inl way ↦
+            let (marks, long) = for_used way.if-used.is in
+            let part = way.index.ensures.value in
+            rw (way.self-planes-low-is, way.if-used.is, marks)
+              (settled (looked p.full) 32768 p.planes.end p.planes.high p.planes.low way.borrow.new way.borrow-deref_mut.new
+                long fits.0 (fits.1 marks)
+                (sym way.deref_mut.ensures.after ∙ part.1 ∙ rw (sym way.deref_mut.ensures.before, way.end-value) refl)
+                (way.look_up.ensures.value
+                  ∙ rw (part.0, way.index-then-used.ensures.value, way.deref.ensures.value, way.deref-then-used.ensures.value,
+                      way.deref_mut.ensures.before) refl))
+        | inr way ↦ rw (way.self-planes-low-is, way.if-used.is) (refl, refl)
+      ] in
+    ((full, (omega (low.0, fits.0), λ is. fits.1 is ∙ sym low.0), for_used), low.1)
+
+pub lane-impl-Piece-bytes-returns : needs.lane-impl-Piece-bytes-returns-goal
+unfolding pick
+lane-impl-Piece-bytes-returns k = elim k.if-used.branch [
+    | inl way ↦ rw (way.value-is, way.if-used.is) (way.index.ensures.value ∙ rw way.deref.ensures.value refl)
+    | inr way ↦ rw (way.value-is, way.if-used.is) refl
+  ]
+
+pub lane-impl-Lane-new-returns : needs.lane-impl-Lane-new-returns-goal
+unfolding pick
+lane-impl-Lane-new-returns k = ((k.new.ensures.value.0, k.new-2.ensures.value.0), rw k.new-2.ensures.value.1 refl)

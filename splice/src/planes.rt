@@ -23,18 +23,38 @@ impl Planes {
         Planes { low: Vec::new(), high: Vec::new(), end: 0, marks: false }
     }
 
-    /// For one that starts in the middle
-    pub fn marked() -> Planes
-        ensures { specs.Fits result × (result.marks ≡ true) × specs.AreMarks (specs.numbers result) }
-    {
-        let (mut low, mut high) = (Vec::new(), Vec::new());
-        let mut end = 0;
-        'marks: while end < WINDOW {
-            low.push((end % 256) as u8);
-            high.push((128 + end / 256) as u8);
-            end += 1;
+    /// For one that goes on from `window`
+    pub fn begin(&mut self, window: &[u8])
+        requires { specs.Fits self.old }
+        ensures {
+            specs.Fits self.new × (self.new.marks ≡ false) × (self.new.end ≡ length window.now)
+            × (take self.new.end self.new.low ≡ window.now)
         }
-        Planes { low, high, end, marks: true }
+    {
+        if self.low.len() < window.len() {
+            self.low = Vec::zeroed(window.len());
+        }
+        self.low[..window.len()].copy_from_slice(window);
+        self.end = window.len();
+        self.marks = false;
+    }
+
+    /// For one that starts in the middle
+    pub fn mark(&mut self)
+        ensures { specs.Fits self.new × (self.new.marks ≡ true) × specs.AreMarks (specs.numbers self.new) }
+    {
+        if self.low.len() < WINDOW || self.high.len() != self.low.len() {
+            self.low = Vec::zeroed(2 * WINDOW);
+            self.high = Vec::zeroed(2 * WINDOW);
+        }
+        let mut i = 0;
+        'marks: while i < WINDOW {
+            self.low[i] = (i % 256) as u8;
+            self.high[i] = (128 + i / 256) as u8;
+            i += 1;
+        }
+        self.end = WINDOW;
+        self.marks = true;
     }
 
     /// Makes room for that many.

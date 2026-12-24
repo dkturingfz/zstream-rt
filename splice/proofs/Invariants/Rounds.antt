@@ -1,0 +1,31 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Rounds {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.splice.crate.given {𝓁} use rounds-impl-Rounds-is_done-given, rounds-impl-Rounds-new-given
+use Rattle.splice.crate.given {𝓁} as given
+from Rattle.splice.specs.Rounds use AreWhole, waiting
+from Rattle.lemmas.specs.Base use take
+from native.List use length
+from std.List use []
+from std.Path use ◌≡◌
+
+abbrev pub rounds-impl-Rounds-new : rounds-impl-Rounds-new-given
+rounds-impl-Rounds-new = record {
+  lanes = λ now. AreWhole now.lanes × (waiting now.lanes ≡ []);
+  lanes-measure = λ now. now.threads - length now.lanes;
+}
+
+abbrev pub rounds-impl-Rounds-is_done : rounds-impl-Rounds-is_done-given
+rounds-impl-Rounds-is_done = record {
+  lanes = λ now. now.i ≤ length now.self.now.lanes × (waiting (take now.i now.self.now.lanes) ≡ []);
+  lanes-measure = λ now. length now.self.lanes - now.i;
+}
+
+abbrev pub rounds-run-size : given.rounds-run-size-type
+rounds-run-size lanes planes input place first size = 2 * length lanes
+
+abbrev pub rounds-run-closure-2-FnOnce-call_once-size : given.rounds-run-closure-2-FnOnce-call_once-size-type
+rounds-run-closure-2-FnOnce-call_once-size outer-ghosts self = λ _. 2 * length self.lanes + 1
+
+abbrev pub rounds-link-size : given.rounds-link-size-type
+rounds-link-size lanes place = length lanes

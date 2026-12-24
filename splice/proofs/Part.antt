@@ -4,12 +4,12 @@ from Rattle.common.specs.Codes use lengths_of
 from Rattle.common.specs.Lemmas.Reading use fewer, peek
 from Rattle.common.specs.Reading use Reads, position, unread
 from Rattle.common.types use bits-Bits as Bits
-from Rattle.format.specs.Deflate use copy_back, fixed_distances, fixed_lengths
 from Rattle.format.specs.Tables use
     distance_base, distance_bases, distance_extra, distance_extras, length_base, length_bases, length_extra,
     length_extras
 from Rattle.lemmas.specs.Base use
-    List, [], append-nil, bit_and, length-append, get_or, ◌∷◌, and_mask, ap, ap₂, inl, inr, no_eqb, yes_eqb, length, pow_mono, read_at, refl, some, sym, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∙◌, ◌≡◌, ◌≤◌
+    List, [], append-nil, bit_and, and_mask, ap, inl, inr, no_eqb, yes_eqb, length, pow_mono, refl, some, sym, ℕ,
+    ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌∙◌, ◌≡◌, ◌≤◌
 from Rattle.format.specs.Parser use ◌==◌
 from Rattle.lemmas.specs.Chained.Bits use pick
 from Rattle.lemmas.specs.Chained.Deflate use block
@@ -17,7 +17,7 @@ from Rattle.lemmas.specs.Chained.Huffman use decode, words
 from Rattle.lemmas.specs.Fuel use block_follows
 from Rattle.lemmas.specs.Look use At-mod, At-short, look_hit
 from Rattle.lemmas.specs.Num use ahead, ahead-split, length-ahead
-from Rattle.lemmas.specs.Ops use and_low, ops, read
+from Rattle.lemmas.specs.Ops use and_low, read
 from Rattle.lemmas.specs.Steps use block_dynamic, block_fixed, coded_end, coded_literal, stream
 from Rattle.splice.crate.proofs.Lemmas.Numbers use length-numbers
 use Rattle.splice.crate.needs {𝓁} as needs
@@ -56,15 +56,15 @@ part-symbol-returns k =
 
 pub part-symbols-symbols-preserved : needs.part-symbols-symbols-preserved-goal
 part-symbols-symbols-preserved k =
-    let (_, (_, marks), so_far) = k.symbols.invariant in
+    let (_, (_, marks, far), so_far) = k.symbols.invariant in
     let same = so_far ∙ k.go-bits.ensures.same in
     let (reads, _, found) = rw k.in_ok-after.is at k.symbol-after.ensures.value in
-    let ((fits, marks'), next) = k.push.ensures.value in
-    (reads, (fits, marks' ∙ k.go-bits.ensures.fits.1 ∙ marks), same ∙ rw next (coded_literal _ _ _ _ _ _ found k.if-value-lt256.is))
+    let ((fits, marks', on), next) = k.push.ensures.value in
+    (reads, (fits, marks' ∙ k.go-bits.ensures.fits.1 ∙ marks, omega (far, k.go-bits.ensures.fits.2, on)), same ∙ rw next (coded_literal _ _ _ _ _ _ found k.if-value-lt256.is))
 
 pub part-symbols-returns-then-value-eq256-clause-ends : needs.part-symbols-returns-then-value-eq256-clause-ends-goal
 part-symbols-returns-then-value-eq256-clause-ends k =
-    let (_, (_, marks), so_far) = k.symbols.invariant in
+    let (_, (_, marks, far), so_far) = k.symbols.invariant in
     let same = so_far ∙ k.go-bits.ensures.same in
     let (reads, _, found) = rw k.in_ok-after.is at k.symbol-after.ensures.value in
     (reads, same ∙ rw k.end-out (coded_end _ _ _ _ _ _ found k.if-value-eq256.is))
@@ -73,7 +73,7 @@ pub part-symbols-symbols-preserved-2 : needs.part-symbols-symbols-preserved-2-go
 unfolding length_base length_bases length_extra length_extras distance_base distance_bases distance_extra distance_extras
 part-symbols-symbols-preserved-2 k =
     let input = k.args.input.now in
-    let (_, (_, marks), so_far) = k.symbols.invariant in
+    let (_, (_, marks, far), so_far) = k.symbols.invariant in
     let same = so_far ∙ k.go-bits.ensures.same in
     let (_, _, first) = rw k.in_ok-after.is at k.symbol-after.ensures.value in
     let (_, small, _, one) = rw k.in_ok-after-2.is at k.number-after.ensures.value in
@@ -89,8 +89,8 @@ part-symbols-symbols-preserved-2 k =
     let two' = rw (← de) at two in
     let near'' : distance_base k.in_ok-after-3.field-0.1 + k.in_ok-after-4.field-0.1 ≤ length (numbers k.borrow-go.new) =
       rw db (omega (length-numbers k.borrow-go.new k.go-bits.ensures.fits.0)) in
-    let ((fits, marks'), next) = k.copy.ensures.value in
-    (reads, (fits, marks' ∙ k.go-bits.ensures.fits.1 ∙ marks),
+    let ((fits, marks', on), next) = k.copy.ensures.value in
+    (reads, (fits, marks' ∙ k.go-bits.ensures.fits.1 ∙ marks, omega (far, k.go-bits.ensures.fits.2, on)),
       same
         ∙ matched _ _ _ _ _ k.k.result _ _ _ _ _ _ _ first omega k.if-k-gt28.is small' one' second
             k.if-j-gt29.is near' two' near''
@@ -145,9 +145,9 @@ part-blocks-returns-then-head-eq1-clause-parted k =
       done k.at-block-bits-requires-clause-reads (numbers k.borrow-block-2.new) k.in_ok-bits.field-0 gives ∙ pick_yes _ _ _ (yes_eqb k.if-head-eq1.is)
         ∙ rw k.end-out refl)
 
-pub part-blocks-returns-then-next-until-clause-parted : needs.part-blocks-returns-then-next-until-clause-parted-goal
+pub part-blocks-returns-then-end-gt16777216-clause-parted : needs.part-blocks-returns-then-end-gt16777216-clause-parted-goal
 unfolding pick
-part-blocks-returns-then-next-until-clause-parted k =
+part-blocks-returns-then-end-gt16777216-clause-parted k =
     let (reads, gives) = rw k.in_ok-bits.is at k.block-bits.ensures.ends in
     (reads,
       done k.at-block-bits-requires-clause-reads (numbers k.borrow-block-2.new) k.in_ok-bits.field-0 gives ∙ pick_no _ _ _ (no_eqb k.if-head-eq1.is)
@@ -156,8 +156,8 @@ part-blocks-returns-then-next-until-clause-parted k =
 pub part-blocks-blocks-preserved : needs.part-blocks-blocks-preserved-goal
 part-blocks-blocks-preserved k =
     let (reads, gives) = rw k.in_ok-bits.is at k.block-bits.ensures.ends in
-    let (fits, marks) = k.block-bits.ensures.fits in
-    (reads, (fits, marks ∙ k.blocks.invariant.1.1), k.block-bits.ensures.kept,
+    let (fits, marks, on) = k.block-bits.ensures.fits in
+    (reads, (fits, marks ∙ k.blocks.invariant.1.1, omega (k.blocks.invariant.1.2, on)), k.block-bits.ensures.kept,
       done k.at-block-bits-requires-clause-reads (numbers k.borrow-block-2.new) k.in_ok-bits.field-0 gives ∙ pick_no _ _ _ (no_eqb k.if-head-eq1.is))
 
 pub part-blocks-blocks-smaller : needs.part-blocks-blocks-smaller-goal

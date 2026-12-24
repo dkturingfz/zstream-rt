@@ -1,6 +1,8 @@
-pub mod Both
 pub mod Part
-pub from Both use *
 pub from Part use *
 pub mod Planes
 pub from Planes use *
+pub mod Lane
+pub from Lane use *
+pub mod Rounds
+pub from Rounds use *

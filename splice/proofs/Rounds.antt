@@ -1,0 +1,310 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Rounds {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.lemmas.specs.Base use
+    [], ap, ap₂, append-nil, append_assoc, drop, drop_at, get_elem?, inl, inr, length, length-drop, length-take-le,
+    refl, some, some-injective, suc, subst, sym, take, take_all, List, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Chained.Deflate use Decoded
+from Rattle.lemmas.specs.Num use ahead
+from Rattle.lemmas.specs.Steps use stream
+from Rattle.splice.crate.proofs.Lemmas.Lanes use
+    all_given, given_with, last_one, length-pieces, none_given, none_turned, none_waiting, none_whole, nothing_in,
+    piece_early, piece_last, turned_with, turned_without, waiting_next, waiting_with, whole_at, whole_with,
+    whole_without
+from Rattle.splice.crate.proofs.Lemmas.Look use looked_end, window_in
+from Rattle.splice.crate.proofs.Lemmas.Moves use head_on, moves_on, piece_on, stays
+from Rattle.splice.crate.proofs.Lemmas.Numbers use length-numbers, true_no
+from Rattle.splice.specs.Parts use numbers
+from Rattle.splice.specs.Rename use looked
+from Rattle.splice.specs.Rounds use
+    Finds, Holds, IsSound, Moves, Turned, Whole, fresh, gives, ready, waiting, pieces
+from Rattle.splice.types use lane-Lane as Lane
+from std.List use map
+use Rattle.splice.crate.needs {𝓁} as needs
+
+-- the lane that is taken off, and those before it
+apart : (lanes rest : List Lane) (lane : Lane)
+    → get_elem? lanes (length lanes - 1) ≡ some lane
+    → rest ≡ take (length lanes - 1) lanes
+    → lanes ≡ rest ++ [ lane ]
+apart lanes rest lane last is = last_one lanes lane last ∙ ap (◌++ [ lane ]) (sym is)
+
+pub rounds-go_on-returns-then-last : needs.rounds-go_on-returns-then-last-goal
+unfolding pick
+rounds-go_on-returns-then-last k =
+    let (fits, none) = k.new.ensures.value in
+    (fits, omega, rw k.if-last.is (sym (length-numbers k.new.result fits) ∙ ap length none))
+
+pub rounds-go_on-returns : needs.rounds-go_on-returns-goal
+unfolding pick
+rounds-go_on-returns k =
+    let input = k.args.input.now in
+    let window = k.args.place.now.window in
+    let (fits, bytes, end, is) = k.begin.ensures.value in
+    let is = is ∙ k.deref.ensures.value in
+    let end = end ∙ ap length k.deref.ensures.value in
+    let (_, there) = k.starting-bits.ensures.value _ k.in_ok-bits.is in
+    let (_, same) = rw (k.in_ok-bits-2.is, bytes, is) at k.blocks-bits.ensures.parted in
+    let (fits', marks, on) = k.blocks-bits.ensures.fits in
+    let new = k.borrow-blocks.new in
+    let long = length-take-le new.end new.low fits'.0 in
+    rw (k.if-last.is, k.len.ensures.value, k.at.is)
+      (fits', omega (on, end), (refl, (ap (λ at. stream (ahead input at) window) (sym there) ∙ same ∙ rw (marks ∙ bytes) refl, omega (on, end, long))))
+
+pub rounds-run-returns-else-pop-clause-turned : needs.rounds-run-returns-else-pop-clause-turned-goal
+rounds-run-returns-else-pop-clause-turned k =
+    let none = nothing_in k.args.lanes (k.pop-lane.ensures.some k.in-None.is) in
+    let rest : k.borrow-pop.new ≡ [] = k.pop-lane.ensures.rest ∙ rw none refl in
+    rw (rest, none) (none_turned k.args.input.now, none_given ∙ sym none_waiting)
+
+pub rounds-run-join-lane-requires : needs.rounds-run-join-lane-requires-goal
+rounds-run-join-lane-requires k =
+    let split = apart k.args.lanes k.borrow-pop.new k.in-Some.field-0
+          (sym k.pop-lane.ensures.last ∙ k.in-Some.is) k.pop-lane.ensures.rest in
+    let (rest, one) = whole_without k.borrow-pop.new k.in-Some.field-0 (rw split at k.requires.whole) in
+    (record { lower = (one, k.requires.small) }, record { lower = (rest, k.requires.fits, k.requires.small) })
+
+pub rounds-run-returns-clause-turned : needs.rounds-run-returns-clause-turned-goal
+rounds-run-returns-clause-turned k =
+    let lane = k.in-Some.field-0 in
+    let split = apart k.args.lanes k.borrow-pop.new lane
+          (sym k.pop-lane.ensures.last ∙ k.in-Some.is) k.pop-lane.ensures.rest in
+    let (one, two) = k.join-lane.ensures.value in
+    let ((done, next), same) = one.lower in
+    let ((turned, same'), _) = two.lower in
+    rw (k.push.ensures.value, split, waiting_with k.borrow-pop.new lane)
+      (turned_with k.args.input.now k.join-lane.result.1.0 k.join-lane.result.0 turned (done, next),
+        given_with k.join-lane.result.1.0 k.join-lane.result.0 ∙ ap₂ ◌++◌ same' same)
+
+pub rounds-link-returns-else-pop : needs.rounds-link-returns-else-pop-goal
+rounds-link-returns-else-pop k input turned =
+    let none = nothing_in k.args.lanes (k.pop-lane.ensures.some k.in-None.is) in
+    let rest : k.borrow-pop.new ≡ [] = k.pop-lane.ensures.rest ∙ rw none refl in
+    rw (rest, none, none_waiting) ((none_whole, refl), (stays input k.args.place, λ is. (is, refl)))
+
+pub rounds-link-link-lanes-requires : needs.rounds-link-link-lanes-requires-goal
+rounds-link-link-lanes-requires k =
+    let (input, turned) = k.requires in
+    let split = apart k.args.lanes k.borrow-pop.new k.in-Some.field-0
+          (sym k.pop-lane.ensures.last ∙ k.in-Some.is) k.pop-lane.ensures.rest in
+    (input, (turned_without input k.borrow-pop.new k.in-Some.field-0 (rw split at turned)).0)
+
+-- the lane that `link` looks at
+linked : (input : List ℕ) (lanes rest : List Lane) (lane : Lane)
+    → get_elem? lanes (length lanes - 1) ≡ some lane
+    → rest ≡ take (length lanes - 1) lanes
+    → Turned input lanes
+    → (lanes ≡ rest ++ [ lane ]) × (Turned input rest × (Whole lane.done × Finds input lane.next))
+linked input lanes rest lane last is turned =
+    let split = apart lanes rest lane last is in (split, turned_without input rest lane (rw split at turned))
+
+pub rounds-link-index-requires : needs.rounds-link-index-requires-goal
+rounds-link-index-requires k =
+    let (input, turned) = k.requires in
+    let (_, (_, (_, (full, _, _)))) = linked input k.args.lanes k.borrow-pop.new k.in-Some.field-0
+          (sym k.pop-lane.ensures.last ∙ k.in-Some.is) k.pop-lane.ensures.rest turned in
+    omega (full.0, ap length k.deref_mut.ensures.before)
+
+pub rounds-link-copy_from_slice-allowed : needs.rounds-link-copy_from_slice-allowed-goal
+rounds-link-copy_from_slice-allowed k other =
+    let (input, turned) = k.requires in
+    let (_, (_, (_, (full, _, _)))) = linked input k.args.lanes k.borrow-pop.new k.in-Some.field-0
+          (sym k.pop-lane.ensures.last ∙ k.in-Some.is) k.pop-lane.ensures.rest turned in
+    absurd (other (ap length k.index.ensures.value.0
+      ∙ omega (length-drop 32768 k.deref_mut.result.old, ap length k.deref_mut.ensures.before, full.0, k.if-len-eq32768.is, k.len.ensures.value, ap length k.deref.ensures.value)))
+
+pub rounds-link-index-then-end-ge32768-requires : needs.rounds-link-index-then-end-ge32768-requires-goal
+rounds-link-index-then-end-ge32768-requires k =
+    let (input, turned) = k.requires in
+    let (_, (_, (_, (_, fits, _)))) = linked input k.args.lanes k.borrow-pop.new k.in-Some.field-0
+          (sym k.pop-lane.ensures.last ∙ k.in-Some.is) k.pop-lane.ensures.rest turned in
+    omega (fits.0, ap length k.deref-then-end-ge32768.ensures.value)
+
+-- how long a part of the output is
+long_part : (n end : ℕ) (xs : List ℕ) → n ≤ end → end ≤ length xs → length (drop n (take end xs)) ≡ end - n
+long_part n end xs a b = omega (length-drop n (take end xs), length-take-le end xs b)
+
+pub rounds-link-copy_from_slice-then-end-ge32768-allowed : needs.rounds-link-copy_from_slice-then-end-ge32768-allowed-goal
+rounds-link-copy_from_slice-then-end-ge32768-allowed k other =
+    let (input, turned) = k.requires in
+    let (_, (_, (_, (_, fits, _)))) = linked input k.args.lanes k.borrow-pop.new k.in-Some.field-0
+          (sym k.pop-lane.ensures.last ∙ k.in-Some.is) k.pop-lane.ensures.rest turned in
+    let p = k.in-Some.field-0.next.planes in
+    absurd (other (ap length k.deref_mut-then-end-ge32768.ensures.before ∙ sym k.len.ensures.value ∙ k.if-len-eq32768.is
+      ∙ sym (ap length (k.index-then-end-ge32768.ensures.value ∙ rw k.deref-then-end-ge32768.ensures.value refl)
+          ∙ long_part (p.end - 32768) p.end p.low omega fits.0 ∙ omega k.if-end-ge32768.is)))
+
+pub rounds-link-index-then-end-ge32768-2-requires : needs.rounds-link-index-then-end-ge32768-2-requires-goal
+rounds-link-index-then-end-ge32768-2-requires k =
+    let (input, turned) = k.requires in
+    let (_, (_, (_, (_, fits, found)))) = linked input k.args.lanes k.borrow-pop.new k.in-Some.field-0
+          (sym k.pop-lane.ensures.last ∙ k.in-Some.is) k.pop-lane.ensures.rest turned in
+    omega (fits.0, fits.1 (found k.if-used.is).0, ap length k.deref-then-end-ge32768-2.ensures.value)
+
+pub rounds-link-look_up-requires-clause-even : needs.rounds-link-look_up-requires-clause-even-goal
+rounds-link-look_up-requires-clause-even k =
+    let (input, turned) = k.requires in
+    let (_, (_, (_, (_, fits, found)))) = linked input k.args.lanes k.borrow-pop.new k.in-Some.field-0
+          (sym k.pop-lane.ensures.last ∙ k.in-Some.is) k.pop-lane.ensures.rest turned in
+    let p = k.in-Some.field-0.next.planes in
+    let even = fits.1 (found k.if-used.is).0 in
+    ap length (k.index-then-end-ge32768-2.ensures.value ∙ rw k.deref-then-end-ge32768-2.ensures.value refl)
+    ∙ long_part (p.end - 32768) p.end p.high omega (omega (even, fits.0))
+    ∙ sym (long_part (p.end - 32768) p.end p.low omega fits.0)
+    ∙ sym (ap length (k.deref_mut-then-end-ge32768-2.ensures.before ∙ sym k.deref_mut-then-end-ge32768.ensures.after
+        ∙ k.copy_from_slice-then-end-ge32768.ensures.value ∙ k.index-then-end-ge32768.ensures.value
+        ∙ rw k.deref-then-end-ge32768.ensures.value refl))
+
+pub rounds-link-look_up-requires-clause-full : needs.rounds-link-look_up-requires-clause-full-goal
+rounds-link-look_up-requires-clause-full k =
+    let (input, turned) = k.requires in
+    let (_, (_, (_, (full, _, _)))) = linked input k.args.lanes k.borrow-pop.new k.in-Some.field-0
+          (sym k.pop-lane.ensures.last ∙ k.in-Some.is) k.pop-lane.ensures.rest turned in
+    let at = k.link-lanes.result.1 in
+    let table : k.deref-then-end-ge32768-3.result.now ≡ take 32768 k.in-Some.field-0.next.full ++ at.window =
+      k.deref-then-end-ge32768-3.ensures.value ∙ sym k.deref_mut.ensures.after ∙ k.index.ensures.value.1
+      ∙ rw (k.copy_from_slice.ensures.value, k.deref.ensures.value, k.deref_mut.ensures.before) refl in
+    rw table (window_in k.in-Some.field-0.next.full at.window full (sym k.len.ensures.value ∙ k.if-len-eq32768.is))
+
+pub rounds-link-returns : needs.rounds-link-returns-goal
+unfolding pick
+rounds-link-returns k input turned =
+    let lane = k.in-Some.field-0 in
+    let (split, (before, (done, finds))) = linked input k.args.lanes k.borrow-pop.new lane
+          (sym k.pop-lane.ensures.last ∙ k.in-Some.is) k.pop-lane.ensures.rest turned in
+    let ((whole, same), (moves, last)) = k.link-lanes.ensures.value input before in
+    let old = k.link-lanes.result.0 in
+    let was = given_with k.borrow-pop.new lane in
+    elim k.after-if-used.branch [
+      | inr way ↦
+          rw (k.push.ensures.value, split, way.place-at-is, way.place-last-is, way.place-window-is, way.piece-used-is, way.piece-full-is)
+            ((whole_with old _ whole (done, (finds.0, finds.1, λ is. absurd (true_no (sym is)))),
+                given_with old _ ∙ ap (◌++ ready lane.done) same ∙ sym was),
+              (rw (waiting_with old _, append-nil (waiting old)) moves, λ is. ((last is).0, waiting_with old _ ∙ rw (last is).1 refl)))
+      | inl way ↦
+          let p = lane.next in
+          let at = k.link-lanes.result.1 in
+          let (full, fits, found) = finds in
+          let found = found way.if-used.is in
+          let size : length at.window ≡ 32768 = sym way.len.ensures.value ∙ way.if-len-eq32768.is in
+          let f = take 32768 p.full ++ at.window in
+          let table : way.borrow-deref_mut.new ≡ f =
+            sym way.deref_mut.ensures.after ∙ way.index.ensures.value.1
+            ∙ rw (way.copy_from_slice.ensures.value, way.deref.ensures.value, way.deref_mut.ensures.before) refl in
+          let n = p.planes.end - 32768 in
+          let low : way.deref_mut-then-end-ge32768-2.result.old ≡ drop n (take p.planes.end p.planes.low) =
+            way.deref_mut-then-end-ge32768-2.ensures.before ∙ sym way.deref_mut-then-end-ge32768.ensures.after
+            ∙ way.copy_from_slice-then-end-ge32768.ensures.value ∙ way.index-then-end-ge32768.ensures.value
+            ∙ rw way.deref-then-end-ge32768.ensures.value refl in
+          let window : way.borrow-deref_mut-then-end-ge32768-2.new ≡ drop n (map (looked f) (numbers p.planes)) =
+            sym way.deref_mut-then-end-ge32768-2.ensures.after ∙ way.look_up.ensures.value
+            ∙ rw (low, way.deref-then-end-ge32768-3.ensures.value, table, way.index-then-end-ge32768-2.ensures.value,
+                way.deref-then-end-ge32768-2.ensures.value, found.0) (looked_end (looked f) n p.planes.end p.planes.high p.planes.low) in
+          let is_full = window_in p.full at.window full size in
+          let known = drop_at (take 32768 p.full) at.window 32768 (length-take-le 32768 p.full (omega full.0)) in
+          let more = piece_on input p at f _ found fits way.if-start-at.is way.if-not-last.is size is_full known window in
+          rw (k.push.ensures.value, split, way.place-at-is, way.place-last-is, way.place-window-is, way.piece-used-is, way.piece-full-is, table)
+            ((whole_with old _ whole (done, (is_full, fits, λ _. (found.0, way.if-end-ge32768.is))),
+                given_with old _ ∙ ap (◌++ ready lane.done) same ∙ sym was),
+              (rw (waiting_with old _, way.if-used.is) (moves_on input k.args.place at _ (waiting old) _ moves more),
+                λ is. absurd (true_no (sym (last is).0 ∙ way.if-not-last.is))))
+    ]
+
+pub rounds-impl-Rounds-new-lanes-init : needs.rounds-impl-Rounds-new-lanes-init-goal
+rounds-impl-Rounds-new-lanes-init k = rw k.new-lanes.ensures.value (none_whole, none_waiting)
+
+pub rounds-impl-Rounds-new-lanes-preserved : needs.rounds-impl-Rounds-new-lanes-preserved-goal
+rounds-impl-Rounds-new-lanes-preserved k =
+    let (whole, none) = k.lanes.invariant in
+    let (one, none') = k.new.ensures.value in
+    rw k.push.ensures.value
+      (whole_with k.lanes.lanes k.new.result whole one, waiting_with k.lanes.lanes k.new.result ∙ rw (none, none') refl)
+
+pub rounds-impl-Rounds-new-returns-clause-holds : needs.rounds-impl-Rounds-new-returns-clause-holds-goal
+unfolding pick
+rounds-impl-Rounds-new-returns-clause-holds k input =
+    ([], (refl, ([], rw k.new-3.ensures.value refl, inr refl)), λ _ _ _. sym k.lanes.invariant.1)
+
+pub rounds-impl-Rounds-next-returns : needs.rounds-impl-Rounds-next-returns-goal
+unfolding pick
+rounds-impl-Rounds-next-returns k now is =
+    let input = k.args.input.now in
+    let self = k.args.self in
+    let head = k.in_ok-head.field-0 in
+    let (turned, gave) = k.run-lanes.ensures.turned in
+    let heads = rw k.in_ok-head.is at k.run-lanes.ensures.head in
+    let ((whole, same), (moves, last)) = k.link-lanes.ensures.value input turned in
+    let next = k.link-lanes.result in
+    let all : Moves input self.place next.1 (fresh head ++ waiting next.0) =
+      elim k.if-not-last.branch [
+        | inl way ↦
+            moves_on input self.place k.if-not-last.place next.1 (fresh head) (waiting next.0)
+              (rw way.place-is
+                (head_on input self.place head way.borrow-extend_from_copies.new heads way.if-not-last.is
+                  (way.extend_from_copies.ensures.value
+                    ∙ rw (way.new-window.ensures.value, way.index.ensures.value, way.saturating_sub.ensures.value, way.deref.ensures.value) refl)))
+              moves
+        | inr way ↦
+            let none : head.planes.end ≡ 0 = (rw way.if-not-last.is at heads).2 in
+            let skip : head.skip ≡ 0 = omega (none, heads.1) in
+            rw (none, skip) (rw way.place-is at moves)
+      ] in
+    subst
+      (λ r. IsSound r × ((d : Decoded) (out : List ℕ) → Holds input d self out → Holds input d r (out ++ gives r)))
+      (some-injective _ now is)
+      ((whole, heads.0, heads.1),
+        λ d out (before, stands, adds).
+          let (after, stands', adds') = all d before stands in
+          (after, stands', λ o r valid.
+            adds' o r valid ∙ rw (adds o r valid, all_given next.0 (fresh head), same, gave)
+              (append_assoc out (waiting self.lanes) (fresh head ++ waiting next.0)
+                ∙ ap (out ++◌) (sym (append_assoc (waiting self.lanes) (fresh head) (waiting next.0)))
+                ∙ sym (append_assoc out (waiting self.lanes ++ fresh head) (waiting next.0)))))
+
+pub rounds-impl-Rounds-len-returns : needs.rounds-impl-Rounds-len-returns-goal
+rounds-impl-Rounds-len-returns k = omega (k.len.ensures.value, length-pieces k.args.self.now.lanes (fresh k.args.self.now.head))
+
+pub rounds-impl-Rounds-piece-bytes-requires : needs.rounds-impl-Rounds-piece-bytes-requires-goal
+rounds-impl-Rounds-piece-bytes-requires k =
+    (whole_at k.args.self.now.lanes k.args.k k.element-value.value k.requires.0.0
+      (ap (λ ls. get_elem? ls k.args.k) (sym k.deref.ensures.value) ∙ k.element-value.is)).0
+
+pub rounds-impl-Rounds-piece-returns : needs.rounds-impl-Rounds-piece-returns-goal
+rounds-impl-Rounds-piece-returns k =
+    let self = k.args.self.now in
+    let last = fresh self.head in
+    elim k.if-k-len.branch [
+      | inl way ↦
+          piece_early self.lanes last k.args.k way.element-value.value
+            (ap (λ ls. get_elem? ls k.args.k) (sym way.deref.ensures.value) ∙ way.element-value.is)
+          ∙ ap some (sym (ap (λ s. s.now) way.value-is ∙ way.bytes.ensures.value))
+      | inr way ↦
+          ap (get_elem? (pieces self.lanes last)) {x = k.args.k} {y = length self.lanes}
+            (omega (way.if-k-len.is, k.len.ensures.value, k.requires.1, length-pieces self.lanes last))
+          ∙ piece_last self.lanes last
+          ∙ ap some (sym (ap (λ s. s.now) way.value-is ∙ way.index.ensures.value ∙ rw way.deref-else-k-len.ensures.value refl))
+    ]
+
+pub rounds-impl-Rounds-is_done-lanes-init : needs.rounds-impl-Rounds-is_done-lanes-init-goal
+rounds-impl-Rounds-is_done-lanes-init k = (omega, none_waiting)
+
+pub rounds-impl-Rounds-is_done-lanes-preserved : needs.rounds-impl-Rounds-is_done-lanes-preserved-goal
+unfolding pick
+rounds-impl-Rounds-is_done-lanes-preserved k =
+    let i = k.lanes.i in
+    let lanes = k.args.self.now.lanes in
+    let (inside, none) = k.lanes.invariant in
+    let lane = k.element-value.value in
+    let there : get_elem? lanes i ≡ some lane = ap (λ ls. get_elem? ls i) (sym k.deref.ensures.value) ∙ k.element-value.is in
+    (omega (k.i.is, k.lanes-test.is, k.len.ensures.value),
+      ap (λ n. waiting (take n lanes)) {y = suc i} (omega k.i.is) ∙ waiting_next lanes i lane there ∙ rw (none, k.if-used.is) refl)
+
+pub rounds-impl-Rounds-is_done-returns : needs.rounds-impl-Rounds-is_done-returns-goal
+unfolding pick
+rounds-impl-Rounds-is_done-returns k last input d out (all, (stands, _), adds) =
+    let (inside, none) = k.lanes.invariant in
+    let lanes = k.args.self.now.lanes in
+    let whole : waiting lanes ≡ [] = ap waiting (sym (take_all k.lanes.i lanes (omega (k.len.ensures.value, k.lanes-test.is)))) ∙ none in
+    let rest = ahead input k.args.self.now.place.at in
+    let is : d ≡ some (all, rest) = stands ∙ rw last refl in
+    (rest, is ∙ ap (λ o. some (o, rest)) (adds all rest is ∙ rw whole (append-nil out)))

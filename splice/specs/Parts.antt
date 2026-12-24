@@ -1,6 +1,6 @@
 -- What the parts of a stream are read as. Nothing is said where the answer is `None`.
 
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.common.specs.Codes use lengths_of
 from Rattle.common.specs.Reading use Reads, position, unread
 from Rattle.common.types use bits-Bits as Bits
@@ -12,11 +12,10 @@ from Rattle.lemmas.specs.Num use ahead
 from Rattle.lemmas.specs.Steps use coded, stream
 from Rattle.symbols.specs.Marked use joined
 from Rattle.symbols.types use tables-Tables as Tables
-from Rattle.splice.specs.Rename use AreMarks, known, low_byte
 from Rattle.splice.types use planes-Planes as Planes
-from native.List use drop, length, take
+from native.List use length, take
 from std.Bool use Bool, true
-from std.List use List, [], ◌++◌, map
+from std.List use List, [], ◌++◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -26,7 +25,7 @@ abbrev pub Fits : Planes → Type 0
 Fits p = p.end ≤ length p.low × (p.marks ≡ true → length p.high ≡ length p.low)
 
 abbrev pub Keeps : (old new : Planes) → Type 0
-Keeps old new = Fits new × (new.marks ≡ old.marks)
+Keeps old new = Fits new × (new.marks ≡ old.marks) × old.end ≤ new.end
 
 abbrev pub numbers : Planes → List ℕ
 numbers p = take p.end (pick p.marks (joined p.high p.low) p.low)
@@ -60,20 +59,6 @@ abbrev pub Parted : (input : List ℕ) (b : Bits) (before after : List ℕ) → 
 Parted input b before after none = Unit {0}
 Parted input b before after (some p) =
     Reads input p.0 0 × (stream (unread input b) before ≡ going p.1 (unread input p.0) after)
-
-abbrev pub First : List ℕ → Option (ℕ × Planes) → Type 0
-First input none = Unit {0}
-First input (some p) = Fits p.1 × (stream (ahead input 0) [] ≡ stream (ahead input p.0) (numbers p.1))
-
-abbrev pub Second : List ℕ → (from : ℕ) → Option Planes → Type 0
-Second input from none = Unit {0}
-Second input from (some all) =
-    (Fits all × (all.marks ≡ true))
-    × ((marks : List ℕ) × AreMarks marks × (rest : List ℕ) × (stream (ahead input from) marks ≡ some (numbers all, rest)))
-
-abbrev pub Joined : (before after out : List ℕ) → Type 0
-Joined before after out =
-    let n = length before - 32768 in out ≡ map low_byte (take n before ++ map (known (drop n before)) after)
 
 -- `out` is what the stream that the input starts with decodes to.
 abbrev pub Decodes : (input out : List ℕ) → Type 0

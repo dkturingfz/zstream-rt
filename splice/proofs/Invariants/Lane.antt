@@ -1,0 +1,49 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Lane {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.splice.crate.given {𝓁} use
+    lane-find-given, lane-impl-Piece-decode-given, lane-impl-Piece-new-given, lane-look_up-given
+from Rattle.splice.specs.Parts use Fits
+from Rattle.splice.specs.Rename use IsFull, looked
+from Rattle.symbols.specs.Entries use Kept
+from native.List use get_or, length
+from std.Bool use false
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub lane-find : lane-find-given
+lane-find = record {
+  places = λ now. now.args.from ≤ now.at × Kept now.tables;
+  places-measure = λ now. now.until - now.at;
+  lengths = λ now. now.k ≤ 19;
+  lengths-measure = λ now. 19 - now.k;
+}
+
+-- what the places before `i` stand for, and the rest as it was
+abbrev LookedUp : (full high old low : List ℕ) (i : ℕ) → Type 0
+LookedUp full high old low i =
+    (length low ≡ length old)
+    × ((k : ℕ) → k < i → get_or low k 0 ≡ looked full (get_or high k 0 * 256 + get_or old k 0))
+    × ((k : ℕ) → i ≤ k → get_or low k 0 ≡ get_or old k 0)
+
+abbrev pub lane-look_up : lane-look_up-given
+lane-look_up = record {
+  numbers = λ now. now.i ≤ length now.args.low.old × LookedUp now.full.now now.high.now now.args.low.old now.low.old now.i;
+  numbers-measure = λ now. length now.low - now.i;
+  some = λ now.
+      (now.i-initial ≤ now.i × now.i ≤ now.stop × now.i-initial < now.stop × now.stop ≤ length now.args.low.old)
+      × LookedUp now.full.now now.high.now now.args.low.old now.low.old now.i;
+  some-measure = λ now. now.stop - now.i;
+}
+
+abbrev pub lane-impl-Piece-new : lane-impl-Piece-new-given
+lane-impl-Piece-new = record {
+  bytes = λ now. now.i ≤ 256 × (length now.full ≡ 65536) × ((k : ℕ) → k < now.i → get_or now.full k 0 ≡ k);
+  bytes-measure = λ now. 256 - now.i;
+}
+
+abbrev pub lane-impl-Piece-decode : lane-impl-Piece-decode-given
+lane-impl-Piece-decode = record {
+  guesses = λ now. IsFull now.self.full × Fits now.self.planes × (now.self.used ≡ false);
+  guesses-measure = λ now. now.until - now.from;
+}

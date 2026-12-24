@@ -1,5 +1,5 @@
-//! `demo GUESS` decodes the raw deflate stream from standard input on two threads, where the second starts at the bit
-//! GUESS. It exits with 1 and writes nothing if `both` gives no answer.
+//! `demo THREADS SIZE` decodes the raw deflate stream from standard input in rounds, in which each thread but one gets about
+//! SIZE bytes of the input. It exits with 0 only if the stream is valid; what it wrote before it exits with 1 may be wrong.
 
 #![targets("x86_64-linux")]
 
@@ -8,14 +8,19 @@ use std::io::{self, Read, Write};
 
 #[unconfined]
 fn main() -> u8 {
-    let guess = env::args().nth(1).unwrap().parse::<usize>().unwrap();
+    let mut arguments = env::args().skip(1);
+    let threads = arguments.next().unwrap().parse::<usize>().unwrap();
+    let size = arguments.next().unwrap().parse::<usize>().unwrap();
     let mut input = Vec::new();
     io::stdin().read_to_end(&mut input).unwrap();
-    match splice::both(&input, guess) {
-        Some(out) => {
-            io::stdout().write_all(&out).unwrap();
-            0
+    let mut out = io::stdout();
+    let mut rounds = splice::Rounds::new(threads, size);
+    while !rounds.is_done() {
+        let Some(next) = rounds.next(&input) else { return 1 };
+        rounds = next;
+        for k in 0..rounds.len() {
+            out.write_all(rounds.piece(k)).unwrap();
         }
-        None => 1,
     }
+    0
 }

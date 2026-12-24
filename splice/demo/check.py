@@ -1,4 +1,4 @@
-"""Runs `demo` on streams with a block boundary at a place that is known to a byte, and on damaged ones.
+"""Runs `demo` on whole streams and on damaged ones, with few and many threads and small and large pieces.
 
 Usage: check.py DEMO
 """
@@ -7,19 +7,20 @@ import random
 import subprocess
 import sys
 import zlib
+from concurrent.futures import ThreadPoolExecutor
+
+SETTINGS = ((1, 4096), (2, 1), (2, 3000), (3, 9000), (4, 1500), (4, 20000), (4, 1 << 20), (7, 6000))
 
 
-def raw(data, level, strategy, cut):
-    """The stream, and the byte in which a block ends after `cut` bytes of output."""
-    c = zlib.compressobj(level, zlib.DEFLATED, -15, 9, strategy)
-    head = c.compress(data[:cut]) + c.flush(zlib.Z_PARTIAL_FLUSH)
-    return head + c.compress(data[cut:]) + c.flush(), len(head)
+def raw(data, level, strategy, memory):
+    c = zlib.compressobj(level, zlib.DEFLATED, -15, memory, strategy)
+    return c.compress(data) + c.flush()
 
 
-def decode(demo, stream, guess):
-    done = subprocess.run([demo, str(guess)], input=stream, capture_output=True)
-    assert done.returncode in (0, 1), (done.returncode, done.stderr)
-    return done.stdout if done.returncode == 0 else None
+def decode(demo, stream, setting):
+    done = subprocess.run([demo, *map(str, setting)], input=stream, capture_output=True)
+    assert done.returncode in (0, 1), (setting, done.returncode, done.stderr)
+    return done.returncode == 0, done.stdout
 
 
 def reference(stream):
@@ -31,44 +32,57 @@ def reference(stream):
     return out if d.eof else None
 
 
+def check(demo, name, data, level, strategy, memory):
+    rng = random.Random(f"{name} {level} {strategy} {memory}")
+    stream = raw(data, level, strategy, memory)
+    assert reference(stream) == data
+    for setting in SETTINGS:
+        done, out = decode(demo, stream, setting)
+        assert done and out == data, f"{name} {level} {strategy} {memory} {setting}: wrong output"
+
+    # What is cut off has no end, and what was written of it is right.
+    cut = rng.randrange(len(stream))
+    setting = rng.choice(SETTINGS)
+    done, out = decode(demo, stream[:cut], setting)
+    assert not done and data.startswith(out), f"{name} {setting}: cut at {cut}"
+
+    # A flipped bit must never give a whole output that zlib doesn't give.
+    refused = 0
+    for _ in range(12):
+        broken = bytearray(stream)
+        at = rng.randrange(len(broken) * 8)
+        broken[at // 8] ^= 1 << at % 8
+        setting = rng.choice(SETTINGS)
+        done, out = decode(demo, bytes(broken), setting)
+        want = reference(bytes(broken))
+        assert done == (want is not None) and (not done or out == want), f"{name} {setting}: bit {at}"
+        refused += not done
+    return len(SETTINGS), refused
+
+
 def main():
     demo = sys.argv[1]
     rng = random.Random(1)
     words = [bytes(rng.choices(range(97, 123), k=rng.randint(2, 9))) for _ in range(3000)]
-    text = b" ".join(rng.choices(words, k=60000))
-    few = bytes(rng.choices(b"ACGT", k=300000))
-    answers = refused = 0
+    text = b" ".join(rng.choices(words, k=150000))
+    few = bytes(rng.choices(b"abcd", k=600000))
     # What can't be compressed goes into stored blocks.
-    noise = rng.randbytes(150000)
-    mixed = b"".join(text[i : i + 40000] + noise[i // 2 : i // 2 + 20000] for i in range(0, 300000, 40000))
+    noise = rng.randbytes(300000)
+    mixed = b"".join(text[i : i + 40000] + noise[i // 4 : i // 4 + 20000] for i in range(0, 800000, 40000))
     samples = (
+        ("nothing", b""),
+        ("short", b"short"),
         ("text", text),
         ("few", few),
         ("runs", few[:50000] + bytes(200000) + text),
         ("mixed", mixed),
         ("noise", noise),
     )
-    for name, data in samples:
-        for level, strategy in ((1, 0), (6, 0), (9, 0), (6, zlib.Z_FIXED), (6, zlib.Z_HUFFMAN_ONLY)):
-            stream, end = raw(data, level, strategy, len(data) // 2)
-            assert reference(stream) == data
-            guesses = range(end * 8 - 16, end * 8 + 2)
-            found = [decode(demo, stream, g) for g in guesses]
-            right = [out for out in found if out is not None]
-            assert right, f"{name} {level} {strategy}: no guess was taken"
-            assert all(out == data for out in right), f"{name} {level} {strategy}: wrong output"
-            answers += len(right)
-            refused += len(found) - len(right)
-
-            # A flipped bit must never give what zlib doesn't.
-            good = guesses[[out is not None for out in found].index(True)]
-            for _ in range(20):
-                broken = bytearray(stream)
-                at = rng.randrange(len(broken) * 8)
-                broken[at // 8] ^= 1 << at % 8
-                out = decode(demo, bytes(broken), good)
-                assert out is None or out == reference(bytes(broken)), f"{name}: bit {at}"
-    print(f"{answers} right guesses gave the whole output, {refused} wrong ones nothing")
+    kinds = ((1, 0, 9), (6, 0, 8), (9, 0, 1), (6, zlib.Z_FIXED, 8), (6, zlib.Z_HUFFMAN_ONLY, 4))
+    with ThreadPoolExecutor(2) as pool:
+        jobs = [pool.submit(check, demo, name, data, *kind) for name, data in samples for kind in kinds]
+        results = [job.result() for job in jobs]
+    print(f"{sum(r[0] for r in results)} runs gave the whole output, {sum(r[1] for r in results)} damaged streams were refused")
 
 
 main()

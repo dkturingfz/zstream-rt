@@ -1,6 +1,7 @@
 -- The numbers of a part's output, when its slices change
 from Rattle.lemmas.specs.Base use
-    [], ap, ap₂, get_or, get_or-append, get_or-append_right, inl, inr, set, suc, zero, length-take, ◌%◌, ◌/◌, ◌*◌, ◌∷◌, ◌⊎◌, length, length-take-le, length-append, refl, subst, sym, take,  take-append-le, true, false, List, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌<◌
+    [], ap, ap₂, set, suc, zero, length-take, length, length-take-le, refl, subst, sym, take, take-append-le, true,
+    false, List, ℕ, ◌*◌, ◌∷◌, ◌+◌, ◌-◌, ◌++◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌<◌
 from Rattle.format.specs.Deflate use copy_back
 from Rattle.lemmas.specs.Chained.Bits use pick
 from Rattle.splice.specs.Parts use Fits, numbers
@@ -63,26 +64,6 @@ copied end to run d true high low high' low' of_low of_high =
 copied end to run d false high low high' low' of_low of_high = of_low
 
 -- one more mark
-pub marked : (end : ℕ) (high low : List ℕ)
-    → length low ≡ end
-    → length high ≡ end
-    → ((k : ℕ) → k < end → get_or (joined high low) k 0 ≡ 32768 + k)
-    → (k : ℕ)
-    → k < end + 1
-    → get_or (joined (high ++ [ 128 + end / 256 ]) (low ++ [ end % 256 ])) k 0 ≡ 32768 + k
-unfolding joined
-marked end high low l h all k less =
-    let long = length-joined high low omega in
-    let cases : (k < end) ⊎ (k ≡ end) = omega in
-    ap (λ xs. get_or xs k 0) (joined-append high low [ 128 + end / 256 ] [ end % 256 ] omega)
-    ∙ elim cases [
-      | inl early ↦ get_or-append (joined high low) _ 0 k (omega long) ∙ all k early
-      | inr last ↦
-          let mark = (128 + end / 256) * 256 + end % 256 in
-          get_or-append_right (joined high low) [ mark ] end k 0 (omega long) omega
-          ∙ ap (λ i. get_or [ mark ] i 0) {x = k - end} {y = 0} omega ∙ omega
-    ]
-
 pub true_no : true ≡ false → ⊥
 unfolding pick
 true_no e = subst (λ b. pick b (Unit {0}) ⊥) e tt

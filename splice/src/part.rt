@@ -20,6 +20,17 @@ static DISTANCE_EXTRAS: [u8; 30] = [
     13,
 ];
 
+/// Where there are bits left from the bit `at` on
+pub fn starting(input: &[u8], at: usize) -> Option<Bits>
+    ensures { (b : _) → result ≡ Some b → specs.Reads input.now b 0 × (specs.position b ≡ at) }
+{
+    if at / 8 >= input.len() {
+        return None;
+    }
+    let start = Bits { word: 0, count: 0, next: at / 8 }.fill(input);
+    Some(start.skip((at % 8) as u64))
+}
+
 /// The next `count` bits as a number, if they are there.
 fn number(input: &[u8], bits: Bits, count: u8) -> Option<(Bits, usize)>
     requires reads { specs.Reads input.now bits 0 }
@@ -114,6 +125,9 @@ fn block(kind: usize, tables: &mut Tables, input: &[u8], bits: Bits, out: &mut P
     symbols(tables, input, start, out)
 }
 
+/// Not much more than so many bytes of output are decoded at once, unless a block is larger.
+const MOST: usize = 1 << 24;
+
 /// The blocks from `bits` on, until one ends at the bit `until` or after it, or is the last. It gives whether it was.
 pub fn blocks(input: &[u8], mut bits: Bits, until: usize, out: &mut Planes) -> Option<(Bits, bool)>
     requires reads { specs.Reads input.now bits 0 }
@@ -130,7 +144,7 @@ pub fn blocks(input: &[u8], mut bits: Bits, until: usize, out: &mut Planes) -> O
         if head & 1 == 1 {
             return Some((bits, true));
         }
-        if bits.next * 8 - bits.count as usize >= until {
+        if bits.next * 8 - bits.count as usize >= until || out.end > MOST {
             return Some((bits, false));
         }
     }

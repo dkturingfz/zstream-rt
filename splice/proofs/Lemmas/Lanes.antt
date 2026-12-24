@@ -1,0 +1,106 @@
+-- What holds of lanes when one more comes last
+from Rattle.lemmas.specs.Base use
+    [], ap, append-nil, append_assoc, get_elem?, length, none-ne-some, refl, some, some-injective, subst, suc, sym,
+    take, zero, List, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌∙◌, ◌∷◌, ◌≡◌
+from Rattle.splice.specs.Rounds use AreWhole, Finds, Turned, Whole, concat, given, meaning, pieces, ready, waiting
+from Rattle.splice.types use lane-Lane as Lane
+
+pub last_one : (ls : List Lane) (l : Lane) → get_elem? ls (length ls - 1) ≡ some l → ls ≡ take (length ls - 1) ls ++ [ l ]
+last_one [] l is = absurd (none-ne-some l is)
+last_one (x ∷ []) l is = ap (λ y. [ y ]) (some-injective x l is)
+last_one (x ∷ y ∷ ls) l is =
+    ap (x ∷◌) {x = y ∷ ls} (last_one (y ∷ ls) l (ap (get_elem? (x ∷ y ∷ ls)) {x = suc (length (y ∷ ls) - 1)} omega ∙ is))
+    ∙ ap (λ n. take n (x ∷ y ∷ ls) ++ [ l ]) {x = suc (length (y ∷ ls) - 1)} omega
+
+pub whole_with : (ls : List Lane) (l : Lane) → AreWhole ls → Whole l.done × Whole l.next → AreWhole (ls ++ [ l ])
+unfolding AreWhole
+whole_with [] l h i = (i, tt)
+whole_with (x ∷ ls) l h i = (h.0, whole_with ls l h.1 i)
+
+pub whole_without : (ls : List Lane) (l : Lane) → AreWhole (ls ++ [ l ]) → AreWhole ls × (Whole l.done × Whole l.next)
+unfolding AreWhole
+whole_without [] l h = (tt, h.0)
+whole_without (x ∷ ls) l h = let (a, b) = whole_without ls l h.1 in ((h.0, a), b)
+
+pub turned_with : (input : List ℕ) (ls : List Lane) (l : Lane)
+    → Turned input ls
+    → Whole l.done × Finds input l.next
+    → Turned input (ls ++ [ l ])
+unfolding Turned
+turned_with input [] l h i = (i, tt)
+turned_with input (x ∷ ls) l h i = (h.0, turned_with input ls l h.1 i)
+
+pub turned_without : (input : List ℕ) (ls : List Lane) (l : Lane)
+    → Turned input (ls ++ [ l ])
+    → Turned input ls × (Whole l.done × Finds input l.next)
+unfolding Turned
+turned_without input [] l h = (tt, h.0)
+turned_without input (x ∷ ls) l h = let (a, b) = turned_without input ls l h.1 in ((h.0, a), b)
+
+pub given_with : (ls : List Lane) (l : Lane) → given (ls ++ [ l ]) ≡ given ls ++ ready l.done
+unfolding given
+given_with [] l = append-nil (ready l.done)
+given_with (x ∷ ls) l = ap (ready x.done ++◌) (given_with ls l) ∙ sym (append_assoc (ready x.done) (given ls) (ready l.done))
+
+pub waiting_with : (ls : List Lane) (l : Lane) → waiting (ls ++ [ l ]) ≡ waiting ls ++ meaning l.next
+unfolding waiting
+waiting_with [] l = append-nil (meaning l.next)
+waiting_with (x ∷ ls) l = ap (meaning x.next ++◌) (waiting_with ls l) ∙ sym (append_assoc (meaning x.next) (waiting ls) (meaning l.next))
+
+pub all_given : (ls : List Lane) (last : List ℕ) → concat (pieces ls last) ≡ given ls ++ last
+unfolding concat pieces given
+all_given [] last = append-nil last
+all_given (x ∷ ls) last = ap (ready x.done ++◌) (all_given ls last) ∙ sym (append_assoc (ready x.done) (given ls) last)
+
+pub length-pieces : (ls : List Lane) (last : List ℕ) → length (pieces ls last) ≡ length ls + 1
+unfolding pieces
+length-pieces [] last = refl
+length-pieces (x ∷ ls) last = omega (length-pieces ls last)
+
+pub piece_early : (ls : List Lane) (last : List ℕ) (k : ℕ) (l : Lane)
+    → get_elem? ls k ≡ some l
+    → get_elem? (pieces ls last) k ≡ some (ready l.done)
+unfolding pieces
+piece_early [] last k l is = absurd (none-ne-some l is)
+piece_early (x ∷ ls) last zero l is = ap (λ y. some (ready y.done)) (some-injective x l is)
+piece_early (x ∷ ls) last (suc k) l is = piece_early ls last k l is
+
+pub piece_last : (ls : List Lane) (last : List ℕ) → get_elem? (pieces ls last) (length ls) ≡ some last
+unfolding pieces
+piece_last [] last = refl
+piece_last (x ∷ ls) last = piece_last ls last
+
+pub nothing_in : (ls : List Lane) → length ls ≡ 0 → ls ≡ []
+nothing_in [] is = refl
+nothing_in (x ∷ ls) is = absurd omega
+
+pub whole_at : (ls : List Lane) (k : ℕ) (l : Lane) → AreWhole ls → get_elem? ls k ≡ some l → Whole l.done × Whole l.next
+unfolding AreWhole
+whole_at [] k l h is = absurd (none-ne-some l is)
+whole_at (x ∷ ls) zero l h is = subst (λ y. Whole y.done × Whole y.next) (some-injective x l is) h.0
+whole_at (x ∷ ls) (suc k) l h is = whole_at ls k l h.1 is
+
+pub none_whole : AreWhole []
+unfolding AreWhole
+none_whole = tt
+
+pub none_turned : (input : List ℕ) → Turned input []
+unfolding Turned
+none_turned input = tt
+
+pub none_waiting : waiting [] ≡ []
+unfolding waiting
+none_waiting = refl
+
+pub none_given : given [] ≡ []
+unfolding given
+none_given = refl
+
+pub waiting_next : (ls : List Lane) (i : ℕ) (l : Lane)
+    → get_elem? ls i ≡ some l
+    → waiting (take (suc i) ls) ≡ waiting (take i ls) ++ meaning l.next
+unfolding waiting
+waiting_next [] i l is = absurd (none-ne-some l is)
+waiting_next (x ∷ ls) zero l is = append-nil (meaning x.next) ∙ ap (λ y. meaning y.next) (some-injective x l is)
+waiting_next (x ∷ ls) (suc i) l is =
+    ap (meaning x.next ++◌) (waiting_next ls i l is) ∙ sym (append_assoc (meaning x.next) (waiting (take i ls)) (meaning l.next))

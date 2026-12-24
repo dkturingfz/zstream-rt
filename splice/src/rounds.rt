@@ -1,0 +1,204 @@
+//! Rounds of threads that decode one stream.
+//!
+//! In a round one thread goes on from where the stream is, with what is before that known, and the others start further on
+//! at guesses. What they found is taken as far as each piece starts where the one before it ended.
+
+use crate::lane::{Lane, look_up};
+use crate::part::{blocks, starting};
+use crate::planes::{Planes, WINDOW};
+
+/// How far the stream is decoded
+#[derive(Drop)]
+struct Place {
+    at: usize,
+    last: bool,
+    /// The last 32 KiB of the output, or all if it is shorter
+    window: Vec<u8>,
+}
+
+/// What the thread that needs no guess has: the output from `skip` on is new.
+#[derive(Drop)]
+struct Head {
+    planes: Planes,
+    skip: usize,
+    at: usize,
+    last: bool,
+}
+
+#[derive(Drop)]
+pub struct Rounds {
+    lanes: Vec<Lane>,
+    head: Head,
+    place: Place,
+    size: usize,
+}
+
+fn go_on(mut planes: Planes, input: &[u8], place: &Place, until: usize) -> Option<Head>
+    requires fits { specs.Fits planes }
+    requires small { length input.now ≤ 2 ^ 60 }
+    ensures { specs.Heads input.now place.now result }
+{
+    if place.last {
+        return Some(Head { planes: Planes::new(), skip: 0, at: place.at, last: true });
+    }
+    planes.begin(&place.window);
+    let bits = starting(input, place.at)?;
+    let (bits, last) = blocks(input, bits, until, &mut planes)?;
+    let at = bits.next * 8 - bits.count as usize;
+    Some(Head { planes, skip: place.window.len(), at, last })
+}
+
+/// Each lane on a thread of its own, and the head on this one
+fn run(
+    mut lanes: Vec<Lane>,
+    planes: Planes,
+    input: &[u8],
+    place: &Place,
+    first: usize,
+    size: usize,
+) -> (Vec<Lane>, Option<Head>)
+    requires whole { specs.AreWhole lanes }
+    requires fits { specs.Fits planes }
+    requires small { length input.now ≤ 2 ^ 60 }
+    ensures turned { specs.Turned input.now result.0 × (specs.given result.0 ≡ specs.waiting lanes) }
+    ensures head { specs.Heads input.now place.now result.1 }
+    total_if { specs.exit_limit 0 < this-call.lock_limit }
+{
+    let Some(lane) = lanes.pop() else {
+        return (lanes, go_on(planes, input, place, place.at.saturating_add(first)));
+    };
+    let from = if place.last { !0 } else { place.at.saturating_add(first).saturating_add(size.saturating_mul(lanes.len())) };
+    let (lane, (mut lanes, head)) = std::thread::join(
+        move ||
+            requires { (specs.Whole lane.done × specs.Whole lane.next) × length input.now ≤ 2 ^ 60 }
+            ensures { (specs.Whole result.done × specs.Finds input.now result.next) × (specs.ready result.done ≡ specs.meaning lane.next) }
+        { lane.turn(input, from, from.saturating_add(size)) },
+        move ||
+            requires { specs.AreWhole lanes × specs.Fits planes × length input.now ≤ 2 ^ 60 }
+            ensures {
+                (specs.Turned input.now result.0 × (specs.given result.0 ≡ specs.waiting lanes))
+                × specs.Heads input.now place.now result.1
+            }
+            total_if { specs.exit_limit 0 < this-call.lock_limit }
+        { run(lanes, planes, input, place, first, size) },
+    );
+    lanes.push(lane);
+    (lanes, head)
+}
+
+/// Takes the pieces that go on from `place`, one after the other.
+fn link(mut lanes: Vec<Lane>, place: Place) -> (Vec<Lane>, Place)
+    requires { (input : List ℕ) × specs.Turned input lanes }
+    ensures {
+        (input : List ℕ)
+        → specs.Turned input lanes
+        → (specs.AreWhole result.0 × (specs.given result.0 ≡ specs.given lanes))
+          × (specs.Moves input place result.1 (specs.waiting result.0)
+            × (place.last ≡ true → (result.1.last ≡ true) × (specs.waiting result.0 ≡ [])))
+    }
+{
+    let Some(lane) = lanes.pop() else { return (lanes, place) };
+    let (mut lanes, mut place) = link(lanes, place);
+    let Lane { done, next: mut piece } = lane;
+    let end = piece.planes.end;
+    if piece.used && !place.last && piece.start == place.at && place.window.len() == WINDOW && end >= WINDOW {
+        piece.full[WINDOW..].copy_from_slice(&place.window);
+        place.window.copy_from_slice(&piece.planes.low[end - WINDOW..end]);
+        look_up(&mut place.window, &piece.planes.high[end - WINDOW..end], &piece.full);
+        place.at = piece.at;
+        place.last = piece.last;
+    } else {
+        piece.used = false;
+    }
+    lanes.push(Lane { done, next: piece });
+    (lanes, place)
+}
+
+impl Rounds {
+    /// Each of the threads but one gets about `size` bytes of the input in a round.
+    pub fn new(threads: usize, size: usize) -> Rounds
+        ensures sound { specs.IsSound result }
+        ensures holds { (input : List ℕ) → specs.Holds input (specs.stream (specs.ahead input 0) []) result [] }
+    {
+        let mut lanes = Vec::new();
+        'lanes: while lanes.len() + 1 < threads {
+            lanes.push(Lane::new());
+        }
+        Rounds {
+            lanes,
+            head: Head { planes: Planes::new(), skip: 0, at: 0, last: false },
+            place: Place { at: 0, last: false, window: Vec::new() },
+            size: size.saturating_mul(8),
+        }
+    }
+
+    /// One more round, if the stream is valid so far
+    pub fn next(self, input: &[u8]) -> Option<Rounds>
+        requires { specs.IsSound self }
+        ensures {
+            (now : _)
+            → result ≡ Some now
+            → specs.IsSound now
+              × ((d : specs.Decoded) (out : List ℕ)
+                → specs.Holds input.now d self out
+                → specs.Holds input.now d now (out ++ specs.gives now))
+        }
+        total_if { specs.exit_limit 0 < this-call.lock_limit }
+    {
+        if input.len() > 1 << 60 {
+            return None;
+        }
+        let Rounds { lanes, head, place, size } = self;
+        // To decode with the window known is faster, and no marks are left to be looked up.
+        let first = size.saturating_mul(5) / 2;
+        let (lanes, head) = run(lanes, head.planes, input, &place, first, size);
+        let head = head?;
+        let mut place = place;
+        if !place.last {
+            let end = head.planes.end;
+            let mut window = Vec::new();
+            window.extend_from_copies(&head.planes.low[end.saturating_sub(WINDOW)..end]);
+            place = Place { at: head.at, last: head.last, window };
+        }
+        let (lanes, place) = link(lanes, place);
+        Some(Rounds { lanes, head, place, size })
+    }
+
+    /// How many pieces a round gives
+    pub fn len(&self) -> usize
+        ensures { result ≡ length (specs.pieces_of self.now) }
+    {
+        self.lanes.len() + 1
+    }
+
+    /// A piece of the output that the last round gave
+    pub fn piece(&self, k: usize) -> &[u8]
+        requires { specs.IsSound self.now × k < length (specs.pieces_of self.now) }
+        ensures { specs.get_elem? (specs.pieces_of self.now) k ≡ specs.some result.now }
+    {
+        if k < self.lanes.len() {
+            self.lanes[k].done.bytes()
+        } else {
+            &self.head.planes.low[self.head.skip..self.head.planes.end]
+        }
+    }
+
+    /// Whether all has been given
+    pub fn is_done(&self) -> bool
+        ensures {
+            result ≡ true
+            → (input : List ℕ) (d : specs.Decoded) (out : List ℕ)
+            → specs.Holds input d self.now out
+            → (rest : List ℕ) × (d ≡ specs.some (out, rest))
+        }
+    {
+        let mut i = 0;
+        'lanes: while i < self.lanes.len() {
+            if self.lanes[i].next.used {
+                return false;
+            }
+            i += 1;
+        }
+        self.place.last
+    }
+}
