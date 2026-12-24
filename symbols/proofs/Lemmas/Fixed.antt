@@ -1,0 +1,207 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed for zstream
+
+-- Tables are right if some equations hold at each place, so the fixed ones are checked by computing.
+from Rattle.common.specs.Codes use Canonical, Listed, lengths_of
+from Rattle.common.types use code-Code
+from Rattle.format.specs.Bits use from_lsb
+from Rattle.format.specs.Huffman use word
+from Rattle.format.specs.Tables use distance_bases, distance_extras, length_bases, length_extras
+from Rattle.lemmas.specs.Base use
+    Bool, List, [], eqb, eqb-true, false, get_elem?, get_or, get_or_past, inl, inr, leb, leb-true, length, ltb,
+    ltb-true, mod-lt, mod-mod-pow, passes, pow_pos, refl, some, split, subst, subst₂, sym, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌,
+    ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from Rattle.lemmas.specs.Counts use below, place
+from Rattle.lemmas.specs.HuffmanLaws use Code
+from Rattle.lemmas.specs.Limits use limit
+from Rattle.lemmas.specs.Look use At, At-mod
+from Rattle.symbols.crate.proofs.Lemmas.Entries use whole_literal
+from Rattle.symbols.specs.Entries use Entry, Numbered, Sound, Whole, literals
+from Rattle.symbols.types use table-Step as Step
+from std.Option use some-injective
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (passes false e)
+
+either : (a b : Bool) → (a || b) ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true b e = inl refl
+either false b e = inr e
+
+abbrev is_at : (ls : List ℕ) (v n x : ℕ) → Bool
+is_at ls v n x = ltb v (length ls) && (eqb (get_or ls v 0) n && (leb 1 n && eqb (x % 2 ^ n) (from_lsb (word ls v))))
+
+at : (ls : List ℕ) (v n x : ℕ) → is_at ls v n x ≡ true → At ls v n x
+at ls v n x h =
+    let a = both _ _ h in
+    let b = both _ _ a.1 in
+    let c = both _ _ b.1 in
+    record { has = ltb-true _ _ a.0; long = eqb-true _ _ b.0; some = leb-true _ _ c.0; low = eqb-true _ _ c.1 }
+
+low_bits : (ls : List ℕ) (bits v n x : ℕ) → n ≤ bits → is_at ls v n (x % 2 ^ bits) ≡ true → At ls v n x
+low_bits ls bits v n x few h = At-mod ls v n _ x (at ls v n _ h) (sym (mod-mod-pow x n bits few))
+
+-- ---- a code
+
+abbrev is_listed : (ls : List ℕ) (c : code-Code) (l k : ℕ) → Bool
+is_listed ls c l k =
+    ltb k (get_or c.first l 0)
+    || (leb (get_or c.first (l + 1) 0) k
+    || (is_at ls (get_or c.sorted k 0) l (get_or c.words k 0) && ltb (get_or c.words k 0) (2 ^ l)))
+
+pub record Checked (ls : List ℕ) (c : code-Code) : Type 0 where
+  pub code : Code ls
+  pub few : length ls ≤ 288
+  pub measured : (l : ℕ) → l < 16 → eqb (get_or c.used l 0) (limit ls l) ≡ true
+  pub first : (l : ℕ) → l < 17 → eqb (get_or c.first l 0) (below ls l) ≡ true
+  pub most : (l : ℕ) → l < 17 → leb (get_or c.first l 0) 288 ≡ true
+  pub sorted : (v : ℕ) → v < 288 → (eqb (get_or ls v 0) 0 || eqb (get_or c.sorted (place ls v) 0) v) ≡ true
+  pub listed : (i : ℕ) → i < 4608 → is_listed ls c (i / 288) (i % 288) ≡ true
+
+mod _ (c : code-Code) (h : Checked (lengths_of c) c) where
+  listed : (l k : ℕ) → l ≤ 15 → get_or c.first l 0 ≤ k → k < get_or c.first (l + 1) 0 → Listed c l k
+  listed l k small from to =
+      let inside : k < 288 = omega (leb-true _ _ (h.most (l + 1) omega)) in
+      let e1 : (l * 288 + k) / 288 ≡ l = omega in
+      let e2 : (l * 288 + k) % 288 ≡ k = omega in
+      let here : is_listed (lengths_of c) c l k ≡ true =
+        subst₂ (λ m n. is_listed (lengths_of c) c m n ≡ true) e1 e2 (h.listed (l * 288 + k) omega) in
+      elim (either _ _ here) [
+        | inl a ↦ absurd (omega (ltb-true k (get_or c.first l 0) a))
+        | inr a ↦ elim (either _ _ a) [
+          | inl b ↦ absurd (omega (leb-true _ _ b))
+          | inr b ↦
+              let good = both _ _ b in
+              record { inside = inside; at = at _ _ _ _ good.0; fits = ltb-true _ _ good.1 }
+        ]
+      ]
+
+  sorted : (v : ℕ) → 1 ≤ get_or (lengths_of c) v 0 → get_or c.sorted (place (lengths_of c) v) 0 ≡ v
+  sorted v coded =
+      split 288 v
+        (λ past. absurd (omega (get_or_past (lengths_of c) v 0 (omega h.few))))
+        λ less. elim (either _ _ (h.sorted v less)) [
+          | inl none ↦ absurd (omega (eqb-true _ _ none))
+          | inr found ↦ eqb-true _ _ found
+        ]
+
+  pub canonical : Canonical c
+  canonical = record {
+    code = h.code;
+    few = h.few;
+    measured = λ l small. eqb-true _ _ (h.measured l omega);
+    first = λ l some small. eqb-true _ _ (h.first l omega);
+    sorted = sorted;
+    listed = λ l k some small from to. listed l k small from to;
+  }
+
+-- ---- its entries
+
+mod _ (bases extras ls : List ℕ) (first bits : ℕ) where
+  abbrev is_number : (x : ℕ) → Step → (total : ℕ) → Bool
+  is_number x step total =
+      eqb total 128
+      || (ltb 128 total
+      && (ltb step.count (length bases)
+      && (leb step.before bits
+      && (is_at ls (first + step.count) step.before x
+      && (eqb step.base (get_or bases step.count 0)
+      && (eqb step.low (2 ^ get_or extras step.count 0 - 1)
+      && eqb (total - 128) (step.before + get_or extras step.count 0)))))))
+
+  number : (x : ℕ) (step : Step) (total : ℕ)
+      → is_number (x % 2 ^ bits) step total ≡ true
+      → Numbered bases extras ls first x step total
+  number x step total h = elim (either _ _ h) [
+    | inl a ↦ inl (eqb-true _ _ a)
+    | inr a ↦
+        let b = both _ _ a in
+        let c = both _ _ b.1 in
+        let d = both _ _ c.1 in
+        let e = both _ _ d.1 in
+        let f = both _ _ e.1 in
+        let g = both _ _ f.1 in
+        inr (ltb-true _ _ b.0, record {
+          known = ltb-true _ _ c.0;
+          at = low_bits ls bits _ _ x (leb-true _ _ d.0) e.0;
+          counts = record { base = eqb-true _ _ f.0; mask = eqb-true _ _ g.0; all = eqb-true _ _ g.1 };
+        })
+  ]
+
+abbrev is_literal : (ls : List ℕ) (bits x : ℕ) → Step → (total : ℕ) → Bool
+is_literal ls bits x step total =
+    ltb step.low 256
+    && (eqb step.base 128
+    && (eqb step.before 63
+    && (eqb step.count 1
+    && (eqb step.run 0
+    && (leb total bits
+    && is_at ls step.low total x)))))
+
+literal : (ls ds : List ℕ) (bits x : ℕ) (step : Step) (total : ℕ)
+    → Code ls
+    → is_literal ls bits (x % 2 ^ bits) step total ≡ true
+    → Whole ls ds x step total
+literal ls ds bits x step total code h =
+    let a = both _ _ h in
+    let b = both _ _ a.1 in
+    let c = both _ _ b.1 in
+    let d = both _ _ c.1 in
+    let e = both _ _ d.1 in
+    let f = both _ _ e.1 in
+    let base : 128 ≡ step.base = sym (eqb-true _ _ b.0) in
+    let before : 63 ≡ step.before = sym (eqb-true _ _ c.0) in
+    let count : 1 ≡ step.count = sym (eqb-true _ _ d.0) in
+    let run : 0 ≡ step.run = sym (eqb-true _ _ e.0) in
+    let same : literals step.low 1 ≡ step =
+      λ i. record { low = step.low; base = base i; before = before i; count = count i; run = run i } in
+    subst (λ s. Whole ls ds x s total) same
+      (whole_literal ls ds step.low total x code (low_bits ls bits _ _ x (leb-true _ _ f.0) f.1) (ltb-true _ _ a.0))
+
+-- ---- all of them
+
+abbrev pub is_entry : (ls : List ℕ) → List Step × List ℕ → (i : ℕ) → Bool
+is_entry ls t i =
+    is_number length_bases length_extras ls 257 9 i (get_or t.0 i (literals 0 0)) (get_or t.1 i 0)
+    || is_literal ls 9 i (get_or t.0 i (literals 0 0)) (get_or t.1 i 0)
+
+abbrev pub is_distance : (ds : List ℕ) → List Step × List ℕ → (i : ℕ) → Bool
+is_distance ds t i =
+    is_number distance_bases distance_extras ds 0 7 i (get_or t.0 i (literals 0 0)) (get_or t.1 i 0)
+
+pub entries : (ls ds : List ℕ) (t : List Step × List ℕ)
+    → Code ls
+    → ((i : ℕ) → i < 512 → is_entry ls t i ≡ true)
+    → Sound (Entry ls ds) 9 t.0 t.1
+entries ls ds t code h x = elim (either _ _ (h (x % 2 ^ 9) (mod-lt x (pow_pos 9)))) [
+  | inl a ↦ inl (number length_bases length_extras ls 257 9 x _ _ a)
+  | inr a ↦ inr (literal ls ds 9 x _ _ code a)
+]
+
+pub far_entries : (ds : List ℕ) (t : List Step × List ℕ)
+    → ((i : ℕ) → i < 128 → is_distance ds t i ≡ true)
+    → Sound (Numbered distance_bases distance_extras ds 0) 7 t.0 t.1
+far_entries ds t h x = number distance_bases distance_extras ds 0 7 x _ _ (h (x % 2 ^ 7) (mod-lt x (pow_pos 7)))
+
+abbrev pub CodesOf : (ls ds : List ℕ) → List code-Code → Type 0
+CodesOf ls ds (c ∷ (d ∷ [])) =
+    ((lengths_of c ≡ ls) × Checked (lengths_of c) c) × ((lengths_of d ≡ ds) × Checked (lengths_of d) d)
+CodesOf ls ds _ = ⊥
+
+abbrev pub EntriesOf : (ls ds : List ℕ) → List (List Step × List ℕ) → Type 0
+EntriesOf ls ds (t ∷ (u ∷ [])) =
+    ((i : ℕ) → i < 512 → is_entry ls t i ≡ true) × ((i : ℕ) → i < 128 → is_distance ds u i ≡ true)
+EntriesOf ls ds _ = ⊥
+
+pub both_entries : (ls ds : List ℕ) (ts : List (List Step × List ℕ)) (t u : List Step × List ℕ)
+    → EntriesOf ls ds ts
+    → get_elem? ts 0 ≡ some t
+    → get_elem? ts 1 ≡ some u
+    → EntriesOf ls ds (t ∷ (u ∷ []))
+both_entries ls ds (a ∷ (b ∷ [])) t u h first second =
+    (subst (λ t. (i : ℕ) → i < 512 → is_entry ls t i ≡ true) (some-injective _ _ first) h.0,
+      subst (λ t. (i : ℕ) → i < 128 → is_distance ds t i ≡ true) (some-injective _ _ second) h.1)
+both_entries ls ds [] t u h first second = absurd h
+both_entries ls ds (a ∷ []) t u h first second = absurd h
+both_entries ls ds (a ∷ (b ∷ (c ∷ r))) t u h first second = absurd h

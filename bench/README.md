@@ -72,7 +72,8 @@ that has codes, with 9 bits, or up to 12 when there is so much input or output t
 uses goes by the length of the code of its end, which tells how many symbols it has. The bytes are taken eight at a
 time, while there are as many. All this is from Rattle's `examples/zlib`, which decodes a whole stream at once. Here it
 stops before what it can't take whole, and the decoder goes on step by step until there is more. The header of a block's
-codes is taken at once too, if the input has it and eight bytes more.
+codes is taken at once too, if the input has it and eight bytes more. The tables of the fixed codes are made by the
+compiler and only copied, which takes a zlib stream of 20 bytes from 2.3 to 0.55 microseconds.
 
 The first call decodes straight into `out`, and keeps only the last 32 KiB of it in a window, or nothing if the stream
 ends there. After that, output goes through the window and is handed out about every 16 KiB, while the caches still have

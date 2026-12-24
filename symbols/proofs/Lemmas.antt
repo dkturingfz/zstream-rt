@@ -1,5 +1,6 @@
 -- Changed for zstream
 
+pub mod Fixed
 pub mod Table
 pub mod Fill
 pub mod Header

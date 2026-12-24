@@ -1,0 +1,132 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed for zstream
+
+//! The tables of the fixed codes (RFC 1951, 3.2.6). The compiler makes them, so a block needs only a copy.
+
+use crate::table::{NUMBER, Step};
+use crate::tables::{DISTANCE_BASES, DISTANCE_EXTRAS, LENGTH_BASES, LENGTH_EXTRAS};
+use common::Code;
+
+/// The code of the literals and lengths, and that of the distances
+pub const CODES: [Code; 2] = {
+    let mut codes = [Code {
+        lengths: [8; 288],
+        symbols: 288,
+        used: [0; 16],
+        first: [0; 17],
+        sorted: [0; 288],
+        words: [0; 288],
+    }, Code {
+        lengths: [0; 288],
+        symbols: 32,
+        used: [0; 16],
+        first: [0; 17],
+        sorted: [0; 288],
+        words: [0; 288],
+    }];
+    let mut symbol = 0;
+    while symbol < 280 {
+        if symbol >= 144 {
+            codes[0].lengths[symbol] = if symbol < 256 { 9 } else { 7 };
+        }
+        if symbol < 32 {
+            codes[1].lengths[symbol] = 5;
+        }
+        symbol += 1;
+    }
+    let mut which = 0;
+    while which < 2 {
+        let code = &mut codes[which];
+        let mut k = 0;
+        let mut next: usize = 0;
+        let mut length = 1;
+        while length < 16 {
+            next <<= 1;
+            code.first[length] = k as u16;
+            let mut symbol = 0;
+            while symbol < code.symbols {
+                if code.lengths[symbol] as usize == length {
+                    code.sorted[k] = symbol as u16;
+                    // The highest bit of a code comes first.
+                    let mut bit = 0;
+                    while bit < length {
+                        code.words[k] |= ((next >> bit & 1) << (length - 1 - bit)) as u16;
+                        bit += 1;
+                    }
+                    next += 1;
+                    k += 1;
+                }
+                symbol += 1;
+            }
+            code.used[length] = (next << (15 - length)) as u32;
+            length += 1;
+        }
+        code.first[16] = k as u16;
+        which += 1;
+    }
+    codes
+};
+
+const NOTHING: Step = Step {
+    low: 0,
+    base: 0,
+    before: 0,
+    count: 0,
+    run: 0,
+};
+
+/// The steps and totals of the two codes. The first is indexed by 9 bits, and the other by 7.
+pub static ENTRIES: [([Step; 512], [u8; 512]); 2] = {
+    let codes = &CODES;
+    let mut tables = [([NOTHING; 512], [NUMBER; 512]); 2];
+    let mut which = 0;
+    while which < 2 {
+        let (code, from) = (&codes[which], if which == 0 { 257 } else { 0 });
+        let mut k = 0;
+        while k < code.symbols {
+            let symbol = code.sorted[k] as usize;
+            let length = code.lengths[symbol];
+            let (step, total) = if symbol < from {
+                (
+                    Step {
+                        low: symbol as u16,
+                        base: 128,
+                        before: 63,
+                        count: 1,
+                        run: 0,
+                    },
+                    if symbol < 256 { length } else { NUMBER },
+                )
+            } else if symbol < from + 29 + which {
+                let n = symbol - from;
+                let (base, extra) = if which == 0 {
+                    (LENGTH_BASES[n], LENGTH_EXTRAS[n])
+                } else {
+                    (DISTANCE_BASES[n], DISTANCE_EXTRAS[n])
+                };
+                (
+                    Step {
+                        low: (1 << extra) - 1,
+                        base,
+                        before: length as u16,
+                        count: n as u8,
+                        run: 0,
+                    },
+                    NUMBER + length + extra,
+                )
+            } else {
+                (NOTHING, NUMBER)
+            };
+            let mut at = code.words[k] as usize;
+            while at < 512 {
+                tables[which].0[at] = step;
+                tables[which].1[at] = total;
+                at += 1 << length;
+            }
+            k += 1;
+        }
+        which += 1;
+    }
+    tables
+};

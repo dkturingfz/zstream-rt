@@ -7,15 +7,22 @@ mod Table {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.common.specs.Codes use Canonical, Listed, lengths_of
 from Rattle.common.specs.Lemmas.Reading use peek
 from Rattle.common.specs.Reading use position
-from Rattle.lemmas.specs.Base use inl, inr, read_at, ◌%◌, ◌^◌, ◌≡◌
+from Rattle.lemmas.specs.Base use inl, inr, pow_mono, read_at, ◌%◌, ◌^◌, ◌≡◌, ◌≤◌
 from Rattle.lemmas.specs.Look use At-unique
 from Rattle.lemmas.specs.Num use num
 from Rattle.lemmas.specs.Ops use ops, read
 use Rattle.symbols.crate.needs {𝓁} as needs
 from Rattle.symbols.crate.proofs.Lemmas.Entries use sound_set
 from Rattle.symbols.crate.proofs.Lemmas.Symbols use as_number, seen, unseen
-from Rattle.symbols.crate.proofs.Lemmas.Table use doubled, numbered
+from Rattle.symbols.crate.proofs.Lemmas.Table use copied, doubled, numbered
 from Rattle.symbols.specs.Entries use Numbered, literals, step_at, total_at
+
+pub table-impl-Table-load-returns-clause-entries : needs.table-impl-Table-load-returns-clause-entries-goal
+table-impl-Table-load-returns-clause-entries k x =
+    let size : k.size.result ≡ 2 ^ k.args.bits = grind (ops, pow_mono) in
+    let few : 2 ^ k.args.bits ≤ 512 = pow_mono {i = k.args.bits} {j = 9} omega in
+    grind_qf (copied k.args.entries.now.0 k.split_at_mut.result.1.old k.args.bits x (literals 0 0) omega,
+      copied k.args.entries.now.1 k.split_at_mut-2.result.1.old k.args.bits x 0 omega)
 
 pub table-impl-Table-widen-returns-clause-entries :
     needs.table-impl-Table-widen-returns-clause-entries-goal

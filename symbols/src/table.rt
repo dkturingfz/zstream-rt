@@ -148,6 +148,29 @@ impl Table {
         }
     }
 
+    /// Takes a code and its entries by `bits` bits.
+    #[inline(always)]
+    pub fn load(&mut self, code: Code, entries: &([Step; 512], [u8; 512]), bits: usize)
+        requires room { bits ≤ 9 × specs.HasRoom self.old bits }
+        ensures same { (self.new.code ≡ code) × (self.new.bits ≡ bits) }
+        ensures room { specs.HasRoom self.new bits }
+        ensures lengths {
+            (length self.new.steps ≡ length self.old.steps) × (length self.new.totals ≡ length self.old.totals)
+        }
+        ensures entries {
+            (x : ℕ)
+            → (specs.step_at self.new.steps bits x ≡ specs.step_at entries.now.0 bits x)
+              × (specs.total_at self.new.totals bits x ≡ specs.total_at entries.now.1 bits x)
+        }
+    {
+        self.code = code;
+        self.bits = bits;
+        let size = 1 << bits;
+        let (steps, totals) = (entries.0.as_slice(), entries.1.as_slice());
+        self.steps.as_mut_slice().split_at_mut(size).0.copy_from_slice(steps.split_at(size).0);
+        self.totals.as_mut_slice().split_at_mut(size).0.copy_from_slice(totals.split_at(size).0);
+    }
+
     #[inline(always)]
     pub fn mask(&self) -> u64
         requires { self.now.bits ≤ 12 }

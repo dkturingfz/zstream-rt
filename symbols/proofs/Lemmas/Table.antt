@@ -32,6 +32,13 @@ doubled xs rest b x d room =
     twice _ rest _ _ d (length-take-le _ xs room) (omega (mod-lt x (pow_pos (b + 1))))
     ∙ rw (mod-mod-pow x b (b + 1) omega) (get_or-take _ xs _ d (mod-lt x (pow_pos b)))
 
+pub copied : {A : Type 0} (xs rest : List A) (b x : ℕ) (d : A)
+    → 2 ^ b ≤ length xs
+    → get_or (take (2 ^ b) xs ++ rest) (x % 2 ^ b) d ≡ get_or xs (x % 2 ^ b) d
+copied xs rest b x d room =
+    let less = mod-lt x (pow_pos b) in
+    get_or-append (take (2 ^ b) xs) rest d _ (omega (less, length-take-le _ xs room)) ∙ get_or-take _ xs _ d less
+
 pub numbered : (bases extras ls : List ℕ) (first n word : ℕ) (step : Step) (total : ℕ)
     → step.before ≡ n
     → step.count < length bases
