@@ -85,6 +85,10 @@ All that the fixed codes can say is tried one by one:
 
     python3 unpack/fixed.py bazel-bin/unpack/unpack
 
+GitHub runs all of this for each push (`.github/workflows/ci.yml`). Building the compiler takes too long there, so it takes
+the compiler from a release of this repository, and checks its SHA-256. Its verdict relies on that file, which was built
+from the commit above with `bootstrap.sh`.
+
 ## Licence
 
 Apache-2.0. See `LICENSE`. `symbols` is `examples/zlib/inflate` of Rattle, copyright 2026 Anthropic PBC, under the same
