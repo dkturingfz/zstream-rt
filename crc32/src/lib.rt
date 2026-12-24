@@ -9,36 +9,170 @@ use bytes::put;
 use core::marker::Model;
 use core::simd::Simd;
 
-#[derive(Clone, Copy)]
+ghost { from Rattle.crc32.specs.Fold use Summed };
+ghost { from Rattle.crc32.specs.Sums use Fine, Goes, value };
+
+#[derive(Drop)]
 pub struct Crc32 {
+    state: State,
+    ghost fine: { Fine state },
+}
+
+#[derive(Drop)]
+struct State {
+    /// What it is while `end` is 0
     register: u32,
+    /// The sums of `wide` for the first `end` bytes, of which the last `WIDE` stand for a register
+    sums: Vec<u8>,
+    end: usize,
 }
 
 impl Model for Crc32 {
     ghost Value = { ℕ };
-    ghost Crc32 = { λ register. register };
+    ghost Crc32 = { λ state. value state };
 }
 
 impl Crc32 {
     pub fn new() -> Crc32
         ensures { result ≡ specs.ones }
     {
-        Crc32 { register: 0xffff_ffff }
+        Crc32 { state: State { register: 0xffff_ffff, sums: Vec::new(), end: 0 } }
     }
 
     pub fn update(&mut self, bytes: &[u8])
         ensures { self.new ≡ specs.run self.old bytes.now }
     {
-        let (register, rest) = if bytes.len() >= LEAST { fold(self.register, bytes) } else { (self.register, bytes) };
-        self.register = by_tables(register, rest);
+        self.state.update(bytes);
     }
 
-    /// The CRC of all the bytes so far
-    pub fn value(self) -> u32
-        ensures { result ≡ bit_xor self specs.ones }
+    /// The CRC of all the bytes so far. It is worked out once, and the next call has it at hand.
+    pub fn value(&mut self) -> u32
+        ensures same { self.new ≡ self.old }
+        ensures value { result ≡ bit_xor self.old specs.ones }
     {
-        self.register ^ 0xffff_ffff
+        self.state.settle();
+        self.state.register ^ 0xffff_ffff
     }
+}
+
+/// How many of the last sums stand for a register, in whole vectors
+const WIDE: usize = 4032;
+const ROOM: usize = WIDE + 16384;
+/// From so many bytes at once on, it is worth keeping sums from one call to the next.
+const LONG: usize = 1 << 15;
+
+impl State {
+    fn update(&mut self, bytes: &[u8])
+        requires { Fine self.old }
+        ensures { Goes self.old self.new (specs.run (value self.old) bytes.now) }
+    {
+        if self.end == 0 {
+            if bytes.len() < LONG {
+                self.register = short(self.register, bytes);
+                return;
+            }
+            let mut sums = Vec::zeroed(ROOM);
+            // As if the register came from a word after nothing but zeros
+            put(&mut sums, WIDE - 4, &unshift(self.register).to_le_bytes());
+            self.sums = sums;
+            self.end = WIDE;
+        }
+        let mut rest = bytes;
+        'parts: while rest.len() >= 32 {
+            self.slide();
+            let size = rest.len().min(ROOM - self.end) / 32 * 32;
+            add(rest, &mut self.sums, self.end, size);
+            self.end += size;
+            rest = rest.split_at(size).1;
+        }
+        self.slide();
+        let mut lane = [0; 32];
+        put(&mut lane, 0, rest);
+        add(&lane, &mut self.sums, self.end, 32);
+        self.end += rest.len();
+    }
+
+    /// Makes room for a vector.
+    fn slide(&mut self)
+        requires fine { Fine self.old }
+        requires long { 0 < self.old.end }
+        ensures goes { Goes self.old self.new (value self.old) }
+        ensures long { 0 < self.new.end }
+        ensures room { self.new.end + 32 ≤ types.ROOM }
+    {
+        if ROOM - self.end < 32 {
+            self.sums.copy_within(self.end - WIDE..self.end, 0);
+            self.end = WIDE;
+        }
+    }
+
+    /// Goes back to a register.
+    fn settle(&mut self)
+        requires { Fine self.old }
+        ensures goes { Goes self.old self.new (value self.old) }
+        ensures settled { self.new.register ≡ value self.old }
+    {
+        if self.end == 0 {
+            return;
+        }
+        let sums = self.sums.split_at(self.end - WIDE).1.split_at(WIDE).0;
+        // The bytes that have these last sums after nothing but zeros
+        let mut last = [0; 2 * WIDE];
+        put(&mut last, WIDE, sums);
+        let mut plain = [0; WIDE];
+        let mut at = 0;
+        'last: while at < WIDE {
+            let sum = widely(sums, &last, at, WIDE);
+            put(&mut plain, at, &sum.to_array());
+            at += 32;
+        }
+        self.register = short(0, &plain);
+        self.end = 0;
+    }
+}
+
+/// Makes the sums of the first `size` bytes, from `start` on.
+#[inline(never)]
+fn add(bytes: &[u8], sums: &mut [u8], start: usize, size: usize)
+    requires whole { size % 32 ≡ 0 }
+    requires inside { size ≤ length bytes.now }
+    requires room { (types.WIDE ≤ start) × (start + size ≤ length sums.old) }
+    ensures { Summed specs.wide start bytes.now sums.old sums.new size }
+{
+    let mut at = 0;
+    'sums: while at < size {
+        let sum = widely(bytes, sums, at, start);
+        put(sums, start + at, &sum.to_array());
+        at += 32;
+    }
+}
+
+/// The 32 bytes from `at` on, with what the sums before them add to them. Their own sums begin at `start`.
+///
+/// These distances are from x^32144 + x^16728 + x^14696 + 1, a multiple of the polynomial.
+#[inline(always)]
+fn widely(bytes: &[u8], sums: &[u8], at: usize, start: usize) -> Simd<u8, 32>
+    requires inside { at + 32 ≤ length bytes.now }
+    requires room { (types.WIDE ≤ start) × (start + at ≤ length sums.now) }
+    ensures long { length result ≡ 32 }
+    ensures plus {
+        (i : ℕ) → i < 32
+        → specs.byte result i
+          ≡ specs.plus specs.wide (specs.byte bytes.now (at + i)) (specs.byte sums.now) (at + i + start)
+    }
+{
+    lanes(bytes, at)
+        ^ lanes(sums, start + at - 1927)
+        ^ lanes(sums, start + at - 2181)
+        ^ lanes(sums, start + at - 4018)
+}
+
+/// The register after these bytes too
+fn short(register: u32, bytes: &[u8]) -> u32
+    ensures { result ≡ specs.run register bytes.now }
+{
+    let (register, rest) = if bytes.len() >= LEAST { fold(register, bytes) } else { (register, bytes) };
+    by_tables(register, rest)
 }
 
 // Where a multiple of the polynomial has its bits, as RFC 1952 orders them: x^4800 + x^2480 + x^1872 + x^1424 + 1.
@@ -95,7 +229,7 @@ fn added(bytes: &[u8], sums: &[u8], at: usize) -> Simd<u8, 32>
     requires { (at + 32 ≤ length bytes.now) × (at + 608 ≤ length sums.now) }
     ensures long { length result ≡ 32 }
     ensures plus {
-        (i : ℕ) → i < 32 → specs.byte result i ≡ specs.plus (specs.byte bytes.now (at + i)) (specs.byte sums.now) (at + i + 608)
+        (i : ℕ) → i < 32 → specs.byte result i ≡ specs.plus specs.near (specs.byte bytes.now (at + i)) (specs.byte sums.now) (at + i + 608)
     }
 {
     lanes(bytes, at)

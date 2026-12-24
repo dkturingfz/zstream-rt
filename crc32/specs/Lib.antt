@@ -1,4 +1,5 @@
 pub mod Fold
+pub mod Sums
 pub mod Tables
 
 -- CRC-32, as RFC 1952 defines it in 8: a bit at a time, on a register that starts and ends inverted.
@@ -65,14 +66,18 @@ abbrev pub Four : List ℕ → Option (ℕ × ℕ × ℕ × ℕ) → Type 0
 Four bytes none = Unit {0}
 Four bytes (some r) = 32 ≤ length bytes × bytes ≡ four r.0 r.1 r.2 r.3 (drop 32 bytes)
 
--- ---- sums, for `fold`
+-- ---- sums, for `fold` and `Sums`
 
 abbrev pub byte : List ℕ → ℕ → ℕ
 byte bytes i = get_or bytes i 0
 
-abbrev pub five : (a b c d e : ℕ) → ℕ
-five a b c d e = bit_xor (bit_xor (bit_xor (bit_xor a b) c) d) e
+abbrev pub near : List ℕ
+near = 290 ∷ 366 ∷ 422 ∷ 600 ∷ []
 
--- `b` with what the sums before place `n` add to it
-abbrev pub plus : (b : ℕ) (sums : ℕ → ℕ) (n : ℕ) → ℕ
-plus b sums n = five b (sums (n - 290)) (sums (n - 366)) (sums (n - 422)) (sums (n - 600))
+abbrev pub wide : List ℕ
+wide = 1927 ∷ 2181 ∷ 4018 ∷ []
+
+-- `b` with what the sums at these distances before place `n` add to it
+unfoldable pub plus : (ds : List ℕ) (b : ℕ) (sums : ℕ → ℕ) (n : ℕ) → ℕ
+plus [] b sums n = b
+plus (d ∷ ds) b sums n = plus ds (bit_xor b (sums (n - d))) sums n

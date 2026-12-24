@@ -6,10 +6,10 @@ from Rattle.crc32.crate.needs {𝓁} use
     fold-returns-goal, fold-sums-init-goal, fold-sums-preserved-goal, unshift-bits-init-goal,
     unshift-bits-preserved-goal, unshift-overflow_add-before-goal, unshift-overflow_mul-before-goal, unshift-returns-goal
 from Rattle.crc32.specs.Fold use
-    Plain, Summed, block-done, byte-lt, lowered, moved_to_front, plain-done, plain-more, register, shift-back,
-    shifts-first, start-done, summed-more, summed-none
+    Plain, Summed, block-done, byte-lt, lowered, moved_to_front, near_multiple, plain-done, plain-more, register,
+    shift-back, shifts-first, start-done, summed-more, summed-none
 from Rattle.crc32.specs.Tables use shifts-none
-from Rattle.crc32.specs use byte, five, run, shifts
+from Rattle.crc32.specs use byte, near, plus, run, shifts
 from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with
 from Rattle.core.specs.Sequences.Slice.Bound use end_index, first_index
 from Rattle.lemmas.specs.Paste use paste
@@ -19,14 +19,18 @@ from std.List use List, zip_with
 from std.Logic use inl, inr
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
-lane : (l v : List ℕ) (at i : ℕ) → v ≡ take 32 (drop at l) → i < 32 → byte v i ≡ byte l (at + i)
+five : (a b c d e : ℕ) → ℕ
+five a b c d e = bit_xor (bit_xor (bit_xor (bit_xor a b) c) d) e
+
+pub lane : (l v : List ℕ) (at i : ℕ) → v ≡ take 32 (drop at l) → i < 32 → byte v i ≡ byte l (at + i)
 lane l v at i is h = ap (λ v. byte v i) is ∙ get_or-take 32 (drop at l) i 0 h ∙ get_or-drop at l i 0
 
-both : (a b v : List ℕ) (i : ℕ) → v ≡ zip_with bit_xor a b → length a ≡ 32 → length b ≡ 32 → i < 32
+pub both : (a b v : List ℕ) (i : ℕ) → v ≡ zip_with bit_xor a b → length a ≡ 32 → length b ≡ 32 → i < 32
     → byte v i ≡ bit_xor (byte a i) (byte b i)
 both a b v i is la lb h = ap (λ v. byte v i) is ∙ get_or-zip_with bit_xor a b i 0 0 0 (omega (la, h)) (omega (lb, h))
 
 pub added-returns-clause-plus : added-returns-clause-plus-goal
+unfolding plus five
 added-returns-clause-plus known i h =
     let at = known.args.at in
     let sums = known.args.sums.now in
@@ -50,19 +54,19 @@ added-returns-clause-plus known i h =
 pub fold-blocks-init : fold-blocks-init-goal
 fold-blocks-init known =
     ap (λ r. run r known.args.bytes.now)
-      (start-done known.borrow-put.new known.to_le_bytes.result known.unshift.result known.args.register
+      (start-done near_multiple 4704 known.borrow-put.new known.to_le_bytes.result known.unshift.result known.args.register omega
         known.unshift.range known.to_le_bytes.ensures.value known.to_le_bytes.range-length known.put.ensures.value
         known.unshift.ensures.value)
 
 pub fold-sums-init : fold-sums-init-goal
-fold-sums-init known = (omega, summed-none known.blocks.rest.now known.blocks.sums)
+fold-sums-init known = (omega, summed-none near 608 known.blocks.rest.now known.blocks.sums)
 
 pub fold-sums-preserved : fold-sums-preserved-goal
 fold-sums-preserved known =
     (omega (known.sums.invariant.0, known.sums.invariant.1.whole, known.sums-test.is, known.size.is, known.at.is),
-      subst (Summed known.blocks.rest.now known.blocks.sums known.borrow-put-2.new) (sym known.at.is) (
-        summed-more known.blocks.rest.now known.blocks.sums known.sums.sums known.borrow-put-2.new known.to_array.result
-          known.sums.at known.sums.invariant.1 known.put-2.ensures.value known.to_array.range-length
+      subst (Summed near 608 known.blocks.rest.now known.blocks.sums known.borrow-put-2.new) (sym known.at.is) (
+        summed-more near_multiple 608 known.blocks.rest.now known.blocks.sums known.sums.sums known.borrow-put-2.new known.to_array.result
+          known.sums.at omega known.sums.invariant.1 known.put-2.ensures.value known.to_array.range-length
           (omega (known.ranges-sums.sums-length, known.sums.invariant.1.whole, known.sums-test.is, known.size.is,
             known.min.ensures.value))
           (λ i h. ap (λ l. byte l i) known.to_array.ensures.value ∙ known.added-sum.ensures.plus i h)))
@@ -76,21 +80,21 @@ fold-blocks-preserved known =
     let a : first_index moved.0 ≡ size = ap first_index moved.2 in
     let b : end_index (length known.sums.sums) moved.1 ≡ size + 608 =
       ap (end_index (length known.sums.sums)) moved.3 in
-    (λ i. run (register (byte known.borrow-copy_within.new) 608) (known.split_at-rest.ensures.rest i))
-    ∙ block-done known.blocks.rest.now known.blocks.sums known.sums.sums known.borrow-copy_within.new size
-        (subst (Summed known.blocks.rest.now known.blocks.sums known.sums.sums) done all)
+    (λ i. run (register near (byte known.borrow-copy_within.new) 608) (known.split_at-rest.ensures.rest i))
+    ∙ block-done near_multiple known.blocks.rest.now known.blocks.sums known.sums.sums known.borrow-copy_within.new size
+        (subst (Summed near 608 known.blocks.rest.now known.blocks.sums known.sums.sums) done all)
         (omega (known.size.is, known.min.ensures.value, known.len-2.ensures.value))
         (byte-lt known.sums.sums known.ranges-sums.sums-items)
         (λ i h.
-          moved_to_front known.sums.sums known.borrow-copy_within.new (first_index moved.0)
+          moved_to_front 608 known.sums.sums known.borrow-copy_within.new (first_index moved.0)
             (end_index (length known.sums.sums) moved.1) _ (omega (a, b)) moved.5 moved.6.1 i h
           ∙ ap (λ n. byte known.sums.sums (n + i)) a)
     ∙ known.blocks.invariant
 
 pub fold-last-preserved : fold-last-preserved-goal
 fold-last-preserved known =
-    subst (Plain known.blocks.sums known.borrow-put-3.new known.borrow-put-4.new) (sym known.at.is) (
-      plain-more known.blocks.sums known.borrow-put-3.new known.last.plain known.borrow-put-4.new known.to_array-2.result
+    subst (Plain near 608 known.blocks.sums known.borrow-put-3.new known.borrow-put-4.new) (sym known.at.is) (
+      plain-more near 608 known.blocks.sums known.borrow-put-3.new known.last.plain known.borrow-put-4.new known.to_array-2.result
         known.last.at known.last.invariant known.put-4.ensures.value known.to_array-2.range-length
         (omega (known.ranges-last.plain-length, known.last-test.is, known.last.invariant.0))
         (λ i h. ap (λ l. byte l i) known.to_array-2.ensures.value ∙ known.added-sum-2.ensures.plus i h))
@@ -99,7 +103,7 @@ pub fold-returns : fold-returns-goal
 fold-returns known =
     ap (λ r. run r known.blocks.rest.now) (
       known.by_tables.ensures.value
-      ∙ plain-done known.blocks.sums known.borrow-put-3.new known.last.plain known.last.at known.last.invariant
+      ∙ plain-done near_multiple known.blocks.sums known.borrow-put-3.new known.last.plain known.last.at known.last.invariant
           (omega (known.ranges-last.plain-length, known.last-test.is)) known.ranges-last.plain-length
           (omega known.ranges-blocks.sums-length)
           (known.put-3.ensures.value ∙ ap (paste 608 (replicate 1216 0)) known.split_at.ensures.front)

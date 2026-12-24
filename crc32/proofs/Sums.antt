@@ -1,0 +1,192 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Sums {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Rattle.crc32.crate.needs {𝓁} use
+    add-sums-preserved-goal, impl-State-settle-last-preserved-goal, impl-State-settle-returns-clause-goes-goal,
+    impl-State-settle-returns-clause-settled-goal, impl-State-slide-returns-clause-goes-goal,
+    impl-State-update-parts-init-goal, impl-State-update-parts-preserved-goal, impl-State-update-returns-goal,
+    widely-returns-clause-plus-goal
+from Rattle.crc32.crate.proofs.Fold {𝓁} use both, lane
+from Rattle.crc32.specs use byte, plus, run, run-append, wide
+from Rattle.crc32.specs.Fold use
+    Plain, Summed, byte-lt, moved_to_front, plain-done, plain-more, register, register-drop, start-done, summed-more,
+    wide_multiple
+from Rattle.crc32.specs.Sums use goes_on, held_long, held_none, moved_back
+from Rattle.core.specs.Sequences.Slice.Bound use end_index, first_index
+from Rattle.lemmas.specs.Base use take_all
+from Rattle.lemmas.specs.Paste use paste, take-paste
+from Prim.Native.Nat use bit_xor, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from native.List use
+    drop, get_or-drop, get_or-take, length, length-drop, length-replicate, length-take_of_le, replicate, take,
+    take-append-drop
+from std.List use List
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub widely-returns-clause-plus : widely-returns-clause-plus-goal
+unfolding plus
+widely-returns-clause-plus known i h =
+    let at = known.args.at in
+    let start = known.args.start in
+    let sums = known.args.sums.now in
+    let term : (v : List ℕ) (from n : ℕ) → v ≡ take 32 (drop from sums) → from + i ≡ n → byte v i ≡ byte sums n =
+      λ v from n is e. lane sums v from i is h ∙ ap (byte sums) e in
+    let one = both _ _ _ i known.bitxor.ensures.value known.lanes.range-length known.lanes-2.range-length h in
+    let two = both _ _ _ i known.bitxor-2.ensures.value known.bitxor.range-length known.lanes-3.range-length h in
+    let three = both _ _ _ i known.bitxor-3.ensures.value known.bitxor-2.range-length known.lanes-4.range-length h in
+    three
+    ∙ ap (λ x. bit_xor x (byte known.lanes-4.result i)) (two ∙ ap (λ x. bit_xor x (byte known.lanes-3.result i)) one)
+    ∙ λ j. bit_xor (bit_xor (bit_xor
+        (lane known.args.bytes.now _ at i known.lanes.ensures.value h j)
+        (term _ (start + at - 1927) (at + i + start - 1927) known.lanes-2.ensures.value (omega known.requires.room) j))
+        (term _ (start + at - 2181) (at + i + start - 2181) known.lanes-3.ensures.value (omega known.requires.room) j))
+        (term _ (start + at - 4018) (at + i + start - 4018) known.lanes-4.ensures.value (omega known.requires.room) j)
+
+pub add-sums-preserved : add-sums-preserved-goal
+add-sums-preserved known =
+    let was = known.sums.invariant in
+    (omega (was.0, was.1.whole, known.sums-test.is, known.requires.whole, known.at.is),
+      subst (Summed wide known.args.start known.args.bytes.now known.args.sums.old known.borrow-put.new) (sym known.at.is) (
+        summed-more wide_multiple known.args.start known.args.bytes.now known.args.sums.old known.sums.sums
+          known.borrow-put.new known.to_array.result known.sums.at known.requires.room.0 was.1 known.put.ensures.value
+          known.to_array.range-length
+          (omega (known.sums.sums-keeps_length, known.requires.room, was.0, was.1.whole, known.sums-test.is, known.requires.whole))
+          (λ i h. ap (λ l. byte l i) known.to_array.ensures.value ∙ known.widely-sum.ensures.plus i h)))
+
+pub impl-State-slide-returns-clause-goes : impl-State-slide-returns-clause-goes-goal
+impl-State-slide-returns-clause-goes known =
+    let s = known.args.self.old in
+    let long : 4032 ≤ s.end × s.end ≤ length s.sums × length s.sums ≡ 20416 = grind (known.requires.fine, known.requires.long) in
+    rw known.end-self (elim known.if-end-lt32.branch [
+      | inl way ↦ rw (way.self-sums-is, way.self-end-is) (
+          let old = way.deref_mut.result.old in
+          let before = way.deref_mut.ensures.before in
+          let moved = way.copy_within.ensures.value in
+          let a : first_index moved.0 ≡ s.end - 4032 = ap first_index moved.2 in
+          let b : end_index (length old) moved.1 ≡ s.end = ap (end_index (length old)) moved.3 in
+          let same : length way.borrow-deref_mut.new ≡ length s.sums =
+            ap length (sym way.deref_mut.ensures.after) ∙ way.deref_mut.range-last_length ∙ ap length before in
+          record {
+            fine = inr (omega, omega (same, long), same ∙ long.2);
+            is = moved_back s.register s.register s.sums way.borrow-deref_mut.new s.end long.0
+              (subst (λ l. (i : ℕ) → byte l i < 2 ^ 32) before (byte-lt old way.deref_mut.range-items))
+              (λ i h.
+                ap (λ l. byte l i) (sym way.deref_mut.ensures.after)
+                ∙ moved_to_front 4032 old way.deref_mut.result.new (first_index moved.0) (end_index (length old) moved.1) _
+                    (omega (a, b, long.0)) moved.5 moved.6.1 i h
+                ∙ λ j. byte (before j) (a j + i));
+          })
+      | inr way ↦ rw (way.self-sums-is, way.self-end-is) record {fine = known.requires.fine; is = refl}
+    ])
+
+pub impl-State-settle-last-preserved : impl-State-settle-last-preserved-goal
+impl-State-settle-last-preserved known =
+    subst (Plain wide 4032 known.split_at-sums.result.0.now known.borrow-put.new known.borrow-put-2.new) (sym known.at.is) (
+      plain-more wide 4032 known.split_at-sums.result.0.now known.borrow-put.new known.last.plain known.borrow-put-2.new
+        known.to_array.result known.last.at known.last.invariant known.put-2.ensures.value known.to_array.range-length
+        (omega (known.ranges-last.plain-length, known.last-test.is, known.last.invariant.0))
+        (λ i h. ap (λ l. byte l i) known.to_array.ensures.value ∙ known.widely-sum.ensures.plus i h))
+
+pub impl-State-settle-returns-clause-settled : impl-State-settle-returns-clause-settled-goal
+impl-State-settle-returns-clause-settled known =
+    let s = known.args.self.old in
+    let long : 4032 ≤ s.end × s.end ≤ length s.sums × length s.sums ≡ 20416 = grind (known.requires, known.if-end-eq0.is) in
+    let part = drop (s.end - 4032) s.sums in
+    let taken : known.split_at-sums.result.0.now ≡ take 4032 part =
+      known.split_at-sums.ensures.front ∙ ap (take 4032) (known.split_at.ensures.rest
+        ∙ ap (drop (s.end - 4032)) known.deref.ensures.value) in
+    let room : 4032 ≤ length part = omega (length-drop (s.end - 4032) s.sums, long) in
+    let last = known.split_at-sums.result.0.now in
+    let whole : length last ≤ 4032 = omega (ap length taken, length-take_of_le 4032 part room) in
+    let short : (i : ℕ) → byte s.sums i < 2 ^ 32 =
+      subst (λ l. (i : ℕ) → byte l i < 2 ^ 32) known.deref.ensures.value (byte-lt known.deref.result.now known.deref.range-items) in
+    rw known.end-self (
+      known.short-register.ensures.value
+      ∙ plain-done wide_multiple known.split_at-sums.result.0.now known.borrow-put.new known.last.plain known.last.at
+          known.last.invariant (omega (known.ranges-last.plain-length, known.last-test.is)) known.ranges-last.plain-length
+          (omega (ap length taken, length-take_of_le 4032 part room))
+          (known.put.ensures.value ∙ ap (paste 4032 (replicate 8064 0)) (sym (take_all 4032 last whole)))
+          (byte-lt known.borrow-put.new known.ranges-returned-last.last-items)
+      ∙ sym (held_long s.register last 4032 omega)
+      ∙ moved_back s.register s.register s.sums last s.end long.0 short (λ i h.
+          ap (λ l. byte l i) taken ∙ get_or-take 4032 part i 0 h ∙ get_or-drop (s.end - 4032) s.sums i 0))
+
+pub impl-State-settle-returns-clause-goes : impl-State-settle-returns-clause-goes-goal
+impl-State-settle-returns-clause-goes known =
+    let none : known.args.self.new.end ≡ 0 = ap (λ s. s.end) known.end-self in
+    record {
+      fine = inl none;
+      is = held_none _ known.args.self.new.sums _ none ∙ impl-State-settle-returns-clause-settled known;
+    }
+
+pub impl-State-update-parts-init : impl-State-update-parts-init-goal
+impl-State-update-parts-init known =
+    let s = known.args.self.old in
+    elim known.if-end-eq0.branch [
+      | inl way ↦ rw (way.self-sums-is, way.self-end-is) (
+          let zeros = way.zeroed-sums.ensures in
+          let is : way.borrow-deref_mut.new ≡ paste (4032 - 4) (replicate 20416 0) way.to_le_bytes.result =
+            sym way.deref_mut.ensures.after ∙ way.put.ensures.value
+            ∙ ap (λ l. paste (4032 - 4) l way.to_le_bytes.result) (way.deref_mut.ensures.before ∙ zeros.elements) in
+          let long : length way.borrow-deref_mut.new ≡ 20416 =
+            ap length (sym way.deref_mut.ensures.after) ∙ way.deref_mut.range-last_length ∙ ap length way.deref_mut.ensures.before
+            ∙ zeros.len in
+          (inr (omega, omega long, long), omega,
+            ap (λ r. run r known.args.bytes.now) (
+              held_long s.register way.borrow-deref_mut.new 4032 omega
+              ∙ start-done wide_multiple 20416 way.borrow-deref_mut.new way.to_le_bytes.result way.unshift.result s.register omega
+                  way.unshift.range way.to_le_bytes.ensures.value way.to_le_bytes.range-length is way.unshift.ensures.value
+              ∙ sym (held_none s.register s.sums s.end way.if-end-eq0.is))))
+      | inr way ↦ rw (way.self-sums-is, way.self-end-is) (known.requires, omega (way.if-end-eq0.is), refl)
+    ]
+
+pub impl-State-update-parts-preserved : impl-State-update-parts-preserved-goal
+impl-State-update-parts-preserved known =
+    let s = known.borrow-slide.new in
+    let n = known.size.result in
+    let rest = known.parts.rest.now in
+    let goes = known.slide.ensures.goes in
+    let long : 4032 ≤ s.end × s.end ≤ length s.sums × length s.sums ≡ 20416 = grind (goes.fine, known.slide.ensures.long) in
+    let before = known.deref_mut-2.ensures.before in
+    let after = known.deref_mut-2.ensures.after in
+    let same : length known.borrow-deref_mut-2.new ≡ length s.sums =
+      ap length (sym after) ∙ known.deref_mut-2.range-last_length ∙ ap length before in
+    let few : n ≤ length rest × s.end + n ≤ 20416 =
+      omega (known.size.is, known.min.ensures.value, known.len-3.ensures.value, long, known.slide.ensures.room) in
+    (inr (omega (long.0), omega (same, long.2, few.1), same ∙ long.2), omega (long.0),
+      ap (run _) known.split_at-rest.ensures.rest
+      ∙ ap (λ r. run r (drop n rest)) (
+          goes_on s.register s.register rest s.sums known.borrow-deref_mut-2.new s.end n n long.0
+            (subst (λ l. Summed wide s.end rest l known.borrow-deref_mut-2.new n) before
+              (subst (λ l. Summed wide s.end rest known.deref_mut-2.result.old l n) after known.add.ensures.value))
+            omega few.0
+          ∙ ap (λ r. run r (take n rest)) goes.is)
+      ∙ sym (run-append _ (take n rest) (drop n rest))
+      ∙ ap (run _) (take-append-drop n rest)
+      ∙ known.parts.invariant.2)
+
+pub impl-State-update-returns : impl-State-update-returns-goal
+impl-State-update-returns known =
+    let s = known.borrow-slide-2.new in
+    let rest = known.parts.rest.now in
+    let lane = known.borrow-put.new in
+    let goes = known.slide-2.ensures.goes in
+    let long : 4032 ≤ s.end × s.end ≤ length s.sums × length s.sums ≡ 20416 = grind (goes.fine, known.slide-2.ensures.long) in
+    let before = known.deref_mut-3.ensures.before in
+    let after = known.deref_mut-3.ensures.after in
+    let same : length known.borrow-deref_mut-3.new ≡ length s.sums =
+      ap length (sym after) ∙ known.deref_mut-3.range-last_length ∙ ap length before in
+    let few : length rest < 32 = omega (known.parts-test.is, known.len-2.ensures.value) in
+    let fits : 0 + length rest ≤ length (replicate {A = ℕ} 32 0) = omega (few, length-replicate {A = ℕ} 32 0) in
+    let front : take (length rest) lane ≡ rest =
+      ap (take (length rest)) known.put-2.ensures.value ∙ take-paste 0 (replicate 32 0) rest fits (length rest) omega in
+    rw (known.end-self, known.len-4.ensures.value) record {
+      fine = inr (omega (long.0), omega (same, long.2, few, known.slide-2.ensures.room), same ∙ long.2);
+      is =
+        goes_on s.register s.register lane s.sums known.borrow-deref_mut-3.new s.end 32 (length rest) long.0
+          (subst (λ l. Summed wide s.end lane l known.borrow-deref_mut-3.new 32) before
+            (subst (λ l. Summed wide s.end lane known.deref_mut-3.result.old l 32) after known.add-2.ensures.value))
+          omega (omega (few, known.ranges-returned-lane.lane-length))
+        ∙ (λ i. run (goes.is i) (front i))
+        ∙ known.parts.invariant.2;
+    }

@@ -1,11 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.crc32.crate.given use by_tables-given, fold-given, unshift-given
-from Rattle.crc32.specs use byte, run, shifts
+from Rattle.crc32.crate.given use
+    add-given, by_tables-given, fold-given, impl-State-settle-given, impl-State-update-given, unshift-given
+from Rattle.crc32.specs use byte, near, run, shifts, wide
 from Rattle.crc32.specs.Fold use Plain, Summed, register
+from Rattle.crc32.specs.Sums use Fine, value
 from Rattle.crc32.specs.Tables use fold as joined
-from RattleGenerated.Prelude use length, ◌-◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use length, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 
 
 abbrev pub by_tables {𝓁} : by_tables-given {𝓁, _}
@@ -19,11 +21,11 @@ by_tables = record {
 
 abbrev pub fold {𝓁} : fold-given {𝓁, _}
 fold = record {
-  blocks = λ now. run (register (byte now.sums) 608) now.rest.now ≡ run now.args.register now.args.bytes.now;
+  blocks = λ now. run (register near (byte now.sums) 608) now.rest.now ≡ run now.args.register now.args.bytes.now;
   blocks-measure = λ now. length now.rest;
-  sums = λ now. now.at ≤ now.size × Summed now.rest.now now.sums-initial now.sums now.at;
+  sums = λ now. now.at ≤ now.size × Summed near 608 now.rest.now now.sums-initial now.sums now.at;
   sums-measure = λ now. now.size - now.at;
-  last = λ now. Plain now.sums now.last now.plain now.at;
+  last = λ now. Plain near 608 now.sums now.last now.plain now.at;
   last-measure = λ now. 608 - now.at;
 }
 
@@ -31,4 +33,23 @@ abbrev pub unshift {𝓁} : unshift-given {𝓁, _}
 unshift = record {
   bits = λ now. (now.i ≤ 32) × (shifts now.i now.before ≡ now.args.register);
   bits-measure = λ now. 32 - now.i;
+}
+
+abbrev pub add {𝓁} : add-given {𝓁, _}
+add = record {
+  sums = λ now. now.at ≤ now.size × Summed wide now.start now.bytes.now now.sums-initial.old now.sums.old now.at;
+  sums-measure = λ now. now.size - now.at;
+}
+
+abbrev pub impl-State-update {𝓁} : impl-State-update-given {𝓁, _}
+impl-State-update = record {
+  parts = λ now. Fine now.self.old × 0 < now.self.old.end
+    × run (value now.self.old) now.rest.now ≡ run (value now.args.self.old) now.args.bytes.now;
+  parts-measure = λ now. length now.rest;
+}
+
+abbrev pub impl-State-settle {𝓁} : impl-State-settle-given {𝓁, _}
+impl-State-settle = record {
+  last = λ now. Plain wide 4032 now.sums.now now.last now.plain now.at;
+  last-measure = λ now. 4032 - now.at;
 }

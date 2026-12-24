@@ -5,21 +5,23 @@ mod Taking ⦃this_target : ThisTarget⦄ where
 from Rattle.gunzip.crate.needs use
     fits-returns-goal, impl-Gunzip-is_complete-returns-clause-no-goal, impl-Gunzip-is_complete-returns-clause-yes-goal,
     impl-Gunzip-new-returns-goal, impl-State-after_comment-returns-goal, impl-State-after_extra-returns-goal,
-    impl-State-after_name-returns-goal, impl-State-byte-returns-goal,
-    impl-State-start_body-returns-goal
-from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+    impl-State-after_name-returns-goal, impl-State-byte-returns-goal, impl-State-start_body-returns-goal
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌
 from Rattle.crc32.specs use ones, run
 from Rattle.format.specs.Parser use if◌then◌else◌, ◌<?◌
-from Rattle.gunzip.specs.Rest use after_comment, after_extra, after_fixed, after_name, check_from, comment_from, content, extra_low, flags_after, name_from
+from Rattle.gunzip.specs.Rest use
+    after_comment, after_extra, after_fixed, after_name, check_from, comment_from, content, extra_low, flags_after,
+    name_from
 from Rattle.gunzip.specs.State use IsByte, Suits, future
 from Rattle.gunzip.specs.Steps use byte_of
 from Rattle.gunzip.specs.Taking use
-    check_last, comment_last, ends_early, ends_nowhere, ends_well, enters_field, enters_here, extra_last, fits_is, fits_rest, fixed_last, flags_is, content_is, is_fixed, starts, starts_body,
-    high_last, name_last, sum, summed, takes_check, takes_comment, takes_extra, takes_fixed, takes_high, takes_into,
-    takes_low, takes_name, takes_trailer, takes_unfit, takes_wrong_check, takes_wrong_trailer, trailer_last
+    check_last, comment_last, ends_early, ends_nowhere, ends_well, enters_field, enters_here, extra_last, fits_is,
+    fits_rest, fixed_last, flags_is, content_is, is_fixed, starts, starts_body, high_last, name_last, sum, summed,
+    takes_check, takes_comment, takes_extra, takes_fixed, takes_high, takes_into, takes_low, takes_name, takes_trailer,
+    takes_unfit, takes_wrong_check, takes_wrong_trailer, trailer_last
 from Rattle.lemmas.specs.Words use pick_no, pick_yes
 from Rattle.gunzip.types use Mode
-from Rattle.lemmas.specs.Base use List, [], ap, inl, inr, no_ltb, refl, subst, sym, yes_ltb, ◌∙◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.lemmas.specs.Base use List, [], ap, inl, inr, no_ltb, refl, subst, sym, yes_ltb, ◌∙◌, ◌∷◌, ◌≡◌
 
 pub fits-returns {𝓁} : fits-returns-goal {𝓁}
 fits-returns known =
@@ -191,17 +193,18 @@ impl-State-byte-returns known =
           let is = way.in-HeaderCrc-mode.is in
           let c_is : crc ≡ s.crc = sum_at (Mode.HeaderCrc at) is in
           let less = subst (λ m. Suits m s.crc s.body) is fine in
+          let left_is : way.borrow-value.new ≡ s.crc = way.value.ensures.same ∙ c_is in
           let digit : byte_of way.value.result at ≡ byte_of (bit_xor s.crc ones) at =
             ap (λ v. byte_of v at) (way.value.ensures.value ∙ ap (λ c. bit_xor c ones) c_is) in
           rw (way.self-is, way.value-is) (elim way.if-byte-value.branch [
-            | inl wrong ↦ rw (wrong.self-is, wrong.value-is, c_is)
+            | inl wrong ↦ rw (wrong.self-is, wrong.value-is, left_is)
                 (takes_wrong_check s x at is less λ e. wrong.if-byte-value.is (e ∙ sym digit))
             | inr right ↦
                 let e = right.if-byte-value.is ∙ digit in
                 rw (right.self-is, right.value-is) (elim right.if-at-eq0.branch [
-                  | inl first ↦ rw (first.self-is, first.value-is, c_is) (takes_check s x at is less e first.if-at-eq0.is)
+                  | inl first ↦ rw (first.self-is, first.value-is, left_is) (takes_check s x at is less e first.if-at-eq0.is)
                   | inr last ↦ rw (last.self-is, last.value-is)
-                      (takes_into s x (λ _ _. content) (record { mode = s.mode; flags = s.flags; crc = known.if-in_header.self-crc; size = s.size; body = s.body; }) last.borrow-start_body.new last.start_body-mode.result
+                      (takes_into s x (λ _ _. content) (record { mode = s.mode; flags = s.flags; crc = way.borrow-value.new; size = s.size; body = s.body; }) last.borrow-start_body.new last.start_body-mode.result
                         last.start_body-mode.ensures.value (check_last s x at is less e last.if-at-eq0.is))
                 ])
           ])
@@ -210,6 +213,11 @@ impl-State-byte-returns known =
           let is = way.in-Trailer.is in
           let c_is : crc ≡ s.crc = sum_at (Mode.Trailer at) is in
           let less = subst (λ m. Suits m s.crc s.body) is fine in
+          let left_is : way.if-at-lt4.self-crc ≡ s.crc =
+            elim way.if-at-lt4.branch [
+              | inl early ↦ early.self-crc-is ∙ early.value-number.ensures.same ∙ c_is
+              | inr late ↦ late.self-crc-is ∙ c_is
+            ] in
           let number_is : way.if-at-lt4.number ≡ (if at <? 4 then bit_xor s.crc ones else s.size) =
             elim way.if-at-lt4.branch [
               | inl early ↦ early.number-is ∙ early.value-number.ensures.value ∙ ap (λ c. bit_xor c ones) c_is
@@ -218,12 +226,12 @@ impl-State-byte-returns known =
             ] in
           let digit = ap (λ v. byte_of v (at % 4)) number_is in
           rw (way.self-is, way.value-is) (elim way.if-byte-number.branch [
-            | inl wrong ↦ rw (wrong.self-crc-is, wrong.value-is, c_is)
+            | inl wrong ↦ rw (wrong.self-crc-is, wrong.value-is, left_is)
                 (takes_wrong_trailer s x at is less λ e. wrong.if-byte-number.is (e ∙ sym digit))
             | inr right ↦
                 let e = right.if-byte-number.is ∙ digit in
                 rw (right.self-crc-is, right.value-is) (elim right.if-at-lt7.branch [
-                  | inl more ↦ rw (more.self-crc-is, more.value-is, c_is) (takes_trailer s x at is less e more.if-at-lt7.is)
+                  | inl more ↦ rw (more.self-crc-is, more.value-is, left_is) (takes_trailer s x at is less e more.if-at-lt7.is)
                   | inr last ↦ rw (last.self-crc-is, last.value-is)
                       (trailer_last s x at is less last.new-crc.result e last.if-at-lt7.is last.new-crc.ensures.value)
                 ])

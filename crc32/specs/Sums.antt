@@ -1,0 +1,60 @@
+-- What a register is while only sums stand for it
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.crc32.specs use byte, run, wide
+from Rattle.crc32.specs.Fold use Summed, register, register-moved, summed-run, wide_multiple
+from Rattle.crc32.types use State
+from native.List use length, take
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub held : (r : ℕ) (sums : List ℕ) (end : ℕ) → ℕ
+held r sums zero = r
+held r sums (suc n) = register wide (byte sums) (suc n)
+
+abbrev pub value : State → ℕ
+value s = held s.register s.sums s.end
+
+abbrev pub Long : (sums : List ℕ) (end : ℕ) → Type 0
+Long sums end = 4032 ≤ end × end ≤ length sums × length sums ≡ 20416
+
+abbrev pub Fine : State → Type 0
+Fine s = (s.end ≡ 0) ⊎ Long s.sums s.end
+
+-- It is `s'` now, and stands for `r`.
+pub record Goes (s s' : State) (r : ℕ) : Type 0 where
+  pub fine : Fine s'
+  pub is : value s' ≡ r
+
+pub held_long : (r : ℕ) (sums : List ℕ) (end : ℕ) → 0 < end → held r sums end ≡ register wide (byte sums) end
+held_long r sums zero h = absurd omega
+held_long r sums (suc n) h = refl
+
+pub held_none : (r : ℕ) (sums : List ℕ) (end : ℕ) → end ≡ 0 → held r sums end ≡ r
+held_none r sums zero h = refl
+held_none r sums (suc n) h = absurd omega
+
+-- The register after `count` bytes whose sums are made
+pub goes_on : (r r' : ℕ) (rest sums sums' : List ℕ) (end size count : ℕ)
+    → 4032 ≤ end
+    → Summed wide end rest sums sums' size
+    → count ≤ size
+    → count ≤ length rest
+    → held r' sums' (end + count) ≡ run (held r sums end) (take count rest)
+goes_on r r' rest sums sums' end size count far made few fits =
+    held_long r' sums' (end + count) omega
+    ∙ sym (summed-run wide_multiple end rest sums sums' size count far made few fits)
+    ∙ ap (λ q. run q (take count rest)) (sym (held_long r sums end omega))
+
+-- The last sums go to the start.
+pub moved_back : (r r' : ℕ) (sums sums' : List ℕ) (end : ℕ)
+    → 4032 ≤ end
+    → ((i : ℕ) → byte sums i < 2 ^ 32)
+    → ((i : ℕ) → i < 4032 → byte sums' i ≡ byte sums (end - 4032 + i))
+    → held r' sums' 4032 ≡ held r sums end
+moved_back r r' sums sums' end far short moved =
+    held_long r' sums' 4032 omega
+    ∙ register-moved wide_multiple sums sums' (end - 4032) short moved
+    ∙ ap (register wide (byte sums)) {x = end - 4032 + 4032} {y = end} omega
+    ∙ sym (held_long r sums end omega)

@@ -1,11 +1,11 @@
 # zstream
 
 A gzip, zlib and DEFLATE decoder in [Rattle](https://github.com/anthropics/rattle) that takes its input and gives its
-output in parts, with at most about 200 KiB of memory. It is a general library: it knows nothing of what the data is.
+output in parts, with at most about 220 KiB of memory. It is a general library: it knows nothing of what the data is.
 
-**Work in progress.** Every library here meets its contracts, by proof. On ordinary files it is 2 to 2.8 times as
-fast as zlib, and as fast as zlib-rs built for the same processor or up to a quarter faster. It is slower than zlib-rs on
-stored blocks, and on files of a few hundred bytes. See [`bench`](bench/README.md).
+**Work in progress.** Every library here meets its contracts, by proof. On ordinary files it is about twice as
+fast as zlib or more, and about a tenth faster than zlib-rs built for the same processor. It is slower than that build on
+stored blocks, and on files of a few KiB or less. See [`bench`](bench/README.md).
 
 | Library | What it does |
 | --- | --- |
