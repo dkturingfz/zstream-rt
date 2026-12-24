@@ -4,8 +4,8 @@ A gzip, zlib and DEFLATE decoder in [Rattle](https://github.com/anthropics/rattl
 output in parts, with a fixed amount of memory. It is a general library: it knows nothing of what the data is.
 
 **Work in progress.** Every library here meets its contracts, by proof. On ordinary files it is 2 to 3 times as fast as
-zlib, and mostly 10 to 30% faster than zlib-rs. On stored blocks it is about as fast as zlib-rs. See
-[`bench`](bench/README.md).
+zlib, and about 5 to 10% faster than zlib-rs built for the same processor. It is slower than zlib-rs on stored blocks,
+and slower than both on files of a few kilobytes. See [`bench`](bench/README.md).
 
 | Library | What it does |
 | --- | --- |
@@ -56,6 +56,9 @@ reserved flags and a wrong header CRC. `gzip` itself is more lenient about paddi
 `Unzlib` refuses a preset dictionary. It also refuses a checksum at its first wrong byte, where zlib waits for all four.
 
 ## Building
+
+It runs on x86-64 Linux, on a processor with AVX2 and BMI2. There is no check for these: on an older one it stops with an
+illegal instruction.
 
 It needs a checkout of Rattle whose compiler has been built, at `third_party/rattle`. The versions of everything else
 are in `.bazelversion` and `MODULE.bazel`. A build checks the proofs, and fails if one doesn't hold:
