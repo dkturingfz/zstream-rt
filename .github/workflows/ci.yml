@@ -3,6 +3,8 @@ name: CI
 
 on:
   push:
+    # Not for tags: their commits have been tried on a branch.
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 

@@ -60,11 +60,30 @@ new decoder for each.
 
 ## Using it from your own module
 
+Put this in your `MODULE.bazel`, with the path of your own checkout of Rattle, its compiler built
+([Building](#building) says which commit):
+
+    bazel_dep(name = "zstream", version = "0.1.0")
+    git_override(
+        module_name = "zstream",
+        commit = "db938ddcba98c4bfb68226e477bdffb3f81197c7",  # v0.1.0
+        remote = "https://github.com/dkturingfz/zstream-rt.git",
+    )
+
+    bazel_dep(name = "rattle")
+    local_path_override(
+        module_name = "rattle",
+        path = "../rattle/rattle",
+    )
+
+Then `@zstream//gunzip`, and the other libraries, can stand in the `deps` of a `rattle_library` or `rattle_binary`. Your
+first build checks their proofs too, which takes some minutes.
+
 [`examples/zcat`](examples/zcat) is a Bazel module of its own. It uses only what `//gunzip` gives to everyone, and has all
 that you need:
 
-- `MODULE.bazel` says where zstream and Rattle are. Your module has to name both, since zstream's own `local_path_override`
-  counts only when zstream is the main module. Take the versions in `.bazelversion` and the commit below.
+- `MODULE.bazel` is as above, but takes zstream from this checkout. Your module has to say where Rattle is, since
+  zstream's own `local_path_override` counts only when zstream is the main module. Take the version in `.bazelversion`.
 - `src/main.rt` reads, calls `feed` until it returns `NeedInput`, and writes each part.
 - `specs/Lib.antt` says what that means for the program's system calls. If it exits with 0, it has read the whole input and
   written just what `gunzip`, the reference, gives for it. At any time before, the output is a
