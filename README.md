@@ -3,9 +3,10 @@
 A gzip, zlib and DEFLATE decoder in [Rattle](https://github.com/anthropics/rattle) that takes its input and gives its
 output in parts, with at most about 220 KiB of memory. It is a general library: it knows nothing of what the data is.
 
-**Work in progress.** Every library here meets its contracts, by proof. On ordinary files it is about twice as
-fast as zlib or more, and about a tenth faster than zlib-rs built for the same processor. It is slower than that build on
-stored blocks, and on files of a few KiB or less. See [`bench`](bench/README.md).
+Every library here meets its contracts, by proof. On ordinary gzip files it is about twice as fast as zlib or more, and
+about a tenth faster than zlib-rs built for the same processor. It is slower than that build on stored blocks, and on
+files of a few KiB or less. See [`bench`](bench/README.md). The zlib format is slower than gzip here, as Adler-32 is taken
+a byte at a time: that adds about 1.5 ns for each byte of output.
 
 | Library | What it does |
 | --- | --- |
@@ -53,15 +54,20 @@ as `bgzip`, need nothing special.
 `Gunzip` refuses anything after the last member that isn't another member, zero padding included. It also refuses
 reserved flags and a wrong header CRC. `gzip` itself is more lenient about padding.
 
-`Unzlib` refuses a preset dictionary. It also refuses a checksum at its first wrong byte, where zlib waits for all four.
+`Unzlib` refuses a preset dictionary. Both refuse a checksum at its first wrong byte, where zlib waits for all of it.
 
 ## Building
 
 It runs on x86-64 Linux, on a processor with AVX2 and BMI2. There is no check for these: on an older one it stops with an
 illegal instruction.
 
-It needs a checkout of Rattle whose compiler has been built, at `third_party/rattle`. The versions of everything else
-are in `.bazelversion` and `MODULE.bazel`. A build checks the proofs, and fails if one doesn't hold:
+It needs a checkout of Rattle at `third_party/rattle`, whose compiler has been built with its `bootstrap.sh`. The proofs
+use lemmas of its examples, so another commit may not do. This one was used:
+
+    3237c1496bb7566637d2bacf51c67d8c984d4e56
+
+The versions of everything else are in `.bazelversion` and `MODULE.bazel`. A build checks the proofs, and fails if one
+doesn't hold:
 
     bazel build //zinflate //gunzip //unzlib //crc32 //adler32
 

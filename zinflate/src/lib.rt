@@ -1,7 +1,8 @@
 //! A deflate decoder (RFC 1951) that can stop anywhere and go on later.
 //!
 //! In contracts an `Inflate` is a function: it maps the bytes that are still to come to the output that is
-//! still to come and the bytes after the stream. A new one is the reference decoder, `twin.inflate`.
+//! still to come and the bytes after the stream. A new one is the reference decoder, `inflate` of
+//! `Rattle.format.specs.Deflate`.
 
 #![targets("x86_64-linux")]
 #![total]
