@@ -1,0 +1,440 @@
+diff -ru a/blocks/BUILD.bazel b/blocks/BUILD.bazel
+--- a/blocks/BUILD.bazel	2026-12-25 17:32:33.374830661 +0000
++++ b/blocks/BUILD.bazel	2026-12-25 17:32:33.377588332 +0000
+@@ -1,17 +1,17 @@
+ # Copyright 2026 Anthropic PBC
+ # SPDX-License-Identifier: Apache-2.0
+ 
+-load("//bazel:rules.bzl", "rattle_library")
+-load("//examples/zlib:processor.bzl", "PROCESSOR")
++load("@rattle//bazel:rules.bzl", "rattle_library")
+ 
+ rattle_library(
+     name = "blocks",
+-    processor = PROCESSOR,
++    proved = False,
++    visibility = ["//visibility:public"],
+     deps = [
+-        "//examples/zlib/bytes",
+-        "//examples/zlib/common",
+-        "//examples/zlib/format",
+-        "//examples/zlib/lemmas",
+-        "//library/std",
++        "@rattle//examples/zlib/bytes",
++        "@rattle//examples/zlib/common",
++        "@rattle//examples/zlib/format",
++        "@rattle//examples/zlib/lemmas",
++        "@rattle//library/std",
+     ],
+ )
+diff -ru a/blocks/src/cuts.rt b/blocks/src/cuts.rt
+--- a/blocks/src/cuts.rt	2026-12-25 17:32:33.375823690 +0000
++++ b/blocks/src/cuts.rt	2026-12-25 17:32:33.378361566 +0000
+@@ -16,6 +16,7 @@
+ /// had been seen at each.
+ #[derive(Drop)]
+ pub(crate) struct Marks {
++    p: [u32; 32],
+     places: [usize; MARKS],
+     rows: Vec<[u32; ALL]>,
+     ghost some: { (1 ≤ length rows) × (length rows ≤ types.cuts-MARKS) },
+@@ -31,7 +32,7 @@
+ 
+ /// About what the symbols between two rows take under a code of their own, in 256ths of a bit.
+ #[inline(always)]
+-fn weigh(a: &[u32; ALL], b: &[u32; ALL], from: usize, to: usize) -> u32
++fn weigh(a: &[u32; ALL], b: &[u32; ALL], from: usize, to: usize, per: u32) -> u32
+     requires { to ≤ types.tokens-ALL }
+ {
+     let (mut k, mut all, mut top, mut less) = (from, 0u32, 0u32, 0u32);
+@@ -43,7 +44,7 @@
+         less = less.wrapping_add(if count == 0 {
+             0
+         } else {
+-            gain.wrapping_sub(SYMBOL)
++            gain.wrapping_sub(per)
+         });
+         k += 1;
+     }
+@@ -59,8 +60,9 @@
+ }
+ 
+ impl Marks {
+-    pub(crate) fn new() -> Marks {
++    pub(crate) fn new(p: [u32; 32]) -> Marks {
+         Marks {
++            p,
+             places: [0; MARKS],
+             rows: vec![[0; ALL]],
+         }
+@@ -119,9 +121,9 @@
+     fn price(&self, from: usize, to: usize) -> u32 {
+         let last = self.rows.len() - 1;
+         let (a, b) = (&self.rows[from.min(last)], &self.rows[to.min(last)]);
+-        weigh(a, b, 0, NEAR)
+-            .wrapping_add(weigh(a, b, NEAR, ALL))
+-            .wrapping_add(HEADER)
++        weigh(a, b, 0, NEAR, self.p[11])
++            .wrapping_add(weigh(a, b, NEAR, ALL, self.p[11]))
++            .wrapping_add(self.p[10] * 256)
+     }
+ 
+     /// For each mark at which a block starts, the mark at which it ends. Neighbors are joined while that
+diff -ru a/blocks/src/lib.rt b/blocks/src/lib.rt
+--- a/blocks/src/lib.rt	2026-12-25 17:32:33.375874664 +0000
++++ b/blocks/src/lib.rt	2026-12-25 17:32:33.378400844 +0000
+@@ -77,6 +77,7 @@
+         apart: usize,
+         is_thorough: bool,
+         is_wide: bool,
++        p: [u32; 32],
+     ) -> Blocks<'a>
+         ensures kept { (result.input ≡ input.now) × (result.last ≡ out.new) × (result.capacity ≡ capacity) }
+         ensures start { (result.at ≡ 0) × (result.room ≡ capacity) }
+@@ -86,7 +87,7 @@
+         let (sink, tables, marks) = (
+             Sink::new(out, input.len()),
+             Box::new(Tables::new(is_wide)),
+-            Marks::new(),
++            Marks::new(p),
+         );
+         Blocks {
+             input,
+diff -ru a/deflate/BUILD.bazel b/deflate/BUILD.bazel
+--- a/deflate/BUILD.bazel	2026-12-25 17:32:33.380101620 +0000
++++ b/deflate/BUILD.bazel	2026-12-25 17:32:33.381937300 +0000
+@@ -1,17 +1,17 @@
+ # Copyright 2026 Anthropic PBC
+ # SPDX-License-Identifier: Apache-2.0
+ 
+-load("//bazel:rules.bzl", "rattle_library")
+-load("//examples/zlib:processor.bzl", "PROCESSOR")
++load("@rattle//bazel:rules.bzl", "rattle_library")
+ 
+ rattle_library(
+     name = "deflate",
+-    processor = PROCESSOR,
++    proved = False,
++    visibility = ["//visibility:public"],
+     deps = [
+-        "//examples/zlib/blocks",
+-        "//examples/zlib/bytes",
+-        "//examples/zlib/common",
+-        "//examples/zlib/lemmas",
+-        "//library/std",
++        "//blocks",
++        "@rattle//examples/zlib/bytes",
++        "@rattle//examples/zlib/common",
++        "@rattle//examples/zlib/lemmas",
++        "@rattle//library/std",
+     ],
+ )
+diff -ru a/deflate/src/lazy.rt b/deflate/src/lazy.rt
+--- a/deflate/src/lazy.rt	2026-12-25 17:32:33.380377348 +0000
++++ b/deflate/src/lazy.rt	2026-12-25 17:32:33.382169185 +0000
+@@ -153,7 +153,7 @@
+         return 0;
+     }
+     let size = data.len().min(2 * REACH);
+-    let (mut long, mut short, mut counts) = (Links::new(size), Links::new(size), Counts::new(data));
++    let (mut long, mut short, mut counts) = (Links::new(size), Links::new(size), Counts::new(data, [8; 32]));
+     blocks.literal(data[0]);
+     let (mut at, mut linked, mut turn, mut is_dear) = (1, 0, 0usize, true);
+     'stretches: while data.len() - at > TAIL {
+diff -ru a/deflate/src/lib.rt b/deflate/src/lib.rt
+--- a/deflate/src/lib.rt	2026-12-25 17:32:33.380391325 +0000
++++ b/deflate/src/lib.rt	2026-12-25 17:32:33.382180870 +0000
+@@ -68,88 +68,33 @@
+ }
+ 
+ /// Finds tokens for all but `TAIL` bytes at most, and returns where they end.
+-fn search(data: &[u8], level: u8, is_wide: bool, blocks: &mut Blocks) -> usize
++fn search(data: &[u8], level: u8, is_wide: bool, blocks: &mut Blocks, p: [u32; 32]) -> usize
+     requires { specs.Fresh blocks.old data.now }
+     ensures { specs.Passed blocks.old blocks.new (length data.now - types.TAIL) result }
+ {
+-    let effort = match level {
+-        0..=2 => return one_table::search(data, level, is_wide, blocks),
+-        3 => return two_tables::search(data, blocks),
+-        4 => return lazy::search(data, 1, blocks),
+-        5 => return lazy::search(data, 3, blocks),
+-        6 => Effort {
+-            keys: (3, 5),
+-            short_keys: (0, 0),
+-            long: 8,
+-            depth: 0,
+-            cover: 8,
+-        },
+-        7 => Effort {
+-            keys: (3, 5),
+-            short_keys: (0, 0),
+-            long: 8,
+-            depth: 4,
+-            cover: 16,
+-        },
+-        8 => Effort {
+-            keys: (5, 6),
+-            short_keys: (3, 4),
+-            long: 8,
+-            depth: 4,
+-            cover: 16,
+-        },
+-        9 => Effort {
+-            keys: (4, 6),
+-            short_keys: (3, 4),
+-            long: 4,
+-            depth: 8,
+-            cover: 32,
+-        },
+-        _ => Effort {
+-            keys: (4, 5),
+-            short_keys: (3, 4),
+-            long: 4,
+-            depth: 64,
+-            cover: LONGEST,
+-        },
++    let effort = Effort {
++        keys: (p[0], p[1]), short_keys: (p[2], p[3]), long: p[4] as usize, depth: p[5] as usize, cover: p[6] as usize, p,
+     };
+     planned::search(data, &effort, is_wide, blocks)
+ }
+ 
+ /// Gives the stream's length, which may be more than fits.
+-fn encode(data: &[u8], level: u8, kernels: Kernels, out: &mut [u8]) -> usize
++fn encode(data: &[u8], level: u8, kernels: Kernels, out: &mut [u8], p: [u32; 32]) -> usize
+     ensures { result ≤ length out.new → specs.Deflates data.now (take result out.new) }
+ {
+     let is_wide = matches!(kernels, Kernels::Avx512);
+-    // A short input gets the effort of the next level, since writing its codes takes most of the time.
+-    let level = if level < 10 && data.len() <= REACH {
+-        level + 1
+-    } else {
+-        level
+-    };
+-    // Level 1 ends a block only when it is full, and so it lets fewer tokens wait.
+-    let apart = match level {
+-        0..=1 => usize::MAX,
+-        2 => 8192,
+-        3..=4 => 2048,
+-        5..=8 => 1024,
+-        9 => 512,
+-        _ => 256,
+-    };
+-    let waiting = if level < 2 {
+-        30 * STRETCH
+-    } else {
+-        62 * STRETCH
+-    };
++    let apart = p[7] as usize;
++    let waiting = p[8] as usize * STRETCH;
+     let mut blocks = Blocks::new(
+         data,
+         out,
+         data.len().min(waiting) + 2 * STRETCH,
+         apart,
+-        level > 8,
++        p[9] > 0,
+         is_wide,
++        p,
+     );
+-    let at = search(data, level, is_wide, &mut blocks);
++    let at = search(data, level, is_wide, &mut blocks, p);
+     blocks.reserve(at, data.len() - at);
+     blocks.literals(at, data.len());
+     blocks.finish()
+@@ -158,12 +103,12 @@
+ /// Writes a stream for `data` at the start of `out`, and gives its length. `out` needs room for stored blocks, and
+ /// the rest of it may change. Level 0 only stores, and levels up to 10 take longer and usually give fewer bytes.
+ /// Those above are the same as 10. Data that doesn't compress is stored.
+-pub fn deflate(data: &[u8], level: u8, kernels: Kernels, out: &mut [u8]) -> usize
++pub fn deflate(data: &[u8], level: u8, kernels: Kernels, out: &mut [u8], p: [u32; 32]) -> usize
+     requires { specs.deflate_bound (length data.now) ≤ length out.old }
+     ensures { specs.Deflated data.now out.new result }
+ {
+     if level > 0 {
+-        let len = encode(data, level, kernels, out);
++        let len = encode(data, level, kernels, out, p);
+         if len <= data.len() + 5 * (data.len() / 65535 + 1) {
+             return len;
+         }
+diff -ru a/deflate/src/planned.rt b/deflate/src/planned.rt
+--- a/deflate/src/planned.rt	2026-12-25 17:32:33.380448210 +0000
++++ b/deflate/src/planned.rt	2026-12-25 17:32:33.382221401 +0000
+@@ -216,6 +216,14 @@
+             let short = least(cost(i, len, 0, table), cost(i, len, 1, table));
+             best = least(best, short.wrapping_add(priced(leads[3 * PART + i], table)));
+         }
++        let all = effort.p[19] as usize;
++        if all > 0 {
++            let (mut n, top) = (3, if len < all { len } else { all });
++            'lens: while n < top {
++                best = least(best, cost(i, n, 0, table).wrapping_add(price));
++                n += 1;
++            }
++        }
+         best = least(best, rest.wrapping_add(table[(bytes & 0xff) as usize]));
+         let step = best & 0xffff_ffff;
+         rest = best ^ step;
+@@ -380,6 +388,7 @@
+     pub(crate) depth: usize,
+     /// A match that reaches back further is taken at each place that it covers.
+     pub(crate) cover: usize,
++    pub(crate) p: [u32; 32],
+ }
+ 
+ pub(crate) fn search(data: &[u8], effort: &Effort, is_wide: bool, blocks: &mut Blocks) -> usize
+@@ -400,7 +409,7 @@
+     };
+     // The window of a part near an end of the input. A rare byte stands for those before the start.
+     let mut copy = vec![0xf7; WINDOW];
+-    let (copy, mut counts) = (copy.as_mut_slice(), Counts::new(data));
++    let (copy, mut counts) = (copy.as_mut_slice(), Counts::new(data, effort.p));
+     let (mut from, mut at, mut is_dear) = (0, 0, true);
+     'parts: while from < data.len() {
+         let left = data.len() - from;
+@@ -489,6 +498,12 @@
+                 wide.plan(window, ahead, from, effort.depth, &mut links, table);
+             } else if has_short {
+                 plan_both(window, from, len, effort, &links, leads, table);
++                let mut again = effort.p[24];
++                'again: while again > 0 {
++                    counts.rehearsed(data, from, at, from + len, table.split_at(STEPS).1).price(table);
++                    plan_both(window, from, len, effort, &links, leads, table);
++                    again -= 1;
++                }
+             } else {
+                 plan_long(window, from, len, effort, &links, leads, table);
+             }
+diff -ru a/deflate/src/prices.rt b/deflate/src/prices.rt
+--- a/deflate/src/prices.rt	2026-12-25 17:32:33.380462367 +0000
++++ b/deflate/src/prices.rt	2026-12-25 17:32:33.382238207 +0000
+@@ -18,6 +18,7 @@
+ 
+ #[derive(Drop)]
+ pub(crate) struct Counts {
++    p: [u32; 32],
+     lately: [u32; ALL],
+     seen: [u32; ALL],
+ }
+@@ -29,14 +30,14 @@
+ }
+ 
+ /// A step's price, in 256ths of a bit, stands above 32 bits. `all` is the logarithm of the counts' sum.
+-fn price(all: u32, count: u32, extra: usize) -> u64
++fn price(all: u32, count: u32, extra: usize, least: u32, most: u32) -> u64
+     requires { extra ≤ 13 }
+ {
+     let bits = all.wrapping_sub(log(count));
+-    let bits = if bits < 256 {
+-        256
+-    } else if bits > 3328 {
+-        3328
++    let bits = if bits < least {
++        least
++    } else if bits > most {
++        most
+     } else {
+         bits
+     };
+@@ -45,8 +46,8 @@
+ 
+ impl Counts {
+     /// A guess from the first bytes.
+-    pub(crate) fn new(data: &[u8]) -> Counts {
+-        let (mut lately, len, mut i) = ([8u32; ALL], data.len().min(4096), 0);
++    pub(crate) fn new(data: &[u8], p: [u32; 32]) -> Counts {
++        let (mut lately, len, mut i) = ([p[14]; ALL], data.len().min(4096), 0);
+         'bytes: while i < len {
+             let byte = data[i] as usize;
+             lately[byte] = lately[byte].wrapping_add(2);
+@@ -54,11 +55,12 @@
+         }
+         i = 0;
+         'matches: while i < 30 {
+-            lately[257 + i] = ((len + 1024) / (3 * i + 3)) as u32;
++            lately[257 + i] = ((len + p[15] as usize) / (3 * i + 3)) as u32;
+             lately[NEAR + i] = (i + 10) as u32;
+             i += 1;
+         }
+         Counts {
++            p,
+             lately,
+             seen: [0; ALL],
+         }
+@@ -69,7 +71,7 @@
+         let (seen, mut i) = (blocks.seen(), 0);
+         'symbols: while i < ALL {
+             let new = seen[i].wrapping_sub(self.seen[i]);
+-            self.lately[i] = (self.lately[i].wrapping_mul(3) / 4).wrapping_add(new << 3) | 1;
++            self.lately[i] = (self.lately[i].wrapping_mul(self.p[12]) / 16).wrapping_add(new << 3) | 1;
+             self.seen[i] = seen[i];
+             i += 1;
+         }
+@@ -79,7 +81,7 @@
+     pub(crate) fn doubt(&mut self) -> bool {
+         let are_few = self.sum(257, 286).wrapping_mul(32) < self.sum(0, 256);
+         if are_few {
+-            self.lately = Counts::new(&[]).lately;
++            self.lately = Counts::new(&[], self.p).lately;
+         }
+         are_few
+     }
+@@ -114,7 +116,7 @@
+         }
+         all > 8192
+             && all.wrapping_mul(log(all)).wrapping_sub(less)
+-                > all.wrapping_mul(if were { 1600 } else { 1664 })
++                > all.wrapping_mul(if were { self.p[22] - 64 } else { self.p[22] })
+     }
+ 
+     /// Below the price of a literal or a length stands how many bytes it is. A class is taken off its price.
+@@ -123,13 +125,13 @@
+     {
+         let (near, far, mut i) = (log(self.sum(0, 286)), log(self.sum(NEAR, NEAR + 30)), 0);
+         'literals: while i < 256 {
+-            table[i] = price(near, self.lately[i], 0) | 1;
++            table[i] = price(near, self.lately[i], 0, self.p[16], self.p[17]) | 1;
+             i += 1;
+         }
+         let mut lengths = [0; 29];
+         i = 0;
+         'symbols: while i < 29 {
+-            lengths[i] = price(near, self.lately[257 + i], length_extra(i));
++            lengths[i] = price(near, self.lately[257 + i], length_extra(i), self.p[16], self.p[18]);
+             i += 1;
+         }
+         i = 3;
+@@ -144,9 +146,32 @@
+             table[CLASSES + i] = price(
+                 far,
+                 self.lately[NEAR + symbol],
+-                distance_extra(symbol),
++                distance_extra(symbol), self.p[23], self.p[21],
+             ).wrapping_sub(i as u64);
+             i += 1;
+         }
+     }
++
++    /// Prices after a rehearsal: what the plan would take, with what was seen lately
++    pub(crate) fn rehearsed(&self, data: &[u8], from: usize, mut at: usize, end: usize, steps: &[u64]) -> Counts {
++        let mut new = [0u32; ALL];
++        'steps: while at < end {
++            let step = steps[at - from];
++            let (len, distance) = ((step & 0x1ff) as usize, (step >> 16 & 0x7fff) as usize + 1);
++            if len >= 3 {
++                new[257 + length_symbol(len)] += 1;
++                new[NEAR + (class(distance as u32 - 1) as usize).saturating_sub(2)] += 1;
++                at += len;
++            } else {
++                new[data[at] as usize] += 1;
++                at += 1;
++            }
++        }
++        let (mut lately, mut i) = (self.lately, 0);
++        'symbols: while i < ALL {
++            lately[i] = (lately[i].wrapping_mul(self.p[20]) / 16).wrapping_add(new[i] << 3) | 1;
++            i += 1;
++        }
++        Counts { p: self.p, lately, seen: self.seen }
++    }
+ }
