@@ -1,0 +1,182 @@
+-- That an encoder can keep `Stands`: what each of its moves needs, and that a state with nothing due tells what it should.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.common.specs.Claims use Deflates
+from Rattle.format.specs.Bits use bits, lsb
+from Rattle.format.specs.Parser use ◌==◌
+from Rattle.lemmas.specs.Base use
+    List, [], ap, append-nil, append_assoc, ap₂, drop_at, eqb, false, inl, length, length-append, lengths, none,
+    refl, some, subst, sym, true, yes_eqb, ◌++◌, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.BitLaws use
+    Bytes, bits-append, bytes_of-bits, length-bits, length-lsb, with_bits-append, with_number-lsb
+from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_bits, with_number
+from Rattle.lemmas.specs.Chained.Deflate use Decoded, block, stored_block
+from Rattle.lemmas.specs.Steps use and_then-some, deflates, stream, stream_head
+from Rattle.lemmas.specs.Words use pick_yes
+from Rattle.zdeflate.specs.State use Encoder, Says, Stands, begin, extra, is_last, most_bits
+from Rattle.zdeflate.types use Ask
+from Rattle.zinflate.specs use Flushed
+from Rattle.zinflate.specs.Flush use from_head, starts
+from Rattle.zinflate.specs.Moves use future, future_reads
+from Rattle.zinflate.specs.Resume use Head
+
+pub begins : Stands begin [] [] 0
+unfolding pick
+begins = record { older = []; all = refl; says = λ more whole. refl; small = omega }
+
+mod _ (e : Encoder) (taken given : List ℕ) (flushes : ℕ) (s : Stands e taken given flushes) where
+  abbrev out : List ℕ
+  out = s.older ++ e.window
+
+  -- It takes bytes.
+  pub takes : (xs : List ℕ)
+      → Stands (record { window = e.window; left = e.left ++ xs; due = e.due; begun = e.begun }) (taken ++ xs) given flushes
+  takes xs = record {
+    older = s.older;
+    all = ap (λ l. l ++ xs) s.all ∙ append_assoc out e.left xs;
+    says = s.says;
+    small = s.small;
+  }
+
+  -- It gives whole bytes of what is due.
+  pub gives : (xs due : List ℕ)
+      → e.due ≡ bits xs ++ due
+      → Stands (record { window = e.window; left = e.left; due = due; begun = e.begun }) taken (given ++ xs) flushes
+  gives xs due is = record {
+    older = s.older;
+    all = s.all;
+    says = λ more whole.
+        ap (λ l. stream l []) (
+          ap (λ l. l ++ (due ++ more)) (bits-append given xs)
+          ∙ append_assoc (bits given) (bits xs) (due ++ more)
+          ∙ ap (λ l. bits given ++ l) (sym (append_assoc (bits xs) due more) ∙ ap (λ l. l ++ more) (sym is)))
+        ∙ s.says more (omega (
+            ap length is, length-append (bits xs) due, length-bits xs, length-append due more,
+            length-append e.due more));
+    small = omega (s.small, ap length is, length-append (bits xs) due, length-bits xs, length-append given xs);
+  }
+
+  -- It writes a block of kind 0 to 2 for the bytes `xs`, and forgets bytes that no match will reach.
+  pub writes : (begun : Ask) (kind head : ℕ) (body xs left lost window : List ℕ)
+      → is_last e.begun ≡ false
+      → (head < 8) × (head / 2 ≡ kind) × (eqb (head % 2) 1 ≡ is_last begun)
+      → (e.left ≡ xs ++ left) × (e.window ++ xs ≡ lost ++ window)
+      → ((more : List ℕ)
+          → length (e.due ++ lsb 3 head ++ body ++ more) % 8 ≡ 0
+          → block kind (body ++ more) out ≡ some (out ++ xs, more))
+      → length given * 8 + (length e.due + 3 + length body)
+        ≤ most_bits (length out + length xs) (flushes + extra begun)
+      → Stands (record { window = window; left = left; due = e.due ++ lsb 3 head ++ body; begun = begun })
+          taken given flushes
+  unfolding pick
+  writes begun kind head body xs left lost window not_last is parts reads room = record {
+    older = s.older ++ lost;
+    all = s.all ∙ ap (λ l. out ++ l) parts.0 ∙ sym (append_assoc out xs left) ∙ ap (λ l. l ++ left) joined;
+    says = λ more whole.
+        let bs = lsb 3 head ++ (body ++ more) in
+        let same : e.due ++ lsb 3 head ++ body ++ more ≡ e.due ++ bs =
+          append_assoc (e.due ++ lsb 3 head) body more ∙ append_assoc e.due (lsb 3 head) (body ++ more) in
+        ap (λ l. stream (bits given ++ l) []) same
+        ∙ s.says bs (subst (λ (l : List ℕ). length l % 8 ≡ 0) same whole)
+        ∙ ap (λ b. pick {X = Decoded} b (some (out, bs)) (stream bs out)) not_last
+        ∙ stream_head head (body ++ more) out is.0
+        ∙ and_then-some _ _ (out ++ xs) more (ap (λ k. block k (body ++ more) out) is.1 ∙ reads more whole)
+        ∙ ap (λ b. pick {X = Decoded} b (some (out ++ xs, more)) (stream more (out ++ xs))) is.2
+        ∙ ap (λ o. pick {X = Decoded} (is_last begun) (some (o, more)) (stream more o)) joined;
+    small = subst (λ n. length given * 8 + length (e.due ++ lsb 3 head ++ body)
+          ≤ most_bits n (flushes + extra begun))
+        (sym (length-append out xs) ∙ ap length joined)
+        (omega (room, length-append (e.due ++ lsb 3 head) body, length-append e.due (lsb 3 head), length-lsb 3 head));
+  }
+    where
+      joined : out ++ xs ≡ (s.older ++ lost) ++ window
+      joined =
+          append_assoc s.older e.window xs
+          ∙ ap (λ l. s.older ++ l) parts.1
+          ∙ sym (append_assoc s.older lost window)
+
+  -- After a flush whose output is given, what comes next is of no matter.
+  pub settles : e.begun ≡ Ask.Flush
+      → Stands (record { window = e.window; left = e.left; due = e.due; begun = Ask.More }) taken given (flushes + 1)
+  settles is = record {
+    older = s.older;
+    all = s.all;
+    says = subst (λ b. Says (is_last b) given e.due out) is s.says;
+    small = omega (subst (λ b. length given * 8 + length e.due ≤ most_bits (length out) (flushes + extra b)) is s.small);
+  }
+
+  whole : e.left ≡ [] → taken ≡ out
+  whole empty = s.all ∙ ap (λ l. out ++ l) empty ∙ append-nil out
+
+  pub flushed : is_last e.begun ≡ false → e.left ≡ [] → e.due ≡ [] → Flushed given taken
+  unfolding pick
+  flushed not_last empty given_all more =
+      starts (given ++ more)
+      ∙ from_head [] (given ++ more)
+      ∙ future_reads Head Head [] taken 0 0 0 0 0 (length given) (given ++ more) tt tt (inl omega)
+          (omega (length-append given more))
+          (ap (λ l. stream l []) (bits-append given more)
+            ∙ ap (λ l. stream (bits given ++ (l ++ bits more)) []) (sym given_all)
+            ∙ s.says (bits more) (subst (λ (l : List ℕ). length (l ++ bits more) % 8 ≡ 0) (sym given_all)
+                (omega (length-bits more)))
+            ∙ ap (λ b. pick {X = Decoded} b (some (out, bits more)) (stream (bits more) out)) not_last
+            ∙ ap₂ (λ l o. stream (bits l) o) (sym (drop_at given more (length given) refl)) (sym (whole empty)))
+      ∙ ap (future Head taken 0 0 0) (drop_at given more (length given) refl)
+      ∙ sym (from_head taken more)
+
+  pub done : is_last e.begun ≡ true → e.left ≡ [] → e.due ≡ [] → Deflates taken given
+  unfolding pick
+  done last empty given_all =
+      deflates taken given (bits given) [] (sym (append-nil (bits given))) omega λ rest.
+        ap (λ l. stream (bits given ++ (l ++ bits rest)) []) (sym given_all)
+        ∙ s.says (bits rest) (subst (λ (l : List ℕ). length (l ++ bits rest) % 8 ≡ 0) (sym given_all)
+            (omega (length-bits rest)))
+        ∙ ap (λ b. pick {X = Decoded} b (some (out, bits rest)) (stream (bits rest) out)) last
+        ∙ ap (λ o. some (o, bits rest)) (sym (whole empty))
+
+-- ---- that there is room
+
+-- What stored blocks for m bytes take at most: 3 bits, 7 to fill a byte, 32 for the length, and 40 for each further block
+abbrev pub stored_bits : ℕ → ℕ
+stored_bits m = 8 * m + 42 + 40 * (m / 65535)
+
+mod _ (before cost n m flushes : ℕ) (within : cost ≤ stored_bits m) where
+  pub room_block : 1024 ≤ m → before ≤ most_bits n flushes → before + cost ≤ most_bits (n + m) flushes
+  room_block large h = omega
+
+  -- a block for whatever is left, and an empty stored one
+  pub room_flush : before ≤ most_bits n flushes → before + (cost + 42) ≤ most_bits (n + m) (flushes + 1)
+  room_flush h = omega
+
+  -- a block for whatever is left, and what fills its last byte
+  pub room_end : before ≤ most_bits n flushes → before + (cost + 7) ≤ most_bits (n + m) (flushes + 1)
+  room_end h = omega
+
+-- ---- stored blocks
+
+-- What the reference reads after the head of a stored block, whose `pad` fills a byte. With no `xs` it is what a flush ends
+-- with.
+pub stored_reads : (pad xs more out : List ℕ)
+    → length pad < 8
+    → length more % 8 ≡ 0
+    → length xs ≤ 65535
+    → Bytes xs
+    → block 0 (pad ++ (lsb 16 (length xs) ++ (lsb 16 (65535 - length xs) ++ (bits xs ++ more)))) out
+      ≡ some (out ++ xs, more)
+unfolding block stored_block
+stored_reads pad xs more out short whole few bytes =
+    let len = length xs in
+    let rest = lsb 16 len ++ (lsb 16 (65535 - len) ++ (bits xs ++ more)) in
+    let K : ℕ → List ℕ → List ℕ → Decoded = λ n ys u. some (out ++ bytes_of n ys, u) in
+    let sized : ℕ → ℕ → List ℕ → Decoded =
+      λ n m r. pick (n + m == 2 ^ 16 - 1) (with_bits (n * 8) r (K n)) none in
+    let count : len * 8 ≡ length (bits xs) = omega (length-bits xs) in
+    ap (λ l. with_number 16 l λ n r. with_number 16 r (sized n))
+      (drop_at pad rest (length (pad ++ rest) % 8) (omega (lengths, count)))
+    ∙ with_number-lsb 16 len (lsb 16 (65535 - len) ++ (bits xs ++ more)) (λ n r. with_number 16 r (sized n)) omega
+    ∙ with_number-lsb 16 (65535 - len) (bits xs ++ more) (sized len) omega
+    ∙ pick_yes _ _ _ (yes_eqb {a = len + (65535 - len)} {b = 65535} omega)
+    ∙ ap (λ n. with_bits n (bits xs ++ more) (K len)) count
+    ∙ with_bits-append (bits xs) more (K len)
+    ∙ ap {B = Decoded} (λ l. some (out ++ l, more))
+        (ap (bytes_of len) (sym (append-nil (bits xs))) ∙ bytes_of-bits xs [] bytes)

@@ -1,0 +1,48 @@
+-- What callers get from the contract: how much room is enough, and that a decoder of `zinflate` gives the bytes back.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌≤◌
+from Rattle.common.specs.Claims use Deflates
+from Rattle.format.specs.Deflate use inflate
+from Rattle.format.specs.Parser use and_then
+from Rattle.lemmas.specs.Base use
+    List, [], append-nil, ap, length, length-append, some, some-injective, sym, ◌++◌, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.Chained.Deflate use Decoded
+from Rattle.zdeflate.specs.State use Encoder, Stands, extra, most, most_bits
+from Rattle.zdeflate.types use Ask
+from Rattle.zinflate.specs use Flushed, arrives, prepend
+from Rattle.zinflate.specs.State use Waiting
+
+-- At any time, so a caller whose `out` isn't empty gets to the end.
+pub never_more : (e : Encoder) (taken given : List ℕ) (flushes : ℕ)
+    → Stands e taken given flushes
+    → length given ≤ most (length taken) flushes
+never_more e taken given flushes s = go e.begun s.small
+  where
+    out : List ℕ
+    out = s.older ++ e.window
+
+    inside : length out ≤ length taken
+    inside = omega (ap length s.all, length-append out e.left)
+
+    go : (b : Ask)
+        → length given * 8 + length e.due ≤ most_bits (length out) (flushes + extra b)
+        → length given ≤ most (length taken) flushes
+    go Ask.More h = omega (h, inside)
+    go Ask.Flush h = omega (h, inside)
+    go Ask.End h = omega (h, inside)
+
+mod _ (taken given sent : List ℕ) (rest : List ℕ → Decoded)
+    -- A decoder has read `given`, in any parts, and has handed out `sent`.
+    (reads : (more : List ℕ) → inflate (given ++ more) ≡ prepend sent (rest more)) where
+
+  -- The encoder was done, and so is the decoder: that is the clause of `zinflate` for `Done`.
+  pub round_trip : Deflates taken given → ((left : List ℕ) → rest left ≡ some ([], left)) → sent ≡ taken
+  unfolding and_then
+  round_trip whole done =
+      sym (append-nil sent)
+      ∙ ap (λ p. p.0)
+          (some-injective _ (taken, []) (sym (ap (prepend sent) (done [])) ∙ sym (reads []) ∙ whole []))
+
+  -- The encoder had flushed, and the decoder has returned `NeedInput`.
+  pub message : Flushed given taken → Waiting rest → sent ≡ taken
+  message flushed waiting = arrives given sent rest reads waiting taken flushed

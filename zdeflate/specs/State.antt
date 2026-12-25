@@ -1,0 +1,114 @@
+-- What an encoder stands for, and the contract of `feed`.
+--
+-- An encoder is free in what it writes, so it can't stand for a function, as a decoder does. It stands for the pasts that it
+-- may have: `Stands e taken given flushes` says that an encoder in the state e may have taken the bytes `taken` so far, and
+-- have given `given` for them, with so many flushes. Each `feed` keeps that, and the last one makes `given` a stream for
+-- `taken`.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌≤◌
+from Rattle.common.specs.Claims use Deflates
+from Rattle.format.specs.Bits use bits
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Steps use stream
+from Rattle.zdeflate.types use Ask, Progress, Status
+from Rattle.zinflate.specs use Flushed
+from native.List use length, take
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- What the fields of an encoder come to
+pub record Encoder : Type 0 where
+  -- the last bytes that blocks were written for, into which a match may reach
+  pub window : List ℕ
+  -- the bytes after those, which no block has yet
+  pub left : List ℕ
+  -- the bits that were written and not given
+  pub due : List ℕ
+  -- `Flush` or `End` from when it writes what only that needs until all of it is given, and else `More`. The end stays.
+  pub begun : Ask
+
+abbrev pub begin : Encoder
+begin = record { window = []; left = []; due = []; begun = Ask.More }
+
+abbrev pub is_last : Ask → Bool
+is_last Ask.End = true
+is_last _ = false
+
+-- To the reference, the bytes `given` and then the bits `due` are whole blocks that say `out`, and the last of them ends the
+-- stream or not.
+abbrev pub Says : (last : Bool) (given due out : List ℕ) → Type 0
+Says last given due out =
+    (more : List ℕ)
+    → length (due ++ more) % 8 ≡ 0
+    → stream (bits given ++ (due ++ more)) [] ≡ pick last (some (out, more)) (stream more out)
+
+-- how many blocks' worth of bits a flush or the end may add to what is counted already
+abbrev pub extra : Ask → ℕ
+extra Ask.More = 0
+extra _ = 1
+
+-- The most bits for n bytes. A block for 1024 bytes or more takes no more than stored ones would, wherever in a byte it starts.
+-- Only the one before a flush or the end may be for fewer, and 96 bits have room for its head and for what comes after it.
+abbrev pub most_bits : (n flushes : ℕ) → ℕ
+most_bits n flushes = 8 * n + 48 * (n / 1024) + 96 * flushes
+
+-- The most bytes for n bytes and so many flushes: 0.6% more than there are, and 12 for each flush and the end
+abbrev pub most : (n flushes : ℕ) → ℕ
+most n flushes = n + 6 * (n / 1024) + 12 * (flushes + 1)
+
+-- The most bytes that an encoder holds back between calls, taken and not written or written and not given. Without a bound,
+-- one that waits for the whole input would do.
+abbrev pub most_held : ℕ
+most_held = 262144
+
+pub record Stands (e : Encoder) (taken given : List ℕ) (flushes : ℕ) : Type 0 where
+  -- the bytes before the window
+  pub older : List ℕ
+  pub all : taken ≡ (older ++ e.window) ++ e.left
+  pub says : Says (is_last e.begun) given e.due (older ++ e.window)
+  pub small : length given * 8 + length e.due ≤ most_bits (length (older ++ e.window)) (flushes + extra e.begun)
+
+-- ---- what `feed` promises
+
+abbrev pub counted : Status → ℕ → ℕ
+counted Status.Flushed flushes = flushes + 1
+counted _ flushes = flushes
+
+-- What was begun is finished first, whatever a later call asks. So if a flush runs out of room, and the next call asks for
+-- something else, this may return `Flushed` with input left. After the end, it takes nothing.
+mod _ (old new : Encoder) (input out : ℕ) (ask : Ask) where
+  -- It took the whole input and did what was asked, or finished what an earlier call had begun.
+  abbrev pub Did : Progress → Ask → Type 0
+  Did p what = (ask ≡ what × p.read ≡ input) ⊎ (old.begun ≡ what)
+
+  abbrev pub Means : Progress → Status → Type 0
+  Means p Status.NeedInput = p.read ≡ input × ask ≡ Ask.More × new.begun ≡ Ask.More
+  Means p Status.NeedOutput =
+      p.wrote ≡ out
+      × ((new.begun ≡ old.begun) ⊎ (old.begun ≡ Ask.More × new.begun ≡ ask × p.read ≡ input))
+  Means p Status.Flushed = Did p Ask.Flush × new.begun ≡ Ask.More
+  Means p Status.Done = Did p Ask.End × new.begun ≡ Ask.End
+
+  abbrev pub Stops : Progress → Type 0
+  Stops p = Means p p.status
+
+-- `Flushed` is the word of `zinflate`, for which a decoder promises to hand out the message.
+abbrev pub Tells : Status → Encoder → Type 0
+Tells Status.Flushed e = (taken given : List ℕ) (flushes : ℕ) → Stands e taken given flushes → Flushed given taken
+Tells Status.Done e = (taken given : List ℕ) (flushes : ℕ) → Stands e taken given flushes → Deflates taken given
+Tells _ e = Unit {0}
+
+-- The contract of `feed(&mut self, input: &[u8], out: &mut [u8], ask: Ask) -> Progress`. That of `new` and `reset` is that
+-- the encoder is `begin`.
+pub record Feeds (old new : Encoder) (input out : List ℕ) (ask : Ask) (p : Progress) : Type 0 where
+  pub read : p.read ≤ length input
+  pub wrote : p.wrote ≤ length out
+  pub keeps : (taken given : List ℕ) (flushes : ℕ)
+      → Stands old taken given flushes
+      → Stands new (taken ++ take p.read input) (given ++ take p.wrote out) (counted p.status flushes)
+  pub stops : Stops old new (length input) (length out) ask p
+  pub tells : Tells p.status new
+  pub held : length new.left * 8 + length new.due ≤ 8 * most_held

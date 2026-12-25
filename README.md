@@ -56,6 +56,26 @@ distance.
 `reset` makes a decoder stand for its reference again, in the memory it has. For many small files that is faster than a
 new decoder for each.
 
+## An encoder, to come
+
+`//zdeflate` has the contract of a DEFLATE encoder that works in parts, and no encoder yet. It isn't public. A call is
+`feed(input, out, ask)`, where `ask` is `More`, `Flush` or `End`.
+
+An encoder may write what it likes, as long as it decodes to its input. So it stands for a relation, not for a function:
+`Stands e taken given flushes` says that it may have taken the bytes `taken`, and given `given` for them. `Feeds`, in
+`zdeflate/specs/State.antt`, says that each call keeps this, and that
+
+- after `Done`, the reference decodes `given` to `taken`, whatever follows it;
+- after `Flushed`, all of `taken` can be decoded, as after zlib's `Z_SYNC_FLUSH`;
+- `given` is never longer than n + 6 ⌊n / 1024⌋ + 12 (flushes + 1) bytes for n bytes taken;
+- it holds back at most 256 KiB between calls.
+
+`specs/Both.antt` proves that a decoder of `//zinflate` then gives back what the encoder took, at the end and after each
+flush. `specs/Moves.antt` proves that taking bytes, writing a block, giving output, flushing and ending keep `Stands`.
+
+The contract doesn't say that the output is small, or that it is the same however the input is cut. One that only stores
+would meet it.
+
 ## What is checked
 
 | | State |
@@ -66,6 +86,7 @@ new decoder for each.
 | Each step of the DEFLATE decoder, loading bits, handing out output and sliding the window | Proved, of the model |
 | Each byte of a gzip file, and one member after another | Proved, of the model |
 | Each byte of a zlib stream's header and checksum | Proved, of the model |
+| The contract of the encoder to come: what callers get from it, and that each move of a model keeps it | Proved, of the model. There is no code yet |
 | The Rattle code of all six libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
 | Where a DEFLATE stream ends, and what it gives, doesn't depend on what comes after it | Proved, of the reference and the model |
 | After a `Mismatch`, another checksum and length would have made the input valid | Proved: it is in the contract of `feed` |
