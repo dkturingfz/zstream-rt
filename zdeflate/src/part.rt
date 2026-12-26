@@ -1,0 +1,99 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed for zstream
+
+//! Blocks for a part of a stream, whose matches may reach into what came before. It is `encode` of `examples/zlib/deflate`
+//! of Rattle, for an input that has a past.
+
+use crate::planned::{Effort, Search};
+use blocks::{Blocks, store};
+use std::vec::Zeroable;
+
+/// The greatest length and distance of a match.
+pub(crate) const LONGEST: usize = 258;
+pub(crate) const REACH: usize = 32768;
+
+/// A search makes room for the tokens of so many bytes at a time.
+pub(crate) const STRETCH: usize = 1024;
+
+pub(crate) fn zeros<T: Zeroable + Copy>(len: usize) -> Vec<T>
+    ensures { length result ≡ len }
+{
+    let mut all = Vec::new();
+    all.extend_zeroed(len);
+    all
+}
+
+/// How a level searches, how many tokens lie between places where a block may end, and whether to try more codes.
+#[derive(Drop)]
+pub(crate) struct Writer {
+    search: Search,
+    apart: usize,
+    is_thorough: bool,
+}
+
+impl Writer {
+    pub(crate) fn new(level: u8) -> Writer {
+        let (keys, short_keys, long, depth, cover) = match level {
+            0..=6 => ((3, 5), (0, 0), 8, 0, 8),
+            7 => ((3, 5), (0, 0), 8, 4, 16),
+            8 => ((5, 6), (3, 4), 8, 4, 16),
+            9 => ((4, 6), (3, 4), 4, 8, 32),
+            _ => ((4, 5), (3, 4), 4, 64, LONGEST),
+        };
+        Writer {
+            search: Search::new(Effort { keys, short_keys, long, depth, cover }),
+            apart: match level {
+                0..=8 => 1024,
+                9 => 512,
+                _ => 256,
+            },
+            is_thorough: level > 8,
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.search.clear();
+    }
+
+    pub(crate) fn slide(&mut self, by: usize) {
+        self.search.slide(by);
+    }
+
+    /// Writes blocks for the bytes from `start` on at the start of `out`, and gives how many bytes they take. The rest of
+    /// `out` may change. Data that doesn't compress is stored.
+    pub(crate) fn write(&mut self, data: &[u8], start: usize, last: bool, out: &mut [u8]) -> usize
+        requires start { start ≤ length data.now }
+        requires room { specs.deflate_bound (length data.now - start) ≤ length out.old }
+        ensures part { specs.IsPart last (take start data.now) data.now (take result out.new) }
+        ensures size { result ≤ specs.deflate_bound (length data.now - start) }
+    {
+        let left = data.len() - start;
+        let len = self.encode(data, start, last, out);
+        if len <= left + 5 * (left / 65535 + 1) {
+            return len;
+        }
+        store(data, start, last, out)
+    }
+
+    /// The same, but it may give more than fits.
+    fn encode(&mut self, data: &[u8], start: usize, last: bool, out: &mut [u8]) -> usize
+        requires { start ≤ length data.now }
+        ensures { result ≤ length out.new → specs.IsPart last (take start data.now) data.now (take result out.new) }
+        ensures { length out.new ≡ length out.old }
+    {
+        let left = data.len() - start;
+        let mut blocks = Blocks::new(
+            data,
+            start,
+            out,
+            left.min(62 * STRETCH) + 2 * STRETCH,
+            self.apart,
+            self.is_thorough,
+        );
+        let at = self.search.run(data, start, &mut blocks);
+        blocks.reserve(at, data.len() - at);
+        blocks.literals(at, data.len());
+        blocks.finish(last)
+    }
+}

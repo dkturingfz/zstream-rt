@@ -5,12 +5,11 @@
 -- have given `given` for them, with so many flushes. Each `feed` keeps that, and the last one makes `given` a stream for
 -- `taken`.
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.common.specs.Claims use Deflates
 from Rattle.format.specs.Bits use bits
-from Rattle.lemmas.specs.Chained.Bits use pick
 from Rattle.lemmas.specs.Steps use stream
-from Rattle.zdeflate.types use Ask, Progress, Status
+from Rattle.zdeflate.types use stream-Ask as Ask, stream-Progress as Progress, stream-Status as Status
 from Rattle.zinflate.specs use Flushed
 from native.List use length, take
 from std.Bool use Bool, false, true
@@ -38,20 +37,25 @@ is_last Ask.End = true
 is_last _ = false
 
 -- To the reference, the bytes `given` and then the bits `due` are whole blocks that say `out`, and the last of them ends the
--- stream or not.
+-- stream or not. Behind that one, a pad fills a byte.
 abbrev pub Says : (last : Bool) (given due out : List ℕ) → Type 0
-Says last given due out =
-    (more : List ℕ)
-    → length (due ++ more) % 8 ≡ 0
-    → stream (bits given ++ (due ++ more)) [] ≡ pick last (some (out, more)) (stream more out)
+Says false given due out =
+    (more : List ℕ) → length (due ++ more) % 8 ≡ 0 → stream (bits given ++ (due ++ more)) [] ≡ stream more out
+Says true given due out =
+    (body pad : List ℕ)
+    × (bits given ++ due ≡ body ++ pad)
+    × (length pad < 8)
+    × ((more : List ℕ)
+        → length (due ++ more) % 8 ≡ 0
+        → stream (bits given ++ (due ++ more)) [] ≡ some (out, pad ++ more))
 
 -- how many blocks' worth of bits a flush or the end may add to what is counted already
 abbrev pub extra : Ask → ℕ
 extra Ask.More = 0
 extra _ = 1
 
--- The most bits for n bytes. A block for 1024 bytes or more takes no more than stored ones would, wherever in a byte it starts.
--- Only the one before a flush or the end may be for fewer, and 96 bits have room for its head and for what comes after it.
+-- The most bits for n bytes. What is written for 1024 bytes or more takes no more than stored blocks would. Only what is
+-- written for a flush or the end may be for fewer, and 96 bits have room for that.
 abbrev pub most_bits : (n flushes : ℕ) → ℕ
 most_bits n flushes = 8 * n + 48 * (n / 1024) + 96 * flushes
 

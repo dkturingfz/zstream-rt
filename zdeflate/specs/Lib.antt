@@ -1,4 +1,13 @@
 pub mod Both
+pub mod Feeding
+pub mod Fields
 pub mod Moves
+pub mod Search
 pub mod State
+pub mod Turns
+pub from Rattle.blocks.specs use IsPart
+pub from Rattle.blocks.types use tokens-ALL as ALL
+pub from Rattle.common.specs.Claims use deflate_bound
+pub from Search use Fresh, Passed, Ready, Repeats
 pub from State use Encoder, Feeds, Stands, Stops, Tells, begin, counted, most, most_held
+pub from Turns use Holds, Sends, Takes, Writes, encoder

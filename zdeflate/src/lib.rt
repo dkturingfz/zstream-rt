@@ -1,37 +1,12 @@
-//! What a DEFLATE encoder (RFC 1951) is to promise that takes its input and gives its output in parts. There is no encoder
-//! yet: these are the types that `feed` will have, and `specs` has its contract, `Feeds`.
+//! A DEFLATE encoder (RFC 1951) that takes its input and gives its output in parts.
 
 #![targets("x86_64-linux")]
 #![total]
 
-/// What a call wants after its input
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ask {
-    /// Nothing. The encoder may hold back what it took, for a better choice.
-    More,
-    /// All output for what it took, in whole blocks and whole bytes. The stream goes on, as after zlib's `Z_SYNC_FLUSH`.
-    Flush,
-    /// The end of the stream
-    End,
-}
+mod links;
+mod part;
+mod planned;
+mod prices;
+mod stream;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Status {
-    /// All of the input is taken, and nothing else was asked for.
-    NeedInput,
-    /// All of `out` is written, and there may be more. The next call goes on with the rest of the input.
-    NeedOutput,
-    /// A receiver can decode all that was taken.
-    Flushed,
-    /// The stream is over.
-    Done,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Progress {
-    /// How many bytes of the input it took
-    pub read: usize,
-    /// How many bytes of the output it wrote
-    pub wrote: usize,
-    pub status: Status,
-}
+pub use stream::{Ask, Deflate, Progress, Status};

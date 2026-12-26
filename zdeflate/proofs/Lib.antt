@@ -1,2 +1,5 @@
 from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Search
+pub mod Stream
+pub from Rattle.lemmas.specs.Ops use ops as default_tactic

@@ -1,0 +1,35 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed for zstream
+
+from RattleGenerated.Prelude use ThisTarget
+mod Search {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.zdeflate.crate.needs {𝓁} as needs
+from Rattle.lemmas.specs.Base use List, ap, inl, inr, sym, take, take-take, ℕ, ◌∙◌, ◌≡◌, ◌≤◌
+from Rattle.lemmas.specs.Ops use ops
+
+shorter : {xs ys : List ℕ} (m n : ℕ) → m ≤ n → take n xs ≡ take n ys → take m xs ≡ take m ys
+shorter m n less same = sym (take-take m n _ less) ∙ ap (take m) same ∙ take-take m n _ less
+
+pub planned-checked-returns-then-match16-len-clause-repeats :
+    needs.planned-checked-returns-then-match16-len-clause-repeats-goal
+planned-checked-returns-then-match16-len-clause-repeats known =
+    rw known.from.is at (shorter _ _ known.if-match16-len.is known.match16.ensures.equal)
+
+pub planned-checked-returns-clause-repeats : needs.planned-checked-returns-clause-repeats-goal
+planned-checked-returns-clause-repeats known =
+    rw known.from.is at (shorter known.min-2.result _ omega known.extend_match.ensures.equal)
+
+pub planned-holds-returns : needs.planned-holds-returns-goal
+planned-holds-returns known is = elim known.after-if-max-len.branch [
+  | inl way ↦ elim way.after-if-max-len-2.branch [
+    | inl short ↦ (grind_qf, λ more. shorter _ _ grind_qf known.match32.ensures.equal)
+    | inr long ↦ (long.if-len-le258.is,
+        λ _. shorter _ _ long.if-match_about-len.is long.match_about.ensures.equal)
+  ]
+  | inr way ↦ absurd grind_qf
+]
+
+pub planned-impl-Search-run-follow-at-requires-clause-steps :
+    needs.planned-impl-Search-run-follow-at-requires-clause-steps-goal
+planned-impl-Search-run-follow-at-requires-clause-steps known = grind ops

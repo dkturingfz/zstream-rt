@@ -1,0 +1,63 @@
+-- What the steps of `feed` do to an encoder.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.blocks.specs use IsPart
+from Rattle.common.specs.Claims use deflate_bound
+from Rattle.format.specs.Bits use bits
+from Rattle.zdeflate.specs.State use Encoder, is_last
+from Rattle.zdeflate.types use stream-Ask as Ask, stream-MOST, stream-SIZE, stream-TURN
+from native.List use drop, length, take
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- What the fields come to
+abbrev pub encoder : (buffer : List ℕ) (start end : ℕ) (due : List ℕ) (sent made : ℕ) (begun : Ask) → Encoder
+encoder buffer start end due sent made begun = record {
+  window = take start buffer;
+  left = take (end - start) (drop start buffer);
+  due = bits (take (made - sent) (drop sent due));
+  begun = begun;
+}
+
+-- What is true of an encoder at any time: there is nothing left while something is due, or once it has begun to finish.
+abbrev pub Holds : Encoder → Type 0
+Holds e =
+    (length e.left ≤ stream-SIZE)
+    × (length e.due ≤ 8 * stream-MOST)
+    × ((e.left ≡ []) ⊎ (e.due ≡ []) × (e.begun ≡ Ask.More))
+
+-- It gives `xs`, and `done` says whether that is all.
+abbrev pub Sends : (old new : Encoder) (out out' : List ℕ) (wrote n : ℕ) (done : Bool) → Type 0
+Sends old new out out' wrote n done =
+    (wrote + n ≤ length out)
+    × (length out' ≡ length out)
+    × (take wrote out' ≡ take wrote out)
+    × (old.due ≡ bits (take n (drop wrote out')) ++ new.due)
+    × (new.window ≡ old.window)
+    × (new.left ≡ old.left)
+    × (new.begun ≡ old.begun)
+    × ((done ≡ true) × (new.due ≡ []) ⊎ (done ≡ false) × (wrote + n ≡ length out))
+
+abbrev pub Takes : (old new : Encoder) (input : List ℕ) (read n : ℕ) → Type 0
+Takes old new input read n =
+    (read + n ≤ length input)
+    × (new.left ≡ old.left ++ take n (drop read input))
+    × (new.window ≡ old.window)
+    × (new.due ≡ old.due)
+    × (new.begun ≡ old.begun)
+    × ((read + n ≡ length input) ⊎ (stream-TURN ≤ length new.left))
+
+-- With nothing left, only the end needs a block. Else there are bytes that are blocks for all that was left.
+abbrev pub Wrote : (old new : Encoder) (ask : Ask) → Type 0
+Wrote old new ask =
+    (old.left ≡ []) × (is_last ask ≡ false) × (new.window ≡ old.window) × (new.due ≡ [])
+    ⊎ (lost bytes : List ℕ)
+      × (old.window ++ old.left ≡ lost ++ new.window)
+      × (new.due ≡ bits bytes)
+      × IsPart (is_last ask) old.window (old.window ++ old.left) bytes
+      × (length bytes ≤ deflate_bound (length old.left))
+
+abbrev pub Writes : (old new : Encoder) (ask : Ask) → Type 0
+Writes old new ask = (new.begun ≡ ask) × (new.left ≡ []) × Wrote old new ask

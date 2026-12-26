@@ -1,0 +1,130 @@
+-- What the steps of `feed` do to the buffers, and so to the encoder that these stand for.
+
+from Prim.Native.Nat use min, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.blocks.specs use IsPart
+from Rattle.common.specs.Claims use deflate_bound
+from Rattle.format.specs.Bits use bits
+from Rattle.lemmas.specs.Base use
+    Bool, List, [], ap, drop, eqb, true, drop-append-le, drop-drop, drop-take, drop_at, false, inl, inr, length,
+    length-take-le, lengths, refl, subst₂, sym, take, take-take, ◌++◌, ◌∙◌, ◌≡◌, ◌⊎◌
+from Rattle.lemmas.specs.BitLaws use length-bits
+from Rattle.lemmas.specs.Paste use paste, take-paste, take-paste_below
+from Rattle.zdeflate.specs.State use is_last
+from Rattle.zdeflate.specs.Turns use Holds, Writes, encoder
+from Rattle.zdeflate.types use
+    part-REACH as REACH, stream-Ask as Ask, stream-MOST as MOST, stream-SIZE as SIZE, stream-TURN as TURN
+from native.List use take-add
+
+pub holds : (buffer : List ℕ) (start end : ℕ) (due : List ℕ) (sent made : ℕ) (begun : Ask)
+    → end ≤ SIZE
+    → made ≤ MOST
+    → ((start ≡ end) ⊎ (sent ≡ made) × (begun ≡ Ask.More))
+    → Holds (encoder buffer start end due sent made begun)
+holds buffer start end due sent made begun fits few alone =
+    (omega lengths, omega (length-bits (take (made - sent) (drop sent due)), lengths), go alone)
+  where
+    go : (start ≡ end) ⊎ (sent ≡ made) × (begun ≡ Ask.More)
+        → (take (end - start) (drop start buffer) ≡ [])
+          ⊎ (bits (take (made - sent) (drop sent due)) ≡ []) × (begun ≡ Ask.More)
+    go (inl h) = inl (ap (λ n. take n (drop start buffer)) {x = end - start} {y = 0} (omega h))
+    go (inr h) = inr (ap (λ n. bits (take n (drop sent due))) {x = made - sent} {y = 0} (omega h.0), h.1)
+
+-- What `n` more bytes in `out` are
+mod _ (out part : List ℕ) (at n : ℕ) (long : length part ≡ n) (fits : at + n ≤ length out) where
+  within : at + length part ≤ length out
+  within = omega (long, fits)
+
+  pub put_before : take at (paste at out part) ≡ take at out
+  put_before = take-paste_below at out part within at omega
+
+  pub put_all : take (at + n) (paste at out part) ≡ take at out ++ part
+  put_all = take-paste at out part within (at + n) (omega long)
+
+  pub put_there : take n (drop at (paste at out part)) ≡ part
+  put_there =
+      sym (drop-take at n (paste at out part))
+      ∙ ap (drop at) put_all
+      ∙ drop_at (take at out) part at (length-take-le at out (omega fits))
+
+pub given_parts : (due : List ℕ) (sent made n : ℕ)
+    → sent + n ≤ made
+    → take (made - sent) (drop sent due) ≡ take n (drop sent due) ++ take (made - (sent + n)) (drop (sent + n) due)
+given_parts due sent made n h =
+    ap (λ k. take k (drop sent due)) {x = made - sent} {y = n + (made - (sent + n))} (omega h)
+    ∙ take-add n (made - (sent + n)) (drop sent due)
+    ∙ ap (λ l. take n (drop sent due) ++ take (made - (sent + n)) l)
+        (drop-drop n sent due)
+
+pub taken_left : (buffer xs : List ℕ) (start end n : ℕ)
+    → start ≤ end
+    → length xs ≡ n
+    → end + n ≤ length buffer
+    → take (end + n - start) (drop start (paste end buffer xs)) ≡ take (end - start) (drop start buffer) ++ xs
+taken_left buffer xs start end n before long fits =
+    sym (drop-take start (end + n - start) (paste end buffer xs))
+    ∙ ap (λ k. drop start (take k (paste end buffer xs))) {x = start + (end + n - start)} {y = end + n} (omega before)
+    ∙ ap (drop start) (put_all buffer xs end n long fits)
+    ∙ drop-append-le start (take end buffer) xs (omega (before, length-take-le end buffer (omega fits)))
+    ∙ ap (λ k. drop start (take k buffer) ++ xs) {x = end} {y = start + (end - start)} (omega before)
+    ∙ ap (λ l. l ++ xs) (drop-take start (end - start) buffer)
+
+pub taken_window : (buffer xs : List ℕ) (start end n : ℕ)
+    → start ≤ end
+    → length xs ≡ n
+    → end + n ≤ length buffer
+    → take start (paste end buffer xs) ≡ take start buffer
+taken_window buffer xs start end n before long fits = take-paste_below end buffer xs (omega (long, fits)) start before
+
+-- the window and what is left
+pub both : (buffer : List ℕ) (start end : ℕ)
+    → start ≤ end
+    → take start buffer ++ take (end - start) (drop start buffer) ≡ take end buffer
+both buffer start end h =
+    sym (take-add start (end - start) buffer) ∙ ap (λ k. take k buffer) {x = start + (end - start)} {y = end} (omega h)
+
+pub writes_all : (buffer : List ℕ) (start end : ℕ) (due : List ℕ) (sent made : ℕ) (begun ask : Ask)
+      (buffer' : List ℕ) (by to : ℕ) (due' : List ℕ) (made' : ℕ)
+    → (start ≤ end) × (end ≤ length buffer) × (end ≡ by + to)
+    → take to buffer' ≡ take to (drop by buffer)
+    → IsPart (is_last ask) (take start (take end buffer)) (take end buffer) (take made' due')
+    → made' ≤ deflate_bound (length (take end buffer) - start)
+    → Writes (encoder buffer start end due sent made begun) (encoder buffer' to to due' 0 made' ask) ask
+writes_all buffer start end due sent made begun ask buffer' by to due' made' inside moved part short =
+    let old = both buffer start end inside.0 in
+    let before : take start (take end buffer) ≡ take start buffer = take-take start end buffer inside.0 in
+    (refl,
+      ap (λ n. take n (drop to buffer')) {x = to - to} {y = 0} omega,
+      inr (take by buffer, take made' due',
+        old
+          ∙ ap (λ n. take n buffer) inside.2
+          ∙ take-add by to buffer
+          ∙ ap (λ l. take by buffer ++ l) (sym moved),
+        ap (λ n. bits (take n due')) {x = made' - 0} {y = made'} omega,
+        subst₂ (λ w o. IsPart (is_last ask) w o (take made' due')) before (sym old) part,
+        omega (short, inside, lengths)))
+
+-- Either all is handed out, or `out` is full.
+pub ends_part : (due : List ℕ) (sent made wrote len : ℕ)
+    → sent ≤ made
+    → wrote ≤ len
+    → let n = min (made - sent) (len - wrote) in
+      (eqb (sent + n) made ≡ true) × (bits (take (made - (sent + n)) (drop (sent + n) due)) ≡ [])
+      ⊎ (eqb (sent + n) made ≡ false) × (wrote + n ≡ len)
+ends_part due sent made wrote len inside room = go (eqb (sent + n) made) refl
+  where
+    n : ℕ
+    n = min (made - sent) (len - wrote)
+
+    go : (b : Bool) → eqb (sent + n) made ≡ b
+        → (eqb (sent + n) made ≡ true) × (bits (take (made - (sent + n)) (drop (sent + n) due)) ≡ [])
+          ⊎ (eqb (sent + n) made ≡ false) × (wrote + n ≡ len)
+    go true h = inl (h, ap (λ k. bits (take k (drop (sent + n) due))) {x = made - (sent + n)} {y = 0} (grind h))
+    go false h = inr (h, grind (h, inside, room))
+
+-- Either all of the input is taken, or the buffer is full.
+pub full_or_all : (buffer xs : List ℕ) (start end read n len : ℕ)
+    → (n ≡ min (SIZE - end) (len - read)) × (read ≤ len)
+    → (start ≤ end) × (end ≤ SIZE) × (start < REACH + TURN)
+    → (length buffer ≡ SIZE) × (length xs ≡ n)
+    → (read + n ≡ len) ⊎ (TURN ≤ length (take (end - start) (drop start buffer) ++ xs))
+full_or_all buffer xs start end read n len least inside long = grind (lengths, least, inside, long)

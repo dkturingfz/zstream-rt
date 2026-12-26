@@ -1,0 +1,25 @@
+-- What a search for tokens starts from, and what it leaves.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.blocks.specs.Tokens use Keeps, Progress
+from Rattle.zdeflate.types use part-STRETCH
+from native.List use drop, length, take
+from std.List use List
+from std.Path use ◌≡◌
+
+-- The `len` bytes from `at` on are those `distance` before them.
+abbrev pub Repeats : (input : List ℕ) (at distance len : ℕ) → Type 0
+Repeats input at distance len = take len (drop at input) ≡ take len (drop (at - distance) input)
+
+-- The blocks stand at `at`, with room for a token for each byte up to `stop`.
+abbrev pub Ready : (blocks : Progress) (input : List ℕ) (at stop : ℕ) → Type 0
+Ready blocks input at stop = (blocks.input ≡ input) × (blocks.at ≡ at) × (stop ≤ at + blocks.room)
+
+-- They went on to `at`, which is `stop` or beyond.
+abbrev pub Passed : (old new : Progress) (stop at : ℕ) → Type 0
+Passed old new stop at = Keeps old new × (new.at ≡ at) × (stop ≤ at) × (at ≤ length old.input)
+
+-- What a search starts from
+abbrev pub Fresh : (blocks : Progress) (input : List ℕ) (start : ℕ) → Type 0
+Fresh blocks input start =
+    Ready blocks input start (start + 1) × (2 * part-STRETCH ≤ blocks.capacity) × (start ≤ length input)

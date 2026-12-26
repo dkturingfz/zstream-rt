@@ -1,9 +1,10 @@
 # zstream
 
 A gzip, zlib and DEFLATE decoder in [Rattle](https://github.com/anthropics/rattle) that takes its input and gives its
-output in parts, with at most about 265 KiB of memory. It is a general library: it knows nothing of what the data is.
+output in parts, with at most about 265 KiB of memory, and a DEFLATE encoder that does the same. It is a general library: it
+knows nothing of what the data is.
 
-Every library here meets its contracts, by proof. On ordinary files it is four to five times as fast as zlib, and 1.9 to
+Every library here meets its contracts, by proof. On ordinary files the decoder is four to five times as fast as zlib, and 1.9 to
 2.9 times as fast as zlib-rs built for the same processor. It is slower than that build on stored blocks, on very
 repetitive data of some kinds, and on files below about 1 KiB. See [`bench`](bench/README.md).
 
@@ -15,8 +16,10 @@ repetitive data of some kinds, and on files below about 1 KiB. See [`bench`](ben
 | `//gunzip` | gzip (RFC 1952): every optional header field, and any number of members. Checks CRC32 and ISIZE, and returns `Mismatch` if only these are wrong. |
 | `//adler32` | Adler-32, updated part by part. |
 | `//unzlib` | The zlib format (RFC 1950). Checks the header and Adler-32, and returns `Mismatch` if only that is wrong. What comes after the stream is left to the caller. |
+| `//zdeflate` | A DEFLATE encoder. `feed` takes input, and flushes or ends the stream if asked. It isn't public yet. |
+| `//blocks` | The blocks of a DEFLATE stream, from literals and matches. `//zdeflate` uses it. |
 
-`//unpack` is a program for tests and trials. Its own loop has no contract. [`examples/zcat`](examples/zcat) has one, and
+`//unpack` and `//pack` are programs for tests and trials. Their own loops have no contract. [`examples/zcat`](examples/zcat) has one, and
 shows how to use a decoder from another module.
 
 ## What the contracts say
@@ -56,10 +59,10 @@ distance.
 `reset` makes a decoder stand for its reference again, in the memory it has. For many small files that is faster than a
 new decoder for each.
 
-## An encoder, to come
+## The encoder
 
-`//zdeflate` has the contract of a DEFLATE encoder that works in parts, and no encoder yet. It isn't public. A call is
-`feed(input, out, ask)`, where `ask` is `More`, `Flush` or `End`.
+A call of `//zdeflate` is `feed(input, out, ask)`, where `ask` is `More`, `Flush` or `End`. It isn't public yet: its functions
+and names may change.
 
 An encoder may write what it likes, as long as it decodes to its input. So it stands for a relation, not for a function:
 `Stands e taken given flushes` says that it may have taken the bytes `taken`, and given `given` for them. `Feeds`, in
@@ -71,10 +74,22 @@ An encoder may write what it likes, as long as it decodes to its input. So it st
 - it holds back at most 256 KiB between calls.
 
 `specs/Both.antt` proves that a decoder of `//zinflate` then gives back what the encoder took, at the end and after each
-flush. `specs/Moves.antt` proves that taking bytes, writing a block, giving output, flushing and ending keep `Stands`.
+flush. The contract doesn't say that the output is small, or that it is the same however the input is cut.
 
-The contract doesn't say that the output is small, or that it is the same however the input is cut. One that only stores
-would meet it.
+It fills a buffer of 160 KiB, writes blocks for what is new in it, and keeps at least the last 32 KiB for matches. How it
+finds matches and chooses blocks is from the encoder of Rattle's `examples/zlib`, which takes its whole input at once. Being
+cut into parts makes the output about 0.2% longer. Levels go from 6 to 10. The mean over eight files of 1.4 to 3 MiB (programs,
+source code, JSON, XML and text), next to level 6 of zlib 1.3:
+
+| Level | Size | Speed |
+| --- | --- | --- |
+| 6 | 0.3% smaller | 3.1 times as fast |
+| 8 | 3.1% smaller | 2.3 times as fast |
+| 9 | 3.6% smaller | 1.8 times as fast |
+| 10 | 4.0% smaller | 1.3 times as fast |
+
+The speed is that of the whole program `//pack` with its pipes, and zlib's that of a call from Python. `//pack` takes
+1.6 MiB of memory at level 6 and 2.3 MiB at level 10, all in all. It has not been compared with zlib-rs.
 
 ## What is checked
 
@@ -86,11 +101,13 @@ would meet it.
 | Each step of the DEFLATE decoder, loading bits, handing out output and sliding the window | Proved, of the model |
 | Each byte of a gzip file, and one member after another | Proved, of the model |
 | Each byte of a zlib stream's header and checksum | Proved, of the model |
-| The contract of the encoder to come: what callers get from it, and that each move of a model keeps it | Proved, of the model. There is no code yet |
-| The Rattle code of all six libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
+| Each step of the encoder, taking input, writing blocks and sliding the buffer | Proved, of the model |
+| What an encoder gives comes out of a `//zinflate` decoder as it went in, at the end and after each flush | Proved, from the contracts |
+| The Rattle code of all eight libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
 | Where a DEFLATE stream ends, and what it gives, doesn't depend on what comes after it | Proved, of the reference and the model |
 | After a `Mismatch`, another checksum and length would have made the input valid | Proved: it is in the contract of `feed` |
 | The program `//unpack`, against zlib | Tried on random streams with `unpack/differential.py`, and on all of the fixed codes with `unpack/fixed.py` |
+| The program `//pack`, against zlib | Tried on random data with `pack/differential.py` |
 | A flushed message has been handed out in full when `feed` returns `NeedInput` | Proved, from the contracts |
 | Messages that zlib has flushed come out of `//unpack` at once | Tried with `unpack/flush.py` |
 | The program `examples/zcat`, from its reads to its writes | Proved, and tried with its `check.py` |
@@ -161,7 +178,8 @@ code that names the types for `//unzlib` has to take them from there. What is ac
 
 All else may change at any time, even where the language lets you name it:
 
-- `//symbols`, which is there for `//zinflate`, and the programs `//unpack` and `//bench/rattle`
+- `//zdeflate`, and `//symbols` and `//blocks`, which are there for the other libraries
+- The programs `//unpack`, `//pack` and `//bench/rattle`
 - `State` and `Mode` of `//gunzip` and `//unzlib`, and all other `specs` and `proofs`. `Drains` rests on some of these:
   that no output is held back stays, but not how it is put.
 - Speed, and how much memory is used
@@ -196,13 +214,18 @@ use lemmas of its examples, so another commit may not do. This one was used:
 The versions of everything else are in `.bazelversion` and `MODULE.bazel`. A build checks the proofs, and fails if one
 doesn't hold:
 
-    bazel build //symbols //zinflate //gunzip //unzlib //crc32 //adler32
+    bazel build //symbols //zinflate //gunzip //unzlib //crc32 //adler32 //blocks //zdeflate
 
 The tests compare `//unpack` with zlib, for each of `gzip`, `zlib` and `raw`, from a seed and for so many seconds. The
 streams are zlib's own and ones that no compressor writes, whole or damaged, and cut into parts at random:
 
     bazel build //unpack
     python3 unpack/differential.py bazel-bin/unpack/unpack gzip 1 60
+
+Those of `//pack` give random data to it, in parts of random sizes and with flushes, and zlib has to give it back:
+
+    bazel build //pack
+    python3 pack/differential.py bazel-bin/pack/pack 1 60
 
 All that the fixed codes can say is tried one by one:
 
@@ -219,5 +242,8 @@ for byte.
 
 ## Licence
 
-Apache-2.0. See `LICENSE`. `symbols` is `examples/zlib/inflate` of Rattle, copyright 2026 Anthropic PBC, under the same
-licence. Its files say so, and which of them were changed.
+Apache-2.0. See `LICENSE`. `symbols` is `examples/zlib/inflate` of Rattle, `blocks` is its `examples/zlib/blocks`, and the
+files of `zdeflate` that say so are from its `examples/zlib/deflate`, copyright 2026 Anthropic PBC, under the same licence.
+Changed files say that they are. Some files of `blocks` have parts from libdeflate, under the MIT licence in their headings, and from
+zopfli, under Apache-2.0 (`blocks/src/third_party/zopfli/COPYING`). `zdeflate/src/planned.rt` has parts from zstd, under the
+BSD licence in `zdeflate/third_party/zstd/LICENSE`.

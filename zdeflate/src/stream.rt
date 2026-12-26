@@ -1,0 +1,172 @@
+//! The encoder with its buffer. It compresses what the buffer has when that is full, and at a flush and the end.
+
+use bytes::put;
+use core::marker::Model;
+use crate::part::{REACH, Writer, zeros};
+
+/// The low 16 bits of a place stay when the buffer moves down by this.
+const TURN: usize = 1 << 16;
+
+/// How many bytes the buffer has. After it has moved down, there is room for at least `TURN` more.
+const SIZE: usize = REACH + 2 * TURN;
+
+/// Room for stored blocks for all of it
+const MOST: usize = SIZE + 15;
+
+/// What a call wants after its input
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// Nothing. The encoder may hold back what it took, for a better choice.
+    More,
+    /// All output for what it took, in whole blocks and whole bytes. The stream goes on, as after zlib's `Z_SYNC_FLUSH`.
+    Flush,
+    /// The end of the stream
+    End,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// All of the input is taken, and nothing else was asked for.
+    NeedInput,
+    /// All of `out` is written, and there may be more. The next call goes on with the rest of the input.
+    NeedOutput,
+    /// A receiver can decode all that was taken.
+    Flushed,
+    /// The stream is over.
+    Done,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Progress {
+    /// How many bytes of the input it took
+    pub read: usize,
+    /// How many bytes of the output it wrote
+    pub wrote: usize,
+    pub status: Status,
+}
+
+#[derive(Drop)]
+pub struct Deflate {
+    writer: Writer,
+    // Of its first `end` bytes, those from `start` on have no block yet, and a match may reach into the others.
+    buffer: Vec<u8>,
+    start: usize,
+    end: usize,
+    // The bytes from `sent` to `made` are to be handed out.
+    due: Vec<u8>,
+    sent: usize,
+    made: usize,
+    begun: Ask,
+    ghost sizes: { (length buffer ≡ types.stream-SIZE) × (length due ≡ types.stream-MOST) },
+    ghost places: { (start ≤ end) × (end ≤ types.stream-SIZE) × (start < types.part-REACH + types.stream-TURN) },
+    ghost due: { (sent ≤ made) × (made ≤ types.stream-MOST) },
+    ghost alone: { (start ≡ end) ⊎ (sent ≡ made) × (begun ≡ types.stream-Ask.More) },
+}
+
+impl Model for Deflate {
+    ghost Value = { specs.Encoder };
+    ghost Deflate = { λ _ buffer start end due sent made begun. specs.encoder buffer start end due sent made begun };
+}
+
+impl Deflate {
+    /// Levels from 6 to 10 take longer and usually give fewer bytes. A lower one is the same as 6, and a higher as 10.
+    pub fn new(level: u8) -> Deflate
+        ensures { result ≡ specs.begin }
+    {
+        Deflate {
+            writer: Writer::new(level),
+            buffer: zeros(SIZE),
+            start: 0,
+            end: 0,
+            due: zeros(MOST),
+            sent: 0,
+            made: 0,
+            begun: Ask::More,
+        }
+    }
+
+    /// Starts a new stream, in the same memory.
+    pub fn reset(&mut self)
+        ensures { self.new ≡ specs.begin }
+    {
+        self.writer.clear();
+        (self.start, self.end, self.sent, self.made) = (0, 0, 0, 0);
+        self.begun = Ask::More;
+    }
+
+    /// Goes on with the next bytes of the input, until these or the room in `out` runs out, and then does what is asked.
+    pub fn feed(&mut self, input: &[u8], out: &mut [u8], ask: Ask) -> Progress
+        ensures { specs.Feeds self.old self.new input.now out.new ask result }
+    {
+        let (mut read, mut wrote) = (0, 0);
+        'turns: loop {
+            let (n, is_all) = self.send(out, wrote);
+            wrote += n;
+            if !is_all {
+                return Progress { read, wrote, status: Status::NeedOutput };
+            }
+            match self.begun {
+                Ask::More => {}
+                Ask::Flush => {
+                    self.begun = Ask::More;
+                    return Progress { read, wrote, status: Status::Flushed };
+                }
+                Ask::End => return Progress { read, wrote, status: Status::Done },
+            }
+            read += self.take(input, read);
+            if read == input.len() {
+                if let Ask::More = ask {
+                    return Progress { read, wrote, status: Status::NeedInput };
+                }
+                self.write(ask);
+            } else {
+                self.write(Ask::More);
+            }
+        }
+    }
+
+    /// Hands out what is due, as far as `out` has room. Gives how much that is, and whether it is all.
+    fn send(&mut self, out: &mut [u8], wrote: usize) -> (usize, bool)
+        requires { wrote ≤ length out.old }
+        ensures sends { specs.Sends self.old self.new out.old out.new wrote result.0 result.1 }
+        ensures holds { specs.Holds self.new }
+    {
+        let n = (self.made - self.sent).min(out.len() - wrote);
+        put(out, wrote, self.due.split_at(self.sent).1.split_at(n).0);
+        self.sent += n;
+        (n, self.sent == self.made)
+    }
+
+    /// Takes input as far as the buffer has room, and gives how much that is.
+    fn take(&mut self, input: &[u8], read: usize) -> usize
+        requires { (read ≤ length input.now) × (self.old.due ≡ []) × (self.old.begun ≡ types.stream-Ask.More) }
+        ensures takes { specs.Takes self.old self.new input.now read result }
+        ensures holds { specs.Holds self.new }
+    {
+        let n = (SIZE - self.end).min(input.len() - read);
+        put(&mut self.buffer, self.end, input.split_at(read).1.split_at(n).0);
+        self.end += n;
+        n
+    }
+
+    /// Begins to do what is asked: writes blocks for all that has none, and then makes room.
+    fn write(&mut self, ask: Ask)
+        requires { (self.old.due ≡ []) × (self.old.begun ≡ types.stream-Ask.More) }
+        ensures { specs.Writes self.old self.new ask }
+    {
+        let last = matches!(ask, Ask::End);
+        self.begun = ask;
+        if self.start == self.end && !last {
+            return;
+        }
+        self.made = self.writer.write(self.buffer.split_at(self.end).0, self.start, last, &mut self.due);
+        self.sent = 0;
+        self.start = self.end;
+        if self.end >= REACH + TURN {
+            let by = (self.end - REACH) / TURN * TURN;
+            self.buffer.copy_within(by..self.end, 0);
+            self.writer.slide(by);
+            (self.start, self.end) = (self.end - by, self.end - by);
+        }
+    }
+}

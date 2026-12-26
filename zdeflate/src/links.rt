@@ -1,0 +1,104 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Changed for zstream
+
+//! For each place of the input, the last place before it whose first bytes have the same hash.
+
+use crate::part::zeros;
+use bytes::load64;
+
+/// So many links from a multiple of it on lie in a row.
+pub(crate) const PART: usize = 4096;
+
+/// Links are kept for so many places.
+const PLACES: usize = 1 << 16;
+
+/// A slot is as many of a hash's high bits as give `PLACES` slots.
+const SHIFT: u32 = 48;
+
+/// A place is kept as its low 16 bits. What is found here has to be compared with the input.
+#[derive(Drop)]
+pub(crate) struct Links {
+    heads: Vec<u16>,
+    /// The first place that has no link yet.
+    pub(crate) next: usize,
+    earlier: Vec<u16>,
+    ghost sized: { (length heads ≡ types.links-PLACES) × (length earlier ≡ types.links-PLACES + types.links-PART) },
+}
+
+impl Links {
+    pub(crate) fn new() -> Links {
+        Links {
+            heads: zeros(PLACES),
+            next: 0,
+            earlier: zeros(PLACES + PART),
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.heads.as_mut_slice().fill(0);
+        self.earlier.as_mut_slice().fill(0);
+        self.next = 0;
+    }
+
+    /// Links the places from `from` to `to` by their first `key` bytes.
+    #[inline(never)]
+    pub(crate) fn add(&mut self, data: &[u8], mut from: usize, to: usize, key: u32)
+        requires { to + 8 ≤ length data.now }
+    {
+        // A product's bits depend only on the bits of the factors that are not above them.
+        let factor = 0x9e37_79b1_85eb_ca87u64.wrapping_shl(key.wrapping_mul(8).wrapping_neg());
+        'rows: while from < to {
+            let count = (to - from).min(PART - from % PART);
+            self.add_row(data, from, count, factor);
+            from += count;
+        }
+    }
+
+    /// The same for `count` places, whose links have to lie in a row.
+    #[inline(always)]
+    fn add_row(&mut self, data: &[u8], from: usize, count: usize, factor: u64)
+        requires { (count ≤ types.links-PART) × (from + count + 8 ≤ length data.now) }
+    {
+        let mut i = 0;
+        let (heads, earlier) = (
+            self.heads.as_mut_slice(),
+            self.earlier.split_at_mut(from % PLACES).1,
+        );
+        'places: while i < count {
+            let slot = (load64(data, from + i).wrapping_mul(factor) >> SHIFT) as usize;
+            earlier[i] = heads[slot];
+            heads[slot] = (from + i & 0xffff) as u16;
+            i += 1;
+        }
+        self.next = from + count;
+    }
+
+    #[inline(always)]
+    pub(crate) fn before(&self, place: usize) -> usize
+        ensures { result ≤ 65535 }
+    {
+        self.earlier[place % PLACES] as usize
+    }
+
+    /// How many links to try from `from` to `to`. Where all are short, a long match lies many links back.
+    pub(crate) fn depth(&self, from: usize, to: usize, usual: usize) -> usize
+        requires { from ≤ to }
+    {
+        let mut at = to;
+        'samples: while at - from > 61 {
+            at -= 61;
+            if at.wrapping_sub(self.before(at)) & 0xffff > 128 {
+                return usual;
+            }
+        }
+        64
+    }
+
+    /// The links of the part that starts at `from`.
+    pub(crate) fn part(&self, from: usize) -> &[u16]
+        ensures { types.links-PART ≤ length result.now }
+    {
+        self.earlier.split_at(from % PLACES).1
+    }
+}

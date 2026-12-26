@@ -50,7 +50,7 @@ jobs:
       - name: Check the proofs, and build the programs
         run: >
           bazelisk build
-          //symbols //zinflate //zdeflate //gunzip //unzlib //crc32 //adler32 //unpack //bench/rattle
+          //symbols //zinflate //blocks //zdeflate //gunzip //unzlib //crc32 //adler32 //unpack //pack //bench/rattle
 
       - name: Try all of the fixed codes
         run: python3 unpack/fixed.py bazel-bin/unpack/unpack
@@ -68,6 +68,8 @@ jobs:
             python3 unpack/differential.py bazel-bin/unpack/unpack "$format" "$SEED" 60 &
             runs+=($!)
           done
+          python3 pack/differential.py bazel-bin/pack/pack "$SEED" 60 &
+          runs+=($!)
           failed=0
           for run in "${runs[@]}"; do wait "$run" || failed=1; done
           exit "$failed"

@@ -1,0 +1,125 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Changed for zstream
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_and, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.blocks.specs.Tokens use Keeps, Progress
+use Rattle.zdeflate.crate.given {𝓁} as given
+from Rattle.zdeflate.specs use ALL, Passed, Ready
+from Rattle.zdeflate.specs.Feeding use Going, measure
+from Rattle.zdeflate.types use links-PART as PART, part-LONGEST as LONGEST, part-REACH as REACH
+from native.List use length
+from std.List use List
+from std.Path use ◌≡◌
+
+-- within a stretch
+abbrev OnWay : (old now : Progress) (input : List ℕ) (at stop : ℕ) → Type 0
+OnWay old now input at stop = Keeps old now × Ready now input at stop × (at ≤ length input)
+
+abbrev pub links-impl-Links-add : given.links-impl-Links-add-given
+links-impl-Links-add = record { rows = λ _. Unit {0}; rows-measure = λ now. now.to - now.from }
+
+abbrev pub links-impl-Links-add_row : given.links-impl-Links-add_row-given
+links-impl-Links-add_row = record {
+  places = λ _. Unit {0};
+  places-measure = λ now. now.count - now.i;
+}
+
+abbrev pub links-impl-Links-depth : given.links-impl-Links-depth-given
+links-impl-Links-depth = record {
+  samples = λ now. now.from ≤ now.at;
+  samples-measure = λ now. now.at;
+}
+
+abbrev pub prices-impl-Counts-new : given.prices-impl-Counts-new-given
+prices-impl-Counts-new = record {
+  bytes = λ _. Unit {0};
+  bytes-measure = λ now. now.len - now.i;
+  matches = λ _. Unit {0};
+  matches-measure = λ now. 30 - now.i;
+}
+
+abbrev pub prices-impl-Counts-learn : given.prices-impl-Counts-learn-given
+prices-impl-Counts-learn = record { symbols = λ _. Unit {0}; symbols-measure = λ now. ALL - now.i }
+
+abbrev pub prices-impl-Counts-sum : given.prices-impl-Counts-sum-given
+prices-impl-Counts-sum = record { symbols = λ _. Unit {0}; symbols-measure = λ now. now.to - now.i }
+
+abbrev pub prices-impl-Counts-are_dear : given.prices-impl-Counts-are_dear-given
+prices-impl-Counts-are_dear = record {
+  literals = λ _. Unit {0};
+  literals-measure = λ now. 256 - now.i;
+}
+
+abbrev pub prices-impl-Counts-price : given.prices-impl-Counts-price-given
+prices-impl-Counts-price = record {
+  literals = λ _. Unit {0};
+  literals-measure = λ now. 256 - now.i;
+  symbols = λ _. Unit {0};
+  symbols-measure = λ now. 29 - now.i;
+  lengths = λ now. 3 ≤ now.i;
+  lengths-measure = λ now. 259 - now.i;
+  classes = λ _. Unit {0};
+  classes-measure = λ now. 32 - now.i;
+}
+
+abbrev pub planned-lay_out : given.planned-lay_out-given
+planned-lay_out = record { places = λ _. Unit {0}; places-measure = λ now. now.len - now.i }
+
+abbrev pub planned-longest : given.planned-longest-given
+planned-longest = record {
+  links = λ now. (now.best < REACH) × (now.len ≤ LONGEST);
+  links-measure = λ now. now.left;
+  words = λ _. Unit {0};
+  words-measure = λ now. now.i - now.behind;
+}
+
+abbrev pub planned-cover : given.planned-cover-given
+planned-cover = record {
+  near = λ now. now.i-initial ≤ now.i;
+  near-measure = λ now. now.last + 1 - now.i;
+  far = λ now. now.i ≤ now.i-initial;
+  far-measure = λ now. now.i;
+}
+
+abbrev pub planned-plan : given.planned-plan-given
+planned-plan = record { places = λ now. now.i ≤ PART; places-measure = λ now. now.i }
+
+abbrev pub planned-has_matches : given.planned-has_matches-given
+planned-has_matches = record {
+  samples = λ now. now.count ≤ now.i;
+  samples-measure = λ now. PART - now.i;
+}
+
+abbrev pub planned-hurry : given.planned-hurry-given
+planned-hurry = record {
+  steps = λ now.
+      OnWay now.args.blocks.old now.blocks.old now.data.now now.at now.stop
+      × (now.args.at ≤ now.at)
+      × (bit_and now.step 509 ≡ 0 → ⊥);
+  steps-measure = λ now. now.stop - now.at;
+}
+
+abbrev pub planned-follow : given.planned-follow-given
+planned-follow = record {
+  steps = λ now.
+      OnWay now.args.blocks.old now.blocks.old now.data.now now.at now.stop × (now.from ≤ now.at);
+  steps-measure = λ now. now.stop - now.at;
+}
+
+abbrev pub planned-impl-Search-run : given.planned-impl-Search-run-given
+planned-impl-Search-run = record {
+  parts = λ now. Passed now.args.blocks.old now.blocks.old now.from now.at;
+  parts-measure = λ now. length now.data - now.from;
+  stretches = λ now. Passed now.args.blocks.old now.blocks.old now.from now.at;
+  stretches-measure = λ now. now.from + now.len - now.at;
+}
+
+abbrev pub stream-impl-Deflate-feed : given.stream-impl-Deflate-feed-given
+stream-impl-Deflate-feed = record {
+  turns = λ now.
+      Going now.args.self.old now.self.old now.input.now now.args.out.old now.out.old now.ask now.read now.wrote;
+  turns-measure = λ now. measure now.self (length now.input) now.read;
+}

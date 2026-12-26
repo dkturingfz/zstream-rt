@@ -1,0 +1,209 @@
+-- That `feed` keeps its contract: what is true before each turn, and what each step makes of it.
+
+from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from Rattle.common.specs.Claims use deflate_bound
+from Rattle.lemmas.specs.Base use
+    Bool, List, [], ap, append-nil, append_assoc, drop, false, inl, inr, length, lengths, refl, subst, subst₂, ap₂,
+    sym, take, ◌++◌, ◌∙◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.format.specs.Bits use bits
+from Rattle.zdeflate.specs.Moves use done, flushed, gives, settles, takes, writes
+from Rattle.zdeflate.specs.State use Encoder, Feeds, Says, Stands, extra, is_last, most_held
+from Rattle.zdeflate.specs.Turns use Holds, Sends, Takes, Writes, Wrote
+from Rattle.zdeflate.types use stream-Ask as Ask, stream-Status as Status
+from native.List use take-add
+
+-- What a call has done so far. The bytes `out` were `first`, and `now` is the encoder.
+pub record Going (old now : Encoder) (input first out : List ℕ) (ask : Ask) (read wrote : ℕ) : Type 0 where
+  pub read_in : read ≤ length input
+  pub wrote_in : (wrote ≤ length first) × (length out ≡ length first)
+  pub begun : (now.begun ≡ old.begun) ⊎ (old.begun ≡ Ask.More) × (now.begun ≡ ask) × (read ≡ length input)
+  pub keeps : (taken given : List ℕ) (flushes : ℕ)
+      → Stands old taken given flushes
+      → Stands now (taken ++ take read input) (given ++ take wrote out) flushes
+
+pub starts : (old : Encoder) (input out : List ℕ) (ask : Ask) → Going old old input out out ask 0 0
+starts old input out ask = record {
+  read_in = omega;
+  wrote_in = (omega, refl);
+  begun = inl refl;
+  keeps = λ taken given flushes s.
+      subst (λ l. Stands old l (given ++ []) flushes) (sym (append-nil taken))
+        (subst (λ l. Stands old taken l flushes) (sym (append-nil given)) s);
+}
+
+mod _ (old now : Encoder) (input first out : List ℕ) (ask : Ask) (read wrote : ℕ)
+    (g : Going old now input first out ask read wrote) where
+
+  pub sends : (next : Encoder) (out' : List ℕ) (n : ℕ) (is_all : Bool)
+      → Sends now next out out' wrote n is_all
+      → Going old next input first out' ask read (wrote + n)
+  sends next out' n is_all (fits, long, before, due, window, left, begun, _) = record {
+    read_in = g.read_in;
+    wrote_in = (omega (fits, g.wrote_in.1), long ∙ g.wrote_in.1);
+    begun = subst (λ b. (b ≡ old.begun) ⊎ (old.begun ≡ Ask.More) × (b ≡ ask) × (read ≡ length input)) (sym begun) g.begun;
+    keeps = λ taken given flushes s.
+        let xs = take n (drop wrote out') in
+        let all : (given ++ take wrote out) ++ xs ≡ given ++ take (wrote + n) out' =
+          append_assoc given (take wrote out) xs
+          ∙ ap (λ l. given ++ l) (ap (λ l. l ++ xs) (sym before) ∙ sym (take-add wrote n out')) in
+        let e : Encoder = record { window = now.window; left = now.left; due = next.due; begun = now.begun } in
+        let to : e ≡ next = cc in
+        subst (λ e. Stands e (taken ++ take read input) (given ++ take (wrote + n) out') flushes) to
+          (subst (λ l. Stands e (taken ++ take read input) l flushes) all
+            (gives now _ _ flushes (g.keeps taken given flushes s) xs next.due due));
+  }
+
+  pub takes_on : (next : Encoder) (n : ℕ)
+      → now.begun ≡ Ask.More
+      → Takes now next input read n
+      → Going old next input first out ask (read + n) wrote
+  takes_on next n is_more (fits, left, window, due, begun, _) = record {
+    read_in = fits;
+    wrote_in = g.wrote_in;
+    begun = elim g.begun [
+      | inl same ↦ inl (begun ∙ same)
+      | inr new ↦ inr (new.0, begun ∙ new.1, omega (fits, new.2))
+    ];
+    keeps = λ taken given flushes s.
+        let xs = take n (drop read input) in
+        let all : (taken ++ take read input) ++ xs ≡ taken ++ take (read + n) input =
+          append_assoc taken (take read input) xs ∙ ap (λ l. taken ++ l) (sym (take-add read n input)) in
+        let e : Encoder = record { window = now.window; left = now.left ++ xs; due = now.due; begun = now.begun } in
+        let to : e ≡ next = cc in
+        subst (λ e. Stands e (taken ++ take (read + n) input) (given ++ take wrote out) flushes) to
+          (subst (λ l. Stands e l (given ++ take wrote out) flushes) all
+            (takes now _ _ flushes (g.keeps taken given flushes s) xs));
+  }
+
+  -- It begins what is asked once it has the whole input, and before that writes only for many bytes.
+  pub writes_on : (next : Encoder) (what : Ask)
+      → now.begun ≡ Ask.More
+      → now.due ≡ []
+      → (what ≡ ask) × (ask ≢ Ask.More) × (read ≡ length input) ⊎ (what ≡ Ask.More) × (1024 ≤ length now.left)
+      → Writes now next what
+      → Going old next input first out ask read wrote
+  writes_on next what is_more none why (begun, left, how) = record {
+    read_in = g.read_in;
+    wrote_in = g.wrote_in;
+    begun = elim why [
+      | inl asked ↦
+          inr (elim g.begun [ | inl same ↦ sym same ∙ is_more | inr new ↦ new.0 ], begun ∙ asked.0, asked.2)
+      | inr more ↦ elim g.begun [
+        | inl same ↦ inl (begun ∙ more.0 ∙ sym is_more ∙ same)
+        | inr new ↦ inl (begun ∙ more.0 ∙ sym new.0)
+      ]
+    ];
+    keeps = λ taken given flushes s. go _ _ flushes (g.keeps taken given flushes s) how;
+  }
+    where
+      finishes : (b : Ask) → b ≢ Ask.More → extra b ≡ 1
+      finishes Ask.More h = absurd (h refl)
+      finishes Ask.Flush h = refl
+      finishes Ask.End h = refl
+
+      room : deflate_bound (length now.left) * 8 ≤ 8 * length now.left + 48 * (length now.left / 1024) + 96 * extra what
+      room = elim why [
+        | inl asked ↦ omega (ap extra asked.0, finishes ask asked.1)
+        | inr more ↦ omega (more.1, ap extra more.0)
+      ]
+
+      go : (taken given : List ℕ) (flushes : ℕ)
+          → Stands now taken given flushes
+          → Wrote now next what
+          → Stands next taken given flushes
+      go taken given flushes s (inl (empty, not_last, window, due)) = record {
+        older = s.older;
+        all = s.all ∙ ap₂ (λ w l. (s.older ++ w) ++ l) (sym window) (empty ∙ sym left);
+        says = subst (λ b. Says b given next.due (s.older ++ next.window)) (sym (ap is_last begun ∙ not_last))
+            (subst₂ (λ d w. Says false given d (s.older ++ w)) (none ∙ sym due) (sym window)
+              (subst (λ b. Says b given now.due (s.older ++ now.window)) (ap is_last is_more) s.says));
+        small = omega (s.small, ap extra is_more, ap length due, ap length window, lengths);
+      }
+      go taken given flushes s (inr (lost, bytes, parts, due, part, short)) =
+          let e : Encoder = record { window = next.window; left = []; due = bits bytes; begun = what } in
+          let to : e ≡ next = cc in
+          subst (λ e. Stands e taken given flushes) to
+            (writes now taken given flushes s what bytes lost next.window is_more none parts part short room)
+
+-- ---- how it returns
+
+ne_ask : (a : Ask) → extra a ≡ 1 → a ≢ Ask.More
+ne_ask a one is = absurd (omega (one, ap extra is))
+
+held_back : (e : Encoder) → Holds e → length e.left * 8 + length e.due ≤ 8 * most_held
+held_back e (few, short, inl none) = omega (short, ap length none)
+held_back e (few, short, inr none) = omega (few, ap length none.0)
+
+nothing_left : (e : Encoder) → Holds e → e.begun ≢ Ask.More → e.left ≡ []
+nothing_left e (few, short, inl none) h = none
+nothing_left e (few, short, inr more) h = absurd (h more.1)
+
+mod _ (old now : Encoder) (input first out : List ℕ) (ask : Ask) (read wrote : ℕ)
+    (g : Going old now input first out ask read wrote) (holds : Holds now) where
+
+  short_of : wrote ≤ length out
+  short_of = omega g.wrote_in
+
+  pub need_output : wrote ≡ length first
+      → Feeds old now input out ask (record { read = read; wrote = wrote; status = Status.NeedOutput })
+  need_output full = record {
+    read = g.read_in;
+    wrote = short_of;
+    keeps = g.keeps;
+    stops = (full ∙ sym g.wrote_in.1, g.begun);
+    tells = tt;
+    held = held_back now holds;
+  }
+
+  pub need_input : now.begun ≡ Ask.More → ask ≡ Ask.More → read ≡ length input
+      → Feeds old now input out ask (record { read = read; wrote = wrote; status = Status.NeedInput })
+  need_input is_more nothing all = record {
+    read = g.read_in;
+    wrote = short_of;
+    keeps = g.keeps;
+    stops = (all, nothing, is_more);
+    tells = tt;
+    held = held_back now holds;
+  }
+
+  did : (what : Ask) → now.begun ≡ what → (ask ≡ what) × (read ≡ length input) ⊎ (old.begun ≡ what)
+  did what is = elim g.begun [
+    | inl same ↦ inr (sym same ∙ is)
+    | inr new ↦ inl (sym new.1 ∙ is, new.2)
+  ]
+
+  pub flushes_done : now.begun ≡ Ask.Flush → now.due ≡ []
+      → let next : Encoder = record { window = now.window; left = now.left; due = now.due; begun = Ask.More } in
+        Feeds old next input out ask (record { read = read; wrote = wrote; status = Status.Flushed })
+  flushes_done is none =
+      let left = nothing_left now holds (λ more. ne_ask Ask.Flush refl (sym is ∙ more)) in
+      record {
+        read = g.read_in;
+        wrote = short_of;
+        keeps = λ taken given flushes s. settles now _ _ flushes (g.keeps taken given flushes s) is;
+        stops = (did Ask.Flush is, refl);
+        tells = λ taken given flushes s. flushed _ taken given flushes s refl left none;
+        held = held_back now holds;
+      }
+
+  pub ends : now.begun ≡ Ask.End → now.due ≡ []
+      → Feeds old now input out ask (record { read = read; wrote = wrote; status = Status.Done })
+  ends is none =
+      let left = nothing_left now holds (λ more. ne_ask Ask.End refl (sym is ∙ more)) in
+      record {
+        read = g.read_in;
+        wrote = short_of;
+        keeps = g.keeps;
+        stops = (did Ask.End is, is);
+        tells = λ taken given flushes s. done now taken given flushes s (ap is_last is) left none;
+        held = held_back now holds;
+      }
+
+-- ---- how it comes to an end
+
+abbrev pub to_come : Ask → ℕ
+to_come Ask.More = 2
+to_come _ = 0
+
+abbrev pub measure : Encoder → (length_input read : ℕ) → ℕ
+measure e all read = 2 * (all - read) + min 1 (length e.left) + to_come e.begun

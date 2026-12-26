@@ -8,7 +8,7 @@ from Rattle.lemmas.specs.Base use
     List, [], append-nil, ap, length, length-append, some, some-injective, sym, ◌++◌, ◌∙◌, ◌≡◌
 from Rattle.lemmas.specs.Chained.Deflate use Decoded
 from Rattle.zdeflate.specs.State use Encoder, Stands, extra, most, most_bits
-from Rattle.zdeflate.types use Ask
+from Rattle.zdeflate.types use stream-Ask as Ask
 from Rattle.zinflate.specs use Flushed, arrives, prepend
 from Rattle.zinflate.specs.State use Waiting
 

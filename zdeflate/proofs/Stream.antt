@@ -1,0 +1,158 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Stream {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.zdeflate.crate.needs {𝓁} as needs
+from Rattle.core.specs.Sequences.Slice.Bound use end_index, first_index
+from Prim.Native.Nat use min
+from Rattle.lemmas.specs.Base use
+    ap, ap₂, drop, inl, inr, length, lengths, refl, sym, take, ℕ, ◌++◌, ◌⊎◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌≢◌
+from Rattle.lemmas.specs.BitLaws use bits-append
+from Rattle.format.specs.Bits use bits
+from Rattle.lemmas.specs.Paste use paste
+from Rattle.zdeflate.specs.Feeding use
+    ends, flushes_done, need_input, need_output, sends, starts, takes_on, writes_on
+from Rattle.zdeflate.specs.Fields use
+    ends_part, full_or_all, given_parts, holds, put_before, put_there, taken_left, taken_window, writes_all
+from Rattle.zdeflate.specs.State use is_last
+from Rattle.zdeflate.specs.Turns use Writes
+from Rattle.zdeflate.types use stream-Ask as Ask, stream-SIZE
+from Rattle.zinflate.specs.Buffer use length-paste
+from Rattle.zinflate.specs.Windows use moved_front
+
+pub stream-impl-Deflate-feed-turns-init : needs.stream-impl-Deflate-feed-turns-init-goal
+stream-impl-Deflate-feed-turns-init known = starts _ _ _ _
+
+-- ---- what comes after it has handed out what is due
+
+pub stream-impl-Deflate-feed-returns-then-not-is_all : needs.stream-impl-Deflate-feed-returns-then-not-is_all-goal
+stream-impl-Deflate-feed-returns-then-not-is_all known =
+    let sent = known.send-n.ensures.sends in
+    let full : known.turns.wrote + known.send-n.result.0 ≡ length known.args.out.old =
+      grind_qf (sent, known.turns.invariant.wrote_in) in
+    rw (known.end-out, known.end-self, known.wrote.is)
+      (need_output _ _ _ _ _ _ _ _ (sends _ _ _ _ _ _ _ _ known.turns.invariant _ _ _ _ sent) known.send-n.ensures.holds full)
+
+pub stream-impl-Deflate-feed-returns-in-Flush : needs.stream-impl-Deflate-feed-returns-in-Flush-goal
+stream-impl-Deflate-feed-returns-in-Flush known =
+    let sent = known.send-n.ensures.sends in
+    rw (known.end-out, known.end-self, known.wrote.is)
+      (rw known.fields_of-self.is at
+        (flushes_done _ _ _ _ _ _ _ _ (sends _ _ _ _ _ _ _ _ known.turns.invariant _ _ _ _ sent) known.send-n.ensures.holds
+          grind_qf grind_qf))
+
+pub stream-impl-Deflate-feed-returns-in-End : needs.stream-impl-Deflate-feed-returns-in-End-goal
+stream-impl-Deflate-feed-returns-in-End known =
+    let sent = known.send-n.ensures.sends in
+    rw (known.end-out, known.end-self, known.wrote.is)
+      (ends _ _ _ _ _ _ _ _ (sends _ _ _ _ _ _ _ _ known.turns.invariant _ _ _ _ sent) known.send-n.ensures.holds
+        grind_qf grind_qf)
+
+-- ---- what comes after it has taken input
+
+pub stream-impl-Deflate-feed-returns-in-More : needs.stream-impl-Deflate-feed-returns-in-More-goal
+stream-impl-Deflate-feed-returns-in-More known =
+    let is_more : known.fields_of-self.begun ≡ Ask.More = known.in-More.is in
+    let sent = sends _ _ _ _ _ _ _ _ known.turns.invariant _ _ _ _ known.send-n.ensures.sends in
+    rw (known.end-out, known.end-self, known.wrote.is, known.read.is)
+      (need_input _ _ _ _ _ _ _ _ (takes_on _ _ _ _ _ _ _ _ sent _ _ grind_qf known.take.ensures.takes)
+        known.take.ensures.holds grind_qf known.in-More-ask.is grind_qf)
+
+pub stream-impl-Deflate-feed-turns-preserved : needs.stream-impl-Deflate-feed-turns-preserved-goal
+stream-impl-Deflate-feed-turns-preserved known =
+    let sent = sends _ _ _ _ _ _ _ _ known.turns.invariant _ _ _ _ known.send-n.ensures.sends in
+    let took = takes_on _ _ _ _ _ _ _ _ sent _ _ grind_qf known.take.ensures.takes in
+    rw (known.wrote.is, known.read.is) (elim known.if-read-len.branch [
+      | inl way ↦
+          rw way.self-is
+            (writes_on _ _ _ _ _ _ _ _ took _ _ grind_qf grind_qf (inl (refl, asked known.args.ask way.in_default.is, grind_qf))
+              way.write.ensures.value)
+      | inr way ↦
+          rw way.self-is
+            (writes_on _ _ _ _ _ _ _ _ took _ _ grind_qf grind_qf (inr (refl, grind_qf (known.take.ensures.takes)))
+              way.write-else-read-len.ensures.value)
+    ])
+  where
+    asked : (a : Ask) → (record { is : a ≡ Ask.Flush }) ⊎ (record { is : a ≡ Ask.End }) → a ≢ Ask.More
+    asked a h = grind_qf
+
+-- ---- the steps
+
+pub stream-impl-Deflate-send-returns-clause-holds : needs.stream-impl-Deflate-send-returns-clause-holds-goal
+stream-impl-Deflate-send-returns-clause-holds known =
+    let f = known.fields_of-self in
+    rw known.end-self
+      (holds f.buffer f.start f.end f.due (f.sent + known.min-n.result) f.made f.begun grind_qf grind_qf grind_qf)
+
+pub stream-impl-Deflate-send-returns-clause-sends : needs.stream-impl-Deflate-send-returns-clause-sends-goal
+stream-impl-Deflate-send-returns-clause-sends known =
+    let f = known.fields_of-self in
+    let n = known.min-n.result in
+    let part = take n (drop f.sent f.due) in
+    let is : known.args.out.new ≡ paste known.args.wrote known.args.out.old part =
+      grind_qf (known.split_at-2.ensures.front, known.split_at.ensures.rest) in
+    let few : (n ≤ f.made - f.sent) × (n ≤ length known.args.out.old - known.args.wrote) =
+      omega (known.min-n.ensures.value, known.len.ensures.value) in
+    let long : length part ≡ n = omega (lengths, few, known.invariant_of-self) in
+    let fits : known.args.wrote + n ≤ length known.args.out.old = omega (few, known.requires) in
+    rw (known.end-self, f.is, is)
+      (fits, length-paste known.args.wrote known.args.out.old part (omega (long, fits)), put_before _ _ _ n long fits,
+        ap bits (given_parts f.due f.sent f.made n (omega (few, known.invariant_of-self)))
+          ∙ bits-append part _
+          ∙ ap (λ l. bits l ++ bits (take (f.made - (f.sent + n)) (drop (f.sent + n) f.due))) (sym (put_there _ _ _ n long fits)),
+        refl, refl, refl,
+        rw (known.min-n.ensures.value, known.len.ensures.value)
+          (ends_part f.due f.sent f.made known.args.wrote (length known.args.out.old) grind_qf known.requires))
+
+pub stream-impl-Deflate-take-returns-clause-takes : needs.stream-impl-Deflate-take-returns-clause-takes-goal
+stream-impl-Deflate-take-returns-clause-takes known =
+    let f = known.fields_of-self in
+    let n = known.min-n.result in
+    let input = known.args.input.now in
+    let part = take n (drop known.args.read input) in
+    let inside = known.invariant_of-self in
+    let is : known.borrow-deref_mut.new ≡ paste f.end f.buffer part =
+      grind_qf (known.split_at-2.ensures.front, known.split_at.ensures.rest) in
+    let least : n ≡ min (stream-SIZE - f.end) (length input - known.args.read) =
+      known.min-n.ensures.value ∙ ap (λ l. min (stream-SIZE - f.end) (l - known.args.read)) known.len.ensures.value in
+    let long : length part ≡ n = omega (lengths, least) in
+    let fits : f.end + n ≤ length f.buffer = omega (least, inside) in
+    let left = taken_left f.buffer part f.start f.end n inside.places.0 long fits in
+    rw (known.end-self, f.is, is)
+      (omega (least, known.requires.0), left, taken_window f.buffer part f.start f.end n inside.places.0 long fits, refl, refl,
+        rw left
+          (full_or_all f.buffer part f.start f.end known.args.read n (length input) (least, known.requires.0) inside.places
+            (inside.sizes.0, long)))
+
+pub stream-impl-Deflate-write-returns : needs.stream-impl-Deflate-write-returns-goal
+stream-impl-Deflate-write-returns known =
+    let f = known.fields_of-self in
+    let inside = known.invariant_of-self in
+    let now = known.if-end in
+    let last : known.matches!match-ask.last ≡ is_last known.args.ask = grind_qf in
+    let front : known.split_at.result.0.now ≡ take f.end f.buffer =
+      known.split_at.ensures.front ∙ ap (take f.end) known.deref.ensures.value in
+    let made = rw (last, front) at known.write-made.ensures.part in
+    let due : known.deref_mut.result.new ≡ known.borrow-deref_mut.new = known.deref_mut.ensures.after in
+    let go : (by : ℕ)
+          → (f.end ≡ by + now.self-end) × (now.self-start ≡ now.self-end)
+          → take now.self-end now.self-buffer ≡ take now.self-end (drop by f.buffer)
+          → Writes known.args.self.old known.args.self.new known.args.ask =
+      λ by is moved. rw (known.end-self, f.is, is.1)
+        (writes_all f.buffer f.start f.end f.due f.sent f.made f.begun known.args.ask now.self-buffer by now.self-end
+          known.borrow-deref_mut.new known.write-made.result
+          (inside.places.0, omega inside, is.0) moved (rw due at made) (rw front at known.write-made.ensures.size)) in
+    elim now.branch [
+      | inl way ↦
+          let moved = way.copy_within.ensures.value in
+          let old = way.deref_mut-then-end.result.old in
+          let a : first_index moved.0 ≡ way.by.result = ap first_index moved.2 in
+          let b : end_index (length old) moved.1 ≡ f.end = ap (end_index (length old)) moved.3 in
+          let few : way.by.result ≤ f.end = omega (way.by.is) in
+          go way.by.result (omega (way.self-end-is, few), way.self-start-is ∙ sym way.self-end-is)
+            (rw (way.self-end-is, way.self-buffer-is)
+              (ap (take (f.end - way.by.result)) (sym way.deref_mut-then-end.ensures.after)
+                ∙ moved_front old way.deref_mut-then-end.result.new (first_index moved.0) (end_index (length old) moved.1)
+                    (f.end - way.by.result) _ (omega (a, b, few)) moved.5
+                    moved.6.1
+                ∙ ap₂ (λ n l. take (f.end - way.by.result) (drop n l)) a way.deref_mut-then-end.ensures.before))
+      | inr way ↦ go 0 (omega way.self-end-is, way.self-start-is ∙ sym way.self-end-is) (ap (take now.self-end) way.self-buffer-is)
+    ]
