@@ -7,7 +7,7 @@ use crate::part::{REACH, Writer, zeros};
 /// The low 16 bits of a place stay when the buffer moves down by this.
 const TURN: usize = 1 << 16;
 
-/// How many bytes the buffer has. After it has moved down, there is room for at least `TURN` more.
+/// How many bytes the buffer holds at most. After it has moved down, there is room for at least `TURN` more.
 const SIZE: usize = REACH + 2 * TURN;
 
 /// Room for stored blocks for all of it
@@ -48,24 +48,23 @@ pub struct Progress {
 #[derive(Drop)]
 pub struct Deflate {
     writer: Writer,
-    // Of its first `end` bytes, those from `start` on have no block yet, and a match may reach into the others.
+    // Its bytes from `start` on have no block yet, and a match may reach into the others.
     buffer: Vec<u8>,
     start: usize,
-    end: usize,
     // The bytes from `sent` to `made` are to be handed out.
     due: Vec<u8>,
     sent: usize,
     made: usize,
     begun: Ask,
-    ghost sizes: { (length buffer ≡ types.stream-SIZE) × (length due ≡ types.stream-MOST) },
-    ghost places: { (start ≤ end) × (end ≤ types.stream-SIZE) × (start < types.part-REACH + types.stream-TURN) },
-    ghost due: { (sent ≤ made) × (made ≤ types.stream-MOST) },
-    ghost alone: { (start ≡ end) ⊎ (sent ≡ made) × (begun ≡ types.stream-Ask.More) },
+    ghost sizes: { (length buffer ≤ types.stream-SIZE) × (length due ≤ types.stream-MOST) },
+    ghost places: { (start ≤ length buffer) × (start < types.part-REACH + types.stream-TURN) },
+    ghost due: { (sent ≤ made) × (made ≤ length due) },
+    ghost alone: { (start ≡ length buffer) ⊎ (sent ≡ made) × (begun ≡ types.stream-Ask.More) },
 }
 
 impl Model for Deflate {
     ghost Value = { specs.Encoder };
-    ghost Deflate = { λ _ buffer start end due sent made begun. specs.encoder buffer start end due sent made begun };
+    ghost Deflate = { λ _ buffer start due sent made begun. specs.encoder buffer start due sent made begun };
 }
 
 impl Deflate {
@@ -75,10 +74,9 @@ impl Deflate {
     {
         Deflate {
             writer: Writer::new(level),
-            buffer: zeros(SIZE),
+            buffer: Vec::with_capacity(SIZE),
             start: 0,
-            end: 0,
-            due: zeros(MOST),
+            due: Vec::new(),
             sent: 0,
             made: 0,
             begun: Ask::More,
@@ -90,7 +88,8 @@ impl Deflate {
         ensures { self.new ≡ specs.begin }
     {
         self.writer.clear();
-        (self.start, self.end, self.sent, self.made) = (0, 0, 0, 0);
+        self.buffer.clear();
+        (self.start, self.sent, self.made) = (0, 0, 0);
         self.begun = Ask::More;
     }
 
@@ -143,9 +142,8 @@ impl Deflate {
         ensures takes { specs.Takes self.old self.new input.now read result }
         ensures holds { specs.Holds self.new }
     {
-        let n = (SIZE - self.end).min(input.len() - read);
-        put(&mut self.buffer, self.end, input.split_at(read).1.split_at(n).0);
-        self.end += n;
+        let n = (SIZE - self.buffer.len()).min(input.len() - read);
+        self.buffer.extend_from_bytes(input.split_at(read).1.split_at(n).0);
         n
     }
 
@@ -156,17 +154,24 @@ impl Deflate {
     {
         let last = matches!(ask, Ask::End);
         self.begun = ask;
-        if self.start == self.end && !last {
+        let end = self.buffer.len();
+        if self.start == end && !last {
             return;
         }
-        self.made = self.writer.write(self.buffer.split_at(self.end).0, self.start, last, &mut self.due);
+        // Room for stored blocks. It only grows.
+        let most = end - self.start + 15;
+        if self.due.len() < most {
+            self.due = zeros(most);
+        }
+        self.made = self.writer.write(&self.buffer, self.start, last, &mut self.due);
         self.sent = 0;
-        self.start = self.end;
-        if self.end >= REACH + TURN {
-            let by = (self.end - REACH) / TURN * TURN;
-            self.buffer.copy_within(by..self.end, 0);
+        self.start = end;
+        if end >= REACH + TURN {
+            let by = (end - REACH) / TURN * TURN;
+            self.buffer.copy_within(by..end, 0);
+            self.buffer.truncate(end - by);
             self.writer.slide(by);
-            (self.start, self.end) = (self.end - by, self.end - by);
+            self.start = end - by;
         }
     }
 }

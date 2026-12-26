@@ -10,34 +10,57 @@ use bytes::load64;
 /// So many links from a multiple of it on lie in a row.
 pub(crate) const PART: usize = 4096;
 
-/// Links are kept for so many places.
+/// Links are kept for so many places, and there are as many slots. For a short input there are fewer, down to 512.
 const PLACES: usize = 1 << 16;
 
-/// A slot is as many of a hash's high bits as give `PLACES` slots.
+/// A slot is as many of a hash's high bits as give `PLACES` slots, or 512.
 const SHIFT: u32 = 48;
+const SHORT: u32 = 55;
 
 /// A place is kept as its low 16 bits. What is found here has to be compared with the input.
 #[derive(Drop)]
 pub(crate) struct Links {
     heads: Vec<u16>,
+    /// The slots are those up to this. It is one less than a power of 2.
+    mask: usize,
+    shift: u32,
     /// The first place that has no link yet.
     pub(crate) next: usize,
     earlier: Vec<u16>,
-    ghost sized: { (length heads ≡ types.links-PLACES) × (length earlier ≡ types.links-PLACES + types.links-PART) },
+    ghost sized: {
+        (mask < length heads) × (mask + types.links-PART < length earlier) × (mask < types.links-PLACES) × (shift < 64)
+    },
+}
+
+/// Makes the first `len` items 0, and more room if there are fewer.
+fn clean(items: &mut Vec<u16>, len: usize)
+    ensures { len ≤ length items.new }
+{
+    if items.len() < len {
+        *items = zeros(len);
+    } else {
+        items.split_at_mut(len).0.fill(0);
+    }
 }
 
 impl Links {
     pub(crate) fn new() -> Links {
         Links {
-            heads: zeros(PLACES),
+            heads: zeros(1),
+            mask: 0,
+            shift: SHORT,
             next: 0,
-            earlier: zeros(PLACES + PART),
+            earlier: zeros(1 + PART),
         }
     }
 
-    pub(crate) fn clear(&mut self) {
-        self.heads.as_mut_slice().fill(0);
-        self.earlier.as_mut_slice().fill(0);
+    /// Forgets all links, for an input of `len` bytes at most. This takes no longer than such an input needs.
+    pub(crate) fn clear(&mut self, len: usize) {
+        self.shift = (len as u64).leading_zeros().max(SHIFT).min(SHORT);
+        let count = 1usize.wrapping_shl(64 - self.shift);
+        self.mask = count.wrapping_sub(1) % PLACES;
+        clean(&mut self.heads, self.mask + 1);
+        clean(&mut self.earlier, self.mask + 1 + PART);
         self.next = 0;
     }
 
@@ -61,12 +84,13 @@ impl Links {
         requires { (count ≤ types.links-PART) × (from + count + 8 ≤ length data.now) }
     {
         let mut i = 0;
+        let (mask, shift) = (self.mask, self.shift);
         let (heads, earlier) = (
             self.heads.as_mut_slice(),
-            self.earlier.split_at_mut(from % PLACES).1,
+            self.earlier.split_at_mut(from & self.mask).1,
         );
         'places: while i < count {
-            let slot = (load64(data, from + i).wrapping_mul(factor) >> SHIFT) as usize;
+            let slot = (load64(data, from + i).wrapping_mul(factor) >> shift) as usize & mask;
             earlier[i] = heads[slot];
             heads[slot] = (from + i & 0xffff) as u16;
             i += 1;
@@ -78,7 +102,7 @@ impl Links {
     pub(crate) fn before(&self, place: usize) -> usize
         ensures { result ≤ 65535 }
     {
-        self.earlier[place % PLACES] as usize
+        self.earlier[place & self.mask] as usize
     }
 
     /// How many links to try from `from` to `to`. Where all are short, a long match lies many links back.
@@ -99,6 +123,6 @@ impl Links {
     pub(crate) fn part(&self, from: usize) -> &[u16]
         ensures { types.links-PART ≤ length result.now }
     {
-        self.earlier.split_at(from % PLACES).1
+        self.earlier.split_at(from & self.mask).1
     }
 }

@@ -129,16 +129,17 @@ zstream's fastest, for 48% more bytes. The other build of zlib-rs was tried at l
 
 On repeats zlib-rs is much faster at level 6, for twice the bytes, and 1.5 times as fast at level 9 for slightly fewer.
 
-Small inputs are slower than zlib-rs's. This is the start of the JavaScript file, in microseconds and bytes, the least of 5
-medians of 200 runs:
+This is the start of the JavaScript file, in microseconds and bytes, the least of 5 medians of 200 runs. `reused` is one
+encoder with `reset` before each run:
 
-| Bytes | zlib 6 | zlib-rs 1, native | zlib-rs 6, native | zlib-rs 9, native | zstream 6 | zstream 10 |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 20 | 17, 22 | 7, 22 | 9, 22 | 10, 22 | 24, 22 | 25, 22 |
-| 1000 | 22, 245 | 8, 294 | 15, 245 | 16, 245 | 28, 244 | 33, 242 |
-| 4000 | 39, 1126 | 13, 1480 | 26, 1130 | 34, 1125 | 42, 1116 | 59, 1109 |
-| 16000 | 226, 3430 | 30, 5027 | 98, 3445 | 186, 3427 | 99, 3457 | 221, 3357 |
-| 64000 | 1466, 15130 | 126, 22695 | 725, 15202 | 1470, 15081 | 397, 15267 | 1079, 14659 |
+| Bytes | zlib 6 | zlib-rs 1, native | zlib-rs 6, native | zlib-rs 9, native | zstream 6 | zstream 6, reused | zstream 10 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 | 19, 22 | 7, 22 | 10, 22 | 10, 22 | 9, 22 | 6, 22 | 11, 22 |
+| 200 | 20, 120 | 8, 128 | 12, 120 | 12, 120 | 11, 121 | 7, 121 | 13, 119 |
+| 1000 | 22, 245 | 8, 294 | 15, 245 | 16, 245 | 13, 244 | 10, 244 | 19, 242 |
+| 4000 | 39, 1126 | 13, 1480 | 27, 1130 | 34, 1125 | 26, 1117 | 23, 1117 | 45, 1109 |
+| 16000 | 219, 3430 | 30, 5027 | 98, 3445 | 186, 3427 | 83, 3459 | 78, 3459 | 231, 3357 |
+| 64000 | 1480, 15130 | 131, 22695 | 726, 15202 | 1477, 15081 | 385, 15267 | 383, 15267 | 1126, 14659 |
 
-Most of the time for 20 bytes goes into memory: all tables are cleared for each stream, whatever its length. With one
-encoder and `reset` it is still 14 microseconds.
+When the whole stream comes before the first block is written, its tables are only as large as it needs. So a short stream
+doesn't pay for clearing the tables of a long one. After a flush, or 160 KiB, they have their full size.

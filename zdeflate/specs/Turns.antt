@@ -13,10 +13,10 @@ from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
 -- What the fields come to
-abbrev pub encoder : (buffer : List ℕ) (start end : ℕ) (due : List ℕ) (sent made : ℕ) (begun : Ask) → Encoder
-encoder buffer start end due sent made begun = record {
+abbrev pub encoder : (buffer : List ℕ) (start : ℕ) (due : List ℕ) (sent made : ℕ) (begun : Ask) → Encoder
+encoder buffer start due sent made begun = record {
   window = take start buffer;
-  left = take (end - start) (drop start buffer);
+  left = drop start buffer;
   due = bits (take (made - sent) (drop sent due));
   begun = begun;
 }

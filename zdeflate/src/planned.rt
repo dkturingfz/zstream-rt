@@ -388,7 +388,7 @@ pub(crate) struct Effort {
 pub(crate) struct Search {
     effort: Effort,
     links: Links,
-    short_links: Links,
+    short_links: Option<Links>,
     counts: Counts,
     is_dear: bool,
     leads: Vec<u32>,
@@ -407,7 +407,7 @@ impl Search {
         Search {
             effort,
             links: Links::new(),
-            short_links: Links::new(),
+            short_links: if effort.short_keys.0 > 0 { Some(Links::new()) } else { None },
             counts: Counts::new(&[]),
             is_dear: true,
             leads: zeros(4 * PART),
@@ -419,8 +419,6 @@ impl Search {
 
     /// Forgets what was before, for a new stream.
     pub(crate) fn clear(&mut self) {
-        self.links.clear();
-        self.short_links.clear();
         self.is_dear = true;
         self.copy.as_mut_slice().fill(0xf7);
     }
@@ -428,16 +426,25 @@ impl Search {
     /// The input moved down by so many bytes, a multiple of 65536. So the low 16 bits of each place are as before.
     pub(crate) fn slide(&mut self, by: usize) {
         self.links.next = self.links.next.saturating_sub(by);
-        self.short_links.next = self.short_links.next.saturating_sub(by);
+        if let Some(links) = &mut self.short_links {
+            links.next = links.next.saturating_sub(by);
+        }
     }
 
-    /// Finds tokens for the bytes from `start` on, and returns where they end.
-    pub(crate) fn run(&mut self, data: &[u8], start: usize, blocks: &mut Blocks) -> usize
+    /// Finds tokens for the bytes from `start` on, and returns where they end. After the `last` there are no more.
+    pub(crate) fn run(&mut self, data: &[u8], start: usize, last: bool, blocks: &mut Blocks) -> usize
         requires { specs.Fresh blocks.old data.now start }
         ensures { specs.Passed blocks.old blocks.new (length data.now) result }
     {
         let effort = &self.effort;
-        let has_short = effort.short_keys.0 > 0;
+        let has_short = self.short_links.is_some();
+        if start == 0 {
+            let len = if last { data.len() } else { usize::MAX };
+            self.links.clear(len);
+            if let Some(links) = &mut self.short_links {
+                links.clear(len);
+            }
+        }
         let (links, short_links, counts) = (&mut self.links, &mut self.short_links, &mut self.counts);
         let (leads, table, copy) = (
             self.leads.as_mut_slice(),
@@ -489,7 +496,7 @@ impl Search {
                         effort.keys.1
                     },
                 );
-                if has_short {
+                if let Some(short_links) = &mut *short_links {
                     short_links.add(
                         data,
                         linked,
@@ -503,7 +510,7 @@ impl Search {
                 }
             }
             lay_out(from, len, links.part(from), leads);
-            if has_short {
+            if let Some(short_links) = &*short_links {
                 lay_out(
                     from,
                     len,

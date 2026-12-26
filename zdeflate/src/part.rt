@@ -91,7 +91,7 @@ impl Writer {
             self.apart,
             self.is_thorough,
         );
-        let at = self.search.run(data, start, &mut blocks);
+        let at = self.search.run(data, start, last, &mut blocks);
         blocks.reserve(at, data.len() - at);
         blocks.literals(at, data.len());
         blocks.finish(last)
