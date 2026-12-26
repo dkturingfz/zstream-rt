@@ -79,17 +79,17 @@ flush. The contract doesn't say that the output is small, or that it is the same
 It fills a buffer of 160 KiB, writes blocks for what is new in it, and keeps at least the last 32 KiB for matches. How it
 finds matches and chooses blocks is from the encoder of Rattle's `examples/zlib`, which takes its whole input at once. Being
 cut into parts makes the output about 0.2% longer. Levels go from 6 to 10. The mean over eight files of 1.4 to 3 MiB (programs,
-source code, JSON, XML and text), next to level 6 of zlib 1.3:
+source code, JSON, XML and text), next to level 6 of zlib 1.4 and of zlib-rs 0.6.6, built for the same processor:
 
-| Level | Size | Speed |
-| --- | --- | --- |
-| 6 | 0.3% smaller | 3.1 times as fast |
-| 8 | 3.1% smaller | 2.3 times as fast |
-| 9 | 3.6% smaller | 1.8 times as fast |
-| 10 | 4.0% smaller | 1.3 times as fast |
+| Level | Size, zlib | Speed, zlib | Size, zlib-rs | Speed, zlib-rs |
+| --- | ---: | ---: | ---: | ---: |
+| 6 | 0.3% smaller | 4.9 times | 2.8% smaller | 2.1 times |
+| 8 | 3.1% smaller | 3.3 times | 5.6% smaller | 1.4 times |
+| 10 | 4.0% smaller | 1.7 times | 6.4% smaller | 0.7 times |
 
-The speed is that of the whole program `//pack` with its pipes, and zlib's that of a call from Python. `//pack` takes
-1.6 MiB of memory at level 6 and 2.3 MiB at level 10, all in all. It has not been compared with zlib-rs.
+At level 6 it is faster than zlib-rs at any level but 1, which is 1.7 times as fast for 48% more bytes. It is slower than
+zlib-rs on very repetitive data, and below about 16 KB of input. [`bench`](bench/README.md) has it all. `//pack` takes 1.6 MiB
+of memory at level 6 and 2.3 MiB at level 10, all in all.
 
 ## What is checked
 
@@ -179,7 +179,7 @@ code that names the types for `//unzlib` has to take them from there. What is ac
 All else may change at any time, even where the language lets you name it:
 
 - `//zdeflate`, and `//symbols` and `//blocks`, which are there for the other libraries
-- The programs `//unpack`, `//pack` and `//bench/rattle`
+- The programs `//unpack`, `//pack`, `//bench/rattle` and `//bench/encode`
 - `State` and `Mode` of `//gunzip` and `//unzlib`, and all other `specs` and `proofs`. `Drains` rests on some of these:
   that no output is held back stays, but not how it is put.
 - Speed, and how much memory is used

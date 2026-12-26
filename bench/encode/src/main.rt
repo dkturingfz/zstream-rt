@@ -1,0 +1,47 @@
+//! Times `Deflate`. `../README.md` says what a driver of encoders does.
+
+use std::env;
+use std::fs::File;
+use std::io::Read;
+use std::time::Instant;
+use zdeflate::{Ask, Deflate, Status};
+
+const ROOM: usize = 1 << 16;
+
+/// The length of the raw deflate stream for `file`
+fn encode(level: u8, file: &[u8], out: &mut [u8]) -> usize {
+    let mut encoder = Deflate::new(level);
+    let mut total: usize = 0;
+    let mut rest = file;
+    loop {
+        let (part, ask) = if rest.len() > ROOM {
+            (rest.get(..ROOM).unwrap(), Ask::More)
+        } else {
+            (rest, Ask::End)
+        };
+        let progress = encoder.feed(part, out, ask);
+        rest = rest.get(progress.read..).unwrap();
+        total = total.wrapping_add(progress.wrote);
+        if let Status::Done = progress.status {
+            return total;
+        }
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut arguments = env::args().skip(1);
+    let level: u8 = arguments.next().unwrap().parse().unwrap();
+    let runs: usize = arguments.next().unwrap().parse().unwrap();
+    let mut out = Vec::zeroed(ROOM);
+    for path in arguments {
+        let mut file = Vec::new();
+        File::open(&path).unwrap().read_to_end(&mut file).unwrap();
+        for _ in 0..runs {
+            let start = Instant::now();
+            let total = encode(level, &file, &mut out);
+            let time = start.elapsed();
+            println!("{path} {} {total}", time.as_nanos());
+        }
+    }
+}

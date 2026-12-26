@@ -82,3 +82,63 @@ or 160 KiB, no more than it has to hold at the time, so small files need less me
 
 Adler-32 takes 32 KiB at a time as eight rows. It adds up each column, and from these sums it gets both of its own, with
 remainders once for all.
+
+# Benchmark of the encoder
+
+Raw DEFLATE, against the same two libraries, with a new encoder and input and output buffers of 64 KiB for each run. A
+driver of encoders is run as `DRIVER LEVEL RUNS FILE...`, and prints the length of what it wrote.
+
+- `//bench/encode` is this repository's.
+- `deflate.c` is zlib's, or zlib-rs's, built like `zlib.c`.
+- `encode.py` runs the drivers in turns, and prints a table for all files and one for each.
+
+The files are eight of 1.4 to 3 MiB: programs, C headers, JavaScript, Python and its bytecode, JSON, XML and
+documentation. They aren't kept here. Size is the mean over the files, next to zlib at level 6. MB/s are of input, for all
+files together, median of 7 runs on the machine above:
+
+| Encoder | Level | Size | MB/s |
+| --- | ---: | ---: | ---: |
+| zlib | 1 | 122.4% | 117 |
+| zlib | 6 | 100.0% | 38 |
+| zlib | 9 | 99.0% | 12 |
+| zlib-rs, native | 1 | 147.1% | 322 |
+| zlib-rs, native | 2 | 117.6% | 172 |
+| zlib-rs, native | 3 | 109.1% | 142 |
+| zlib-rs, native | 4 | 106.1% | 120 |
+| zlib-rs, native | 5 | 103.4% | 108 |
+| zlib-rs, native | 6 | 102.6% | 89 |
+| zlib-rs, native | 7 | 100.0% | 61 |
+| zlib-rs, native | 8 | 99.7% | 35 |
+| zlib-rs, native | 9 | 99.0% | 39 |
+| zstream | 6 | 99.7% | 185 |
+| zstream | 7 | 98.9% | 168 |
+| zstream | 8 | 96.9% | 126 |
+| zstream | 9 | 96.5% | 92 |
+| zstream | 10 | 96.0% | 63 |
+
+On these files zstream at level 6 is faster than zlib-rs at any level but 1, and its output is smaller than at any but 8 and
+9. At level 7 it is smaller than all of them. For level 1 there is no match here: it is 1.7 times as fast as
+zstream's fastest, for 48% more bytes. The other build of zlib-rs was tried at level 6, and is as fast as the native one.
+
+16 MiB that don't compress, and 16 MiB of nothing but repeats, as MB/s and the size next to the input:
+
+| File | zlib 6 | zlib-rs 1, native | zlib-rs 6, native | zlib-rs 9, native | zstream 6 | zstream 10 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| random | 55, 100.03% | 107, 105.47% | 55, 100.03% | 53, 100.03% | 419, 100.01% | 260, 100.01% |
+| repeat | 437, 0.24% | 4236, 1.07% | 3553, 0.53% | 887, 0.24% | 581, 0.26% | 378, 0.26% |
+
+On repeats zlib-rs is much faster at level 6, for twice the bytes, and 1.5 times as fast at level 9 for slightly fewer.
+
+Small inputs are slower than zlib-rs's. This is the start of the JavaScript file, in microseconds and bytes, the least of 5
+medians of 200 runs:
+
+| Bytes | zlib 6 | zlib-rs 1, native | zlib-rs 6, native | zlib-rs 9, native | zstream 6 | zstream 10 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 | 17, 22 | 7, 22 | 9, 22 | 10, 22 | 24, 22 | 25, 22 |
+| 1000 | 22, 245 | 8, 294 | 15, 245 | 16, 245 | 28, 244 | 33, 242 |
+| 4000 | 39, 1126 | 13, 1480 | 26, 1130 | 34, 1125 | 42, 1116 | 59, 1109 |
+| 16000 | 226, 3430 | 30, 5027 | 98, 3445 | 186, 3427 | 99, 3457 | 221, 3357 |
+| 64000 | 1466, 15130 | 126, 22695 | 725, 15202 | 1470, 15081 | 397, 15267 | 1079, 14659 |
+
+Most of the time for 20 bytes goes into memory: all tables are cleared for each stream, whatever its length. With one
+encoder and `reset` it is still 14 microseconds.
