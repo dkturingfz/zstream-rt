@@ -110,13 +110,13 @@ files together, median of 7 runs on the machine above:
 | zlib-rs, native | 7 | 100.0% | 61 |
 | zlib-rs, native | 8 | 99.7% | 35 |
 | zlib-rs, native | 9 | 99.0% | 39 |
-| zstream | 6 | 99.7% | 185 |
-| zstream | 7 | 98.9% | 168 |
-| zstream | 8 | 96.9% | 126 |
-| zstream | 9 | 96.5% | 92 |
-| zstream | 10 | 96.0% | 63 |
+| zstream | 6 | 99.3% | 188 |
+| zstream | 7 | 98.4% | 170 |
+| zstream | 8 | 96.9% | 123 |
+| zstream | 9 | 96.5% | 90 |
+| zstream | 10 | 95.8% | 67 |
 
-On these files zstream at level 6 is faster than zlib-rs at any level but 1, and its output is smaller than at any but 8 and
+On these files zstream at level 6 is faster than zlib-rs at any level but 1, and its output is smaller than at any but
 9. At level 7 it is smaller than all of them. For level 1 there is no match here: it is 1.7 times as fast as
 zstream's fastest, for 48% more bytes. The other build of zlib-rs was tried at level 6, and is as fast as the native one.
 
@@ -137,9 +137,9 @@ encoder with `reset` before each run:
 | 20 | 19, 22 | 7, 22 | 10, 22 | 10, 22 | 9, 22 | 6, 22 | 11, 22 |
 | 200 | 20, 120 | 8, 128 | 12, 120 | 12, 120 | 11, 121 | 7, 121 | 13, 119 |
 | 1000 | 22, 245 | 8, 294 | 15, 245 | 16, 245 | 13, 244 | 10, 244 | 19, 242 |
-| 4000 | 39, 1126 | 13, 1480 | 27, 1130 | 34, 1125 | 26, 1117 | 23, 1117 | 45, 1109 |
-| 16000 | 219, 3430 | 30, 5027 | 98, 3445 | 186, 3427 | 83, 3459 | 78, 3459 | 231, 3357 |
-| 64000 | 1480, 15130 | 131, 22695 | 726, 15202 | 1477, 15081 | 385, 15267 | 383, 15267 | 1126, 14659 |
+| 4000 | 39, 1126 | 13, 1480 | 27, 1130 | 34, 1125 | 27, 1117 | 23, 1117 | 45, 1109 |
+| 16000 | 219, 3430 | 30, 5027 | 98, 3445 | 186, 3427 | 78, 3452 | 76, 3452 | 201, 3354 |
+| 64000 | 1480, 15130 | 131, 22695 | 726, 15202 | 1477, 15081 | 356, 15161 | 361, 15161 | 1024, 14671 |
 
 When the whole stream comes before the first block is written, its tables are only as large as it needs. So a short stream
 doesn't pay for clearing the tables of a long one. After a flush, or 160 KiB, they have their full size.

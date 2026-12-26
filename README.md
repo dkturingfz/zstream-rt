@@ -90,9 +90,9 @@ source code, JSON, XML and text), next to level 6 of zlib 1.4 and of zlib-rs 0.6
 
 | Level | Size, zlib | Speed, zlib | Size, zlib-rs | Speed, zlib-rs |
 | --- | ---: | ---: | ---: | ---: |
-| 6 | 0.3% smaller | 4.9 times | 2.8% smaller | 2.1 times |
-| 8 | 3.1% smaller | 3.3 times | 5.6% smaller | 1.4 times |
-| 10 | 4.0% smaller | 1.7 times | 6.4% smaller | 0.7 times |
+| 6 | 0.7% smaller | 4.9 times | 3.2% smaller | 2.1 times |
+| 8 | 3.1% smaller | 3.2 times | 5.6% smaller | 1.4 times |
+| 10 | 4.2% smaller | 1.8 times | 6.6% smaller | 0.75 times |
 
 At level 6 it is faster than zlib-rs at any level but 1, which is 1.7 times as fast for 48% more bytes. On
 small inputs, from 20 bytes on, it is no slower than zlib-rs at level 6, but on very repetitive data it is.

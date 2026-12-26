@@ -35,11 +35,11 @@ pub(crate) struct Writer {
 impl Writer {
     pub(crate) fn new(level: u8) -> Writer {
         let (keys, short_keys, long, depth, cover) = match level {
-            0..=6 => ((3, 5), (0, 0), 8, 0, 8),
-            7 => ((3, 5), (0, 0), 8, 4, 16),
+            0..=6 => ((3, 4), (0, 0), 8, 0, 8),
+            7 => ((3, 4), (0, 0), 8, 4, 16),
             8 => ((5, 6), (3, 4), 8, 4, 16),
             9 => ((4, 6), (3, 4), 4, 8, 32),
-            _ => ((4, 5), (3, 4), 4, 64, LONGEST),
+            _ => ((4, 4), (3, 3), 4, 24, 64),
         };
         Writer {
             search: Search::new(Effort { keys, short_keys, long, depth, cover }),
