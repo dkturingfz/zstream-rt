@@ -1,17 +1,24 @@
 -- What it means to encode a whole input, and to send a message.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
-from Rattle.zencode.specs use Ask, Decodes, Flushed, Stands, Wrapped, around, begun, most
+from Rattle.zencode.specs use Ask, Decodes, Flushed, NoZero, Stands, Wrapped, around, begin, begun, described, most
 from Rattle.zencode.types use Format
 from RattleGenerated.Prelude use None, Option as Maybe, Some
 from native.List use length, take
 from std.List use List, ◌++◌
+from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
--- The reference decodes what was written to `input`. With `most` bytes and one more there is always room.
+-- The reference decodes what a new encoder wrote to `input`. With `most` bytes and one more there is always room.
+abbrev pub Written : (new : Wrapped) (input out : List ℕ) → Maybe ℕ → Type 0
+Written new input out (Some n) = Decodes new.format input (take n out)
+Written new input out None = length out ≤ most (length input) 0 + around new
+
 abbrev pub Encodes : Format → (input out : List ℕ) → Maybe ℕ → Type 0
-Encodes format input out (Some n) = Decodes format input (take n out)
-Encodes format input out None = length out ≤ most (length input) 0 + around format
+Encodes format = Written (begin format)
+
+abbrev pub Files : (name : List ℕ) (time : ℕ) (input out : List ℕ) → Maybe ℕ → Type 0
+Files name time input out result = Written (described name time) input out result ⊎ (result ≡ None) × ¬ (NoZero name)
 
 -- All earlier messages were sent.
 abbrev pub Idle : Wrapped → Type 0
@@ -23,7 +30,7 @@ Sent after taken given message out flushes (Some n) =
     × Flushed after.format (given ++ take n out) (taken ++ message)
     × Idle after
 Sent after taken given message out flushes None =
-    length given + length out ≤ most (length taken + length message) flushes + around after.format
+    length given + length out ≤ most (length taken + length message) flushes + around after
 
 -- The encoder had taken the messages `taken` and given the packets `given`. Then a receiver can decode these and the new
 -- packet to all messages.

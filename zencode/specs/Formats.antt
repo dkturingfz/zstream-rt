@@ -6,25 +6,42 @@ from Rattle.common.specs.Claims use Deflates
 from Rattle.crc32.specs use crc32
 from Rattle.format.specs.Bytes use big_endian, little_endian
 from Rattle.format.specs.Deflate use inflate
-from Rattle.format.specs.Parser use and_then, expect, next, require, times, if◌then◌else◌
+from Rattle.format.specs.Parser use and_then, expect, if◌then◌else◌, next, require, times, ◌==◌
 use Rattle.format.specs.Zlib as zlib
 use Rattle.gunzip.specs.Flush as gz
 use Rattle.gunzip.specs.Reference as gzip
 from Rattle.gunzip.specs.Rest use members, prepend
 from Rattle.gunzip.specs.Whole use gunzip_member, low_bits, rest_of_file
 use Rattle.unzlib.specs.Flush as zz
-from Rattle.zencode.specs.State use Decodes, Flushed, added, fresh, header, trailer
+from Rattle.zencode.specs.State use Decodes, Flushed, IsHead, NoZero, added, fresh, header, titled, trailer
 from Rattle.zencode.types use Format
 from Rattle.zinflate.specs.Arriving use expect_same
 from Rattle.zinflate.specs.Flush use Flushed as Body_flushed
 from native.List use length
-from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Bool use false
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option, some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-gzip_header : (more : List ℕ) → gzip.header (header Format.Gzip ++ more) ≡ some (tt, more)
+pub is_head : (f : Format) → IsHead f (header f)
 unfolding gzip.header times next and_then if◌then◌else◌
-gzip_header more = refl
+is_head Format.Gzip = λ more. refl
+is_head Format.Zlib = refl
+
+text_reads : (name more : List ℕ) → NoZero name → gzip.text ((name ++ [ 0 ]) ++ more) ≡ some (name ++ [ 0 ], more)
+unfolding NoZero gzip.text and_then if◌then◌else◌
+text_reads [] more _ = refl
+text_reads (x ∷ xs) more ok =
+    ap (λ b. if b then some ([ 0 ], (xs ++ [ 0 ]) ++ more)
+        else and_then (gzip.text ((xs ++ [ 0 ]) ++ more)) λ ys rest. some (x ∷ ys, rest))
+      {x = x == 0} {y = false} (grind ok.0)
+    ∙ ap (λ d. and_then d λ ys rest. some (x ∷ ys, rest)) (text_reads xs more ok.1)
+
+pub is_titled : (name : List ℕ) (time : ℕ) → NoZero name → IsHead Format.Gzip (titled name time)
+unfolding gzip.header times next and_then if◌then◌else◌
+is_titled [] time _ = λ more. refl
+is_titled (x ∷ xs) time ok = λ more.
+    ap (λ d. and_then d λ _ rest. some (tt, rest)) (text_reads (x ∷ xs) more ok)
 
 -- the trailer, as the references have it
 abbrev is_trailer : (f : Format) → List ℕ → List ℕ
@@ -51,33 +68,40 @@ reads tail taken inner rest body =
     ∙ ap (λ d. and_then d λ out l. and_then (expect (tail out) l) λ _ l'. some (out, l')) (body (tail taken ++ rest))
     ∙ ap (λ d. and_then d λ _ l'. some (taken, l')) (expect_same (tail taken) rest)
 
-member_is : (r : List ℕ) → gzip.member (header Format.Gzip ++ r) ≡ rest_of gzip.trailer r
+member_is : (head r : List ℕ) → IsHead Format.Gzip head → gzip.member (head ++ r) ≡ rest_of gzip.trailer r
 unfolding gzip.member and_then
-member_is r = ap (λ d. and_then d λ _. rest_of gzip.trailer) (gzip_header r)
+member_is head r good = ap (λ d. and_then d λ _. rest_of gzip.trailer) (good r)
 
 stream_is : (r : List ℕ) → zlib.stream (header Format.Zlib ++ r) ≡ rest_of zlib.trailer r
 unfolding next and_then require if◌then◌else◌
 stream_is r = refl
 
-pub decodes : (f : Format) (taken inner : List ℕ)
+pub decodes : (f : Format) (head taken inner : List ℕ)
+    → IsHead f head
     → Deflates taken inner
-    → Decodes f taken (header f ++ (inner ++ trailer (added (fresh f) taken)))
+    → Decodes f taken (head ++ (inner ++ trailer (added (fresh f) taken)))
 unfolding and_then members prepend
-decodes Format.Gzip taken inner body =
-    let file = header Format.Gzip ++ (inner ++ trailer (added (fresh Format.Gzip) taken)) in
+decodes Format.Gzip head taken inner good body =
+    let file = head ++ (inner ++ trailer (added (fresh Format.Gzip) taken)) in
     let one : (rest : List ℕ) → gzip.member (file ++ rest) ≡ some (taken, rest) = λ rest.
-      member_is ((inner ++ trailer (added (fresh Format.Gzip) taken)) ++ rest)
+      ap gzip.member (append_assoc head _ rest)
+      ∙ member_is head ((inner ++ trailer (added (fresh Format.Gzip) taken)) ++ rest) good
       ∙ ap (λ t. rest_of gzip.trailer ((inner ++ t) ++ rest)) (same_trailer Format.Gzip taken)
       ∙ reads gzip.trailer taken inner rest body in
     (gunzip_member file
         ∙ ap (λ d. and_then d rest_of_file) (ap gzip.member (sym (append-nil file)) ∙ one [])
         ∙ ap some (append-nil taken),
       one)
-decodes Format.Zlib taken inner body = λ rest.
-    stream_is ((inner ++ trailer (added (fresh Format.Zlib) taken)) ++ rest)
+decodes Format.Zlib head taken inner good body = λ rest.
+    ap (λ h. zlib.stream ((h ++ (inner ++ trailer (added (fresh Format.Zlib) taken))) ++ rest)) good
+    ∙ stream_is ((inner ++ trailer (added (fresh Format.Zlib) taken)) ++ rest)
     ∙ ap (λ t. rest_of zlib.trailer ((inner ++ t) ++ rest)) (same_trailer Format.Zlib taken)
     ∙ reads zlib.trailer taken inner rest body
 
-pub flushes : (f : Format) (taken inner : List ℕ) → Body_flushed inner taken → Flushed f (header f ++ inner) taken
-flushes Format.Gzip taken inner body = gz.header_flushed (header Format.Gzip) inner taken gzip_header body
-flushes Format.Zlib taken inner body = zz.header_flushed 0x78 0x9c inner taken refl body
+pub flushes : (f : Format) (head taken inner : List ℕ)
+    → IsHead f head
+    → Body_flushed inner taken
+    → Flushed f (head ++ inner) taken
+flushes Format.Gzip head taken inner good body = gz.header_flushed head inner taken good body
+flushes Format.Zlib head taken inner good body =
+    subst (λ h. Flushed Format.Zlib (h ++ inner) taken) (sym good) (zz.header_flushed 0x78 0x9c inner taken refl body)

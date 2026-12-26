@@ -1,5 +1,5 @@
 //! `pack FORMAT LEVEL [INPUT [OUTPUT [SEED]]]`, where FORMAT is `gzip`, `zlib` or `raw`, from standard input to standard
-//! output.
+//! output. `named` is `gzip` with a name and a time in its header.
 //!
 //! INPUT and OUTPUT are the sizes of the buffers in bytes, at least 1. With a SEED, each call of the encoder is given a
 //! random part of them, which may be empty, and some calls ask for a flush. For each flush that is done, a line on standard
@@ -49,6 +49,11 @@ fn main() -> u8 {
     let level = arguments.next().unwrap().parse().unwrap();
     let mut encoder = match &*format {
         "gzip" => Any::Whole(Encoder::new(Format::Gzip, level)),
+        "named" => {
+            let mut encoder = Encoder::new(Format::Gzip, level);
+            assert!(encoder.describe(b"some.txt", 1_000_000_000), "the name has no zero");
+            Any::Whole(encoder)
+        }
         "zlib" => Any::Whole(Encoder::new(Format::Zlib, level)),
         "raw" => Any::Raw(Deflate::new(level)),
         _ => panic!("unknown format"),

@@ -15,7 +15,7 @@ import zlib
 program, seed, seconds = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
 random.seed(seed)
 # zlib's name for each format, and the bytes of its header and trailer
-FORMATS = {"gzip": (31, 18), "zlib": (15, 6), "raw": (-15, 0)}
+FORMATS = {"gzip": (31, 18), "named": (31, 18 + 9), "zlib": (15, 6), "raw": (-15, 0)}
 
 
 def some_data():
@@ -76,6 +76,8 @@ while time.monotonic() < end:
         assert part == data[taken:now_taken] and not decoder.eof, (seed, command, count)
         taken, given, count = now_taken, now_given, count + 1
     assert decoder.decompress(out[given:]) == data[taken:], (seed, command)
+    if format == "named":
+        assert out.startswith(b"\x1f\x8b\x08\x08" + (10**9).to_bytes(4, "little") + b"\0\xffsome.txt\0")
     assert decoder.eof and not decoder.unused_data, (seed, command)
     assert len(out) <= len(data) + 6 * (len(data) // 1024) + 12 * (count + 1) + around, (seed, command, len(out))
     runs[f"{format} {kind}"] += 1

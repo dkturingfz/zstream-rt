@@ -1,37 +1,48 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Stream {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.zencode.crate.needs {𝓁} as needs
-from Prim.Native.Nat use min
+from Prim.Native.Nat use min, suc, zero
 from Rattle.lemmas.specs.Base use
-    Bool, List, [], ap, ap₂, drop, eqb, false, inl, inr, length, length-append, lengths, refl, subst, subst₂, sym,
-    take, true, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+    Bool, List, [], ap, ap₂, append-nil, append_assoc, drop, drop-append-le, drop-drop, eqb, false, inl, inr,
+    get_elem?, length, length-append, length-drop, lengths, ltb, none-ne-some, refl, some, some-injective, subst,
+    subst₂, sym, take, take-append-drop, take-append-le, take-length, true, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≢◌,
+    ◌≤◌, ◌⊎◌
+from Rattle.lemmas.specs.Ops use ops
 from Rattle.lemmas.specs.Paste use paste
+from Rattle.format.specs.Bytes use little_endian
 use Rattle.zencode.specs as specs
 from Rattle.zdeflate.specs.State use
     Encoder as Body, Feeds as Body_feeds, Means as Body_means, Tells as Body_tells, counted
-from Rattle.zdeflate.specs.Fields use given_parts, put_before, put_there
+from Rattle.zdeflate.specs.Fields use put_before, put_there
 from Rattle.zdeflate.types use stream-Ask as Ask, stream-Progress as Progress, stream-Status as Status
 from Rattle.zencode.specs.Feeding use Going, closes, feeds, opens, sends, stops_on, stops_over, tells_done, tells_on
 from Rattle.zencode.types use Format, Sums
-from Rattle.zencode.specs.State use Means, Stops
+from Rattle.zencode.specs.State use Means, NoZero, Stops
 from Rattle.zinflate.specs.Buffer use length-paste
 
+length-none : (xs : List ℕ) → length xs ≡ 0 → xs ≡ []
+length-none [] is = refl
+length-none (x ∷ xs) is = absurd grind_qf
+
+drop_end : (n : ℕ) (xs : List ℕ) → n ≡ length xs → drop n xs ≡ []
+drop_end n xs is = length-none (drop n xs) (omega (length-drop n xs, is))
+
 -- Either all is handed out, or `out` is full.
-all_or_full : (edge : List ℕ) (sent made wrote len : ℕ)
-    → sent ≤ made
+all_or_full : (edge : List ℕ) (sent wrote len : ℕ)
+    → sent ≤ length edge
     → wrote ≤ len
-    → let n = min (made - sent) (len - wrote) in
-      (eqb (sent + n) made ≡ true) × (take (made - (sent + n)) (drop (sent + n) edge) ≡ [])
-      ⊎ (eqb (sent + n) made ≡ false) × (wrote + n ≡ len)
-all_or_full edge sent made wrote len inside room = go (eqb (sent + n) made) refl
+    → let n = min (length edge - sent) (len - wrote) in
+      (eqb (sent + n) (length edge) ≡ true) × (drop (sent + n) edge ≡ [])
+      ⊎ (eqb (sent + n) (length edge) ≡ false) × (wrote + n ≡ len)
+all_or_full edge sent wrote len inside room = go (eqb (sent + n) (length edge)) refl
   where
     n : ℕ
-    n = min (made - sent) (len - wrote)
+    n = min (length edge - sent) (len - wrote)
 
-    go : (b : Bool) → eqb (sent + n) made ≡ b
-        → (eqb (sent + n) made ≡ true) × (take (made - (sent + n)) (drop (sent + n) edge) ≡ [])
-          ⊎ (eqb (sent + n) made ≡ false) × (wrote + n ≡ len)
-    go true h = inl (h, ap (λ k. take k (drop (sent + n) edge)) {x = made - (sent + n)} {y = 0} (grind h))
+    go : (b : Bool) → eqb (sent + n) (length edge) ≡ b
+        → (eqb (sent + n) (length edge) ≡ true) × (drop (sent + n) edge ≡ [])
+          ⊎ (eqb (sent + n) (length edge) ≡ false) × (wrote + n ≡ len)
+    go true h = inl (h, drop_end (sent + n) edge (grind h))
     go false h = inr (h, grind (h, inside, room))
 
 pub impl-Encoder-send-returns-clause-sends : needs.impl-Encoder-send-returns-clause-sends-goal
@@ -41,17 +52,104 @@ impl-Encoder-send-returns-clause-sends known =
     let part = take n (drop f.sent f.edge) in
     let is : known.args.out.new ≡ paste known.args.wrote known.args.out.old part =
       grind_qf (known.split_at-2.ensures.front, known.split_at.ensures.rest) in
-    let few : (n ≤ f.made - f.sent) × (n ≤ length known.args.out.old - known.args.wrote) =
+    let few : (n ≤ length f.edge - f.sent) × (n ≤ length known.args.out.old - known.args.wrote) =
       omega (known.min-n.ensures.value, known.len.ensures.value) in
     let long : length part ≡ n = omega (lengths, few, known.invariant_of-self, known.ranges-fields_of-self) in
     let fits : known.args.wrote + n ≤ length known.args.out.old = omega (few, known.requires) in
     rw (known.end-self, f.is, is)
       (fits, length-paste known.args.wrote known.args.out.old part (omega (long, fits)), put_before _ _ _ n long fits,
-        given_parts f.edge f.sent f.made n (omega (few, known.invariant_of-self))
-          ∙ ap (λ l. l ++ take (f.made - (f.sent + n)) (drop (f.sent + n) f.edge)) (sym (put_there _ _ _ n long fits)),
+        sym (take-append-drop n (drop f.sent f.edge))
+          ∙ ap₂ (λ a b. a ++ b) (sym (put_there _ _ _ n long fits)) (drop-drop n f.sent f.edge),
         refl,
-        rw (known.min-n.ensures.value, known.len.ensures.value)
-          (all_or_full f.edge f.sent f.made known.args.wrote (length known.args.out.old) grind_qf known.requires))
+        rw (known.min-n.ensures.value, known.len.ensures.value, known.len-2.ensures.value, known.len-3.ensures.value)
+          (all_or_full f.edge f.sent known.args.wrote (length known.args.out.old) grind_qf known.requires))
+
+-- ---- `describe`
+
+no_zero : (name : List ℕ)
+    → ¬ ((i : ℕ) × (x : ℕ) × (get_elem? name i ≡ some x) × (eqb x 0 ≡ true))
+    → NoZero name
+unfolding NoZero
+no_zero [] none = tt
+no_zero (x ∷ xs) none = (λ is. none (0, x, refl, grind is), no_zero xs λ (i, y, at, is). none (suc i, y, at, is))
+
+has_zero : (name : List ℕ) (i x : ℕ) → get_elem? name i ≡ some x → eqb x 0 ≡ true → ¬ (NoZero name)
+unfolding NoZero
+has_zero [] i x at is = λ _. none-ne-some x at
+has_zero (y ∷ ys) zero x at is = λ ok. ok.0 (some-injective y x at ∙ grind is)
+has_zero (y ∷ ys) (suc i) x at is = λ ok. has_zero ys i x at is ok.1
+
+pub impl-Encoder-describe-returns-then-contains : needs.impl-Encoder-describe-returns-then-contains-goal
+impl-Encoder-describe-returns-then-contains known =
+    let (i, x, at, is) = known.contains.ensures.value.0 known.if-contains.is in
+    (known.end-self, has_zero known.args.name.now i x at (grind is))
+
+flags_are : (name : List ℕ) (b : Bool) (flags : ℕ)
+    → b ≡ ltb 0 (length name)
+    → (b ≡ true) × (flags ≡ 8) ⊎ (b ≡ false) × (flags ≡ 0)
+    → flags ≡ specs.flags name
+flags_are [] b flags is (inl h) = absurd (cc (is, h.0))
+flags_are [] b flags is (inr h) = h.1
+flags_are (_ ∷ _) b flags is (inl h) = h.1
+flags_are (_ ∷ _) b flags is (inr h) = absurd (grind (is, h.0))
+
+ended_is : (name start edge : List ℕ) (b : Bool)
+    → b ≡ ltb 0 (length name)
+    → (b ≡ true) × (edge ≡ (start ++ name) ++ [ 0 ]) ⊎ (b ≡ false) × (edge ≡ start)
+    → edge ≡ start ++ specs.ended name
+ended_is [] start edge b is (inl h) = absurd (cc (is, h.0))
+ended_is [] start edge b is (inr h) = h.1 ∙ sym (append-nil start)
+ended_is (x ∷ xs) start edge b is (inl h) = h.1 ∙ append_assoc start (x ∷ xs) [ 0 ]
+ended_is (x ∷ xs) start edge b is (inr h) = absurd (grind (is, h.0))
+
+pub impl-Encoder-describe-returns : needs.impl-Encoder-describe-returns-goal
+impl-Encoder-describe-returns known =
+    let f = known.fields_of-self in
+    let name = known.args.name.now in
+    let time = known.args.time in
+    let named = known.is_named.is ∙ ap (ltb 0) known.len.ensures.value in
+    let start = known.borrow-extend_from_bytes.new in
+    let edge = known.if-is_named-2.self-edge in
+    let flags = flags_are name known.is_named.result known.if-is_named.value named
+      (elim known.if-is_named.branch [
+        | inl way ↦ inl (way.if-is_named.is, way.value-is)
+        | inr way ↦ inr (way.if-is_named.is, way.value-is)
+      ]) in
+    let start_is : start ≡ [ 0x1f, 0x8b, 8, specs.flags name ] ++ (little_endian 4 time ++ [ 0, 255 ]) = grind ops in
+    let edge_is = ended_is name start edge known.is_named.result named
+      (elim known.if-is_named-2.branch [
+        | inl way ↦ inl (way.if-is_named-2.is,
+            way.self-edge-is ∙ way.push.ensures.value
+              ∙ ap (λ l. l ++ [ 0 ]) way.extend_from_bytes-then-is_named.ensures.value)
+        | inr way ↦ inr (way.if-is_named-2.is, way.self-edge-is)
+      ]) in
+    let all : edge ≡ specs.titled name time = edge_is ∙ ap (λ l. l ++ specs.ended name) start_is in
+    let long : take known.len-long.result edge ≡ edge =
+      ap (λ n. take n edge) known.len-long.ensures.value ∙ take-length edge in
+    let was : specs.wrapped f.format f.body f.sums f.edge f.long f.sent f.is_over ≡ specs.begin Format.Gzip =
+      sym f.is ∙ known.requires in
+    (known.end-self
+        ∙ ap₂ (λ head due. record {
+              format = f.format;
+              body = f.body;
+              sums = f.sums;
+              head = head;
+              due = due;
+              is_over = f.is_over;
+            })
+            (long ∙ all) all
+        ∙ ap (λ (e : specs.Wrapped). record {
+              format = e.format;
+              body = e.body;
+              sums = e.sums;
+              head = specs.titled name time;
+              due = specs.titled name time;
+              is_over = e.is_over;
+            }) was,
+      no_zero name λ (i, x, at, is). absurd (cc (known.contains.ensures.value.1 (i, x, at, grind is), known.if-contains.is)))
+
+drop_front : (xs ys : List ℕ) → drop (length xs) (xs ++ ys) ≡ ys
+drop_front xs ys = drop-append-le (length xs) xs ys omega ∙ ap (λ l. l ++ ys) (drop_end (length xs) xs refl)
 
 -- ---- `feed`
 
@@ -84,6 +182,7 @@ impl-Encoder-feed-returns-then-not-is_all known =
       tells = tt;
       held = known.send-first.ensures.held;
       format = g.format;
+      head = g.head;
     })
 
 pub impl-Encoder-feed-returns-then-is_over : needs.impl-Encoder-feed-returns-then-is_over-goal
@@ -104,6 +203,7 @@ impl-Encoder-feed-returns-then-is_over known =
         (all_out known.send-first.result.1 {out = known.args.out.old} known.if-not-is_all.is sent.5) over;
       held = known.send-first.ensures.held;
       format = g.format;
+      head = g.head;
     })
 
 -- the encoder once the body has taken and given
@@ -112,13 +212,15 @@ fed now next xs = record {
   format = now.format;
   body = next;
   sums = specs.added now.sums xs;
+  head = now.head;
   due = now.due;
   is_over = now.is_over;
 }
 
 -- when the trailer is to come
-abbrev ended : Format → Body → Sums → List ℕ → specs.Wrapped
-ended format body sums due = record { format = format; body = body; sums = sums; due = due; is_over = true }
+abbrev ended : Format → Body → Sums → (head due : List ℕ) → specs.Wrapped
+ended format body sums head due =
+    record { format = format; body = body; sums = sums; head = head; due = due; is_over = true }
 
 pub impl-Encoder-feed-returns-then-not-matches : needs.impl-Encoder-feed-returns-then-not-matches-goal
 impl-Encoder-feed-returns-then-not-matches known =
@@ -144,9 +246,9 @@ impl-Encoder-feed-returns-then-not-matches known =
       (known.split_at_mut.ensures.writes_back ∙ ap (λ l. front ++ l) known.end-value.1.0,
         known.end-value.0 ∙ known.split_at_mut.ensures.front, known.borrow-split_at_mut.length) in
     let fed_is : fed now next (take p.read input)
-        ≡ specs.wrapped f.format next known.borrow-update.new f.edge f.sent f.made f.is_over =
+        ≡ specs.wrapped f.format next known.borrow-update.new f.edge f.long f.sent f.is_over =
       ap (λ e. fed e next (take p.read input)) f.is
-      ∙ ap (λ sums. specs.wrapped f.format next sums f.edge f.sent f.made f.is_over)
+      ∙ ap (λ sums. specs.wrapped f.format next sums f.edge f.long f.sent f.is_over)
           (ap (specs.added f.sums) (sym known.split_at.ensures.front) ∙ sym known.update.ensures.value) in
     let g = feeds old now input out mid first (opens old now input out mid _ _ sent)
       next out' front back ask p none on parts call in
@@ -170,6 +272,7 @@ impl-Encoder-feed-returns-then-not-matches known =
       tells = tells_on (fed now next (take p.read input)) none on p.status isnt_done call.tells;
       held = (call.held, omega (ap length none));
       format = g.format;
+      head = g.head;
     }))
 
 pub impl-Encoder-feed-returns : needs.impl-Encoder-feed-returns-goal
@@ -196,9 +299,9 @@ impl-Encoder-feed-returns known =
       (known.split_at_mut.ensures.writes_back ∙ ap (λ l. front ++ l) known.end-value.1.0,
         known.end-value.0 ∙ known.split_at_mut.ensures.front, known.borrow-split_at_mut.length) in
     let fed_is : fed now next (take p.read input)
-        ≡ specs.wrapped f.format next known.borrow-update.new f.edge f.sent f.made f.is_over =
+        ≡ specs.wrapped f.format next known.borrow-update.new f.edge f.long f.sent f.is_over =
       ap (λ e. fed e next (take p.read input)) f.is
-      ∙ ap (λ sums. specs.wrapped f.format next sums f.edge f.sent f.made f.is_over)
+      ∙ ap (λ sums. specs.wrapped f.format next sums f.edge f.long f.sent f.is_over)
           (ap (specs.added f.sums) (sym known.split_at.ensures.front) ∙ sym known.update.ensures.value) in
     let g = feeds old now input out mid first (opens old now input out mid _ _ sent)
       next out' front back ask p none on parts call in
@@ -211,16 +314,20 @@ impl-Encoder-feed-returns known =
     let c = closes old e input out out' p.read (first + p.wrote) (counted p.status) g none on
       (subst (λ s. Body_tells s next) is_done call.tells) in
     let sums = known.borrow-trailer.new in
-    let edge = known.trailer-edge.result.0 in
-    let made = known.trailer-edge.result.1 in
-    let sums_is : e.sums ≡ sums = ap (λ e. e.sums) fed_is ∙ sym known.trailer-edge.ensures.same in
-    let closed = ended e.format next e.sums (specs.trailer e.sums) in
-    let closed_is : closed ≡ specs.wrapped f.format next sums edge 0 made true =
-      ap₂ (λ format sums. ended format next sums (specs.trailer sums)) (ap (λ e. e.format) f.is) sums_is
-      ∙ ap (ended f.format next sums)
-          (ap specs.trailer known.trailer-edge.ensures.same
-          ∙ sym known.trailer-edge.ensures.trailer.0
-          ∙ ap (λ k. take k edge) {x = made} {y = made - 0} omega) in
+    let edge = known.borrow-extend_from_bytes.new in
+    let tail = specs.trailer sums in
+    let sums_is : e.sums ≡ sums = ap (λ e. e.sums) fed_is ∙ sym known.trailer-tail.ensures.same in
+    let closed = ended e.format next e.sums e.head (specs.trailer e.sums) in
+    let edge_is : edge ≡ f.edge ++ tail =
+      known.extend_from_bytes.ensures.value
+      ∙ ap (λ l. f.edge ++ l)
+          (known.split_at-2.ensures.front ∙ known.trailer-tail.ensures.trailer.0
+            ∙ ap specs.trailer (sym known.trailer-tail.ensures.same)) in
+    let closed_is : closed ≡ specs.wrapped f.format next sums edge f.long known.len-sent.result true =
+      ap₂ (λ format sums. ended format next sums e.head (specs.trailer sums)) (ap (λ e. e.format) f.is) sums_is
+      ∙ ap₂ (ended f.format next sums)
+          (ap (λ e. e.head) f.is ∙ sym (ap (take f.long) edge_is ∙ take-append-le f.long f.edge tail grind_qf))
+          (sym (rw (known.len-sent.ensures.value, edge_is) (drop_front f.edge tail))) in
     let end = known.borrow-send-4.new in
     let last_out = known.borrow-send-3.new in
     let n = known.send-last.result.0 in
@@ -247,6 +354,7 @@ impl-Encoder-feed-returns known =
             tells = tells_done end (all_out is_all {out = out'} way.if-is_all.is last.5) (ap (λ e. e.is_over) last.4);
             held = known.send-last.ensures.held;
             format = whole.format;
+            head = whole.head;
           })
         | inr way ↦ subst (λ s. specs.Feeds old end input last_out ask (says s)) (sym way.value-is) (record {
             read = call.read;
@@ -261,5 +369,6 @@ impl-Encoder-feed-returns known =
             tells = tt;
             held = known.send-last.ensures.held;
             format = whole.format;
+            head = whole.head;
           })
       ])

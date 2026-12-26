@@ -10,7 +10,7 @@ use Rattle.zdeflate.specs.State as body
 from Rattle.zdeflate.types use stream-Ask as Ask, stream-Progress as Progress, stream-Status as Status
 from Rattle.zencode.specs.Formats use decodes, flushes as flushes_
 from Rattle.zencode.specs.State use
-    Decodes, Flushed, Means, Sends, Stands, Stops, Tells, Wrapped, added, ending, fresh, header, trailer
+    Decodes, Flushed, Means, Sends, Stands, Stops, Tells, Wrapped, added, ending, fresh, trailer
 from Rattle.zencode.types use Sums
 from native.List use take-add
 
@@ -18,6 +18,7 @@ from native.List use take-add
 pub record Going (old now : Wrapped) (input first out : List ℕ) (read wrote : ℕ) (count : ℕ → ℕ) : Type 0 where
   pub wrote_in : (wrote ≤ length first) × (length out ≡ length first)
   pub format : now.format ≡ old.format
+  pub head : now.head ≡ old.head
   pub keeps : (taken given : List ℕ) (flushes : ℕ)
       → Stands old taken given flushes
       → Stands now (taken ++ take read input) (given ++ take wrote out) (count flushes)
@@ -26,6 +27,7 @@ pub starts : (old : Wrapped) (input out : List ℕ) → Going old old input out 
 starts old input out = record {
   wrote_in = (omega, refl);
   format = refl;
+  head = refl;
   keeps = λ taken given flushes s.
       subst₂ (λ t g. Stands old t g flushes) (sym (append-nil taken)) (sym (append-nil given)) s;
 }
@@ -45,6 +47,7 @@ mod _ (old now : Wrapped) (input first out : List ℕ) (read wrote : ℕ) (count
   sends next out' n is_all (fits, long, before, due, same, _) = record {
     wrote_in = (omega (fits, g.wrote_in.1), long ∙ g.wrote_in.1);
     format = ap (λ e. e.format) same ∙ g.format;
+    head = ap (λ e. e.head) same ∙ g.head;
     keeps = λ taken given flushes s.
         let was = g.keeps taken given flushes s in
         let xs = take n (drop wrote out') in
@@ -54,6 +57,7 @@ mod _ (old now : Wrapped) (input first out : List ℕ) (read wrote : ℕ) (count
         subst₂ (λ e g. Stands e (taken ++ take read input) g (count flushes)) (sym same) all (record {
           inner = was.inner;
           stands = was.stands;
+          head = was.head;
           all = append_assoc (given ++ take wrote out) xs next.due
             ∙ ap (λ l. (given ++ take wrote out) ++ l) (sym due) ∙ was.all;
           sums = was.sums;
@@ -74,6 +78,7 @@ pub feeds : (old now : Wrapped) (input first out : List ℕ) (wrote : ℕ)
           format = now.format;
           body = next;
           sums = added now.sums (take p.read input);
+          head = now.head;
           due = now.due;
           is_over = now.is_over;
         })
@@ -82,6 +87,7 @@ feeds old now input first out wrote g next out' front back ask p none on (is, fr
   wrote_in = (omega (f.wrote, front_long, ap length is, length-append front back, long, g.wrote_in),
     long ∙ g.wrote_in.1);
   format = g.format;
+  head = g.head;
   keeps = λ taken given flushes s.
       let was = g.keeps taken given flushes s in
       let xs = take p.read input in
@@ -91,7 +97,7 @@ feeds old now input first out wrote g next out' front back ask p none on (is, fr
         (subst (λ l. body.Stands now.body l was.inner flushes) t was.stands) in
       let all : given ++ take (wrote + p.wrote) out' ≡ (given ++ take wrote out) ++ ys =
         ap (λ l. given ++ l) (ap (take (wrote + p.wrote)) is ∙ parts) ∙ sym (append_assoc given (take wrote out) ys) in
-      let h = header now.format in
+      let h = now.head in
       let end = λ (sums : Sums). ending now.is_over sums in
       let no_end : (sums : Sums) → end sums ≡ [] = λ sums. ap (λ b. ending b sums) on in
       let before : given ++ take wrote out ≡ h ++ was.inner =
@@ -100,6 +106,7 @@ feeds old now input first out wrote g next out' front back ask p none on (is, fr
       record {
         inner = was.inner ++ ys;
         stands = stands;
+        head = was.head;
         all =
           ap₂ (λ a b. a ++ b) all none ∙ append-nil _
           ∙ ap (λ l. l ++ ys) before ∙ append_assoc h was.inner ys
@@ -125,18 +132,27 @@ pub closes : (old now : Wrapped) (input first out : List ℕ) (read wrote : ℕ)
     → now.is_over ≡ false
     → body.Tells Status.Done now.body
     → Going old
-        (record { format = now.format; body = now.body; sums = now.sums; due = trailer now.sums; is_over = true })
+        (record {
+          format = now.format;
+          body = now.body;
+          sums = now.sums;
+          head = now.head;
+          due = trailer now.sums;
+          is_over = true;
+        })
         input first out read wrote count
 closes old now input first out read wrote count g none on tells = record {
   wrote_in = g.wrote_in;
   format = g.format;
+  head = g.head;
   keeps = λ taken given flushes s.
       let was = g.keeps taken given flushes s in
       let so_far = given ++ take wrote out in
-      let h = header now.format in
+      let h = now.head in
       record {
         inner = was.inner;
         stands = was.stands;
+        head = was.head;
         all =
           ap (λ l. l ++ trailer now.sums)
             (sym (append-nil so_far) ∙ ap (λ l. so_far ++ l) (sym none) ∙ was.all
@@ -153,8 +169,8 @@ pub tells_done : (e : Wrapped) → e.due ≡ [] → e.is_over ≡ true → Tells
 tells_done e none over taken given flushes s =
     subst (Decodes e.format taken)
       (sym (sym (append-nil given) ∙ ap (λ l. given ++ l) (sym none) ∙ s.all
-        ∙ ap₂ (λ b sums. header e.format ++ (s.inner ++ ending b sums)) over s.sums))
-      (decodes e.format taken s.inner (s.whole over))
+        ∙ ap₂ (λ b sums. e.head ++ (s.inner ++ ending b sums)) over s.sums))
+      (decodes e.format e.head taken s.inner s.head (s.whole over))
 
 pub tells_flushed : (e : Wrapped)
     → e.due ≡ []
@@ -164,9 +180,9 @@ pub tells_flushed : (e : Wrapped)
 tells_flushed e none on tells taken given flushes s =
     subst (λ l. Flushed e.format l taken)
       (sym (sym (append-nil given) ∙ ap (λ l. given ++ l) (sym none) ∙ s.all
-        ∙ ap (λ b. header e.format ++ (s.inner ++ ending b e.sums)) on
-        ∙ ap (λ l. header e.format ++ l) (append-nil s.inner)))
-      (flushes_ e.format taken s.inner (tells taken s.inner flushes s.stands))
+        ∙ ap (λ b. e.head ++ (s.inner ++ ending b e.sums)) on
+        ∙ ap (λ l. e.head ++ l) (append-nil s.inner)))
+      (flushes_ e.format e.head taken s.inner s.head (tells taken s.inner flushes s.stands))
 
 -- the first step of a call
 pub opens : (old next : Wrapped) (input out out' : List ℕ) (n : ℕ) (is_all : Bool)

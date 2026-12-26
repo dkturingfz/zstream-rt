@@ -14,6 +14,19 @@ pub fn whole(format: Format, level: u8, input: &[u8], out: &mut [u8]) -> Option<
     if let Status::Done = part.status { Some(part.wrote) } else { None }
 }
 
+/// Encodes a file as a gzip member with its name and time. Gives how long that is, or `None` if the name has a zero byte or
+/// `out` has no room.
+pub fn file(name: &[u8], time: u32, level: u8, input: &[u8], out: &mut [u8]) -> Option<usize>
+    ensures { specs.Files name.now time input.now out.new result }
+{
+    let mut encoder = Encoder::new(Format::Gzip, level);
+    if !encoder.describe(name, time) {
+        return None;
+    }
+    let part = encoder.feed(input, out, Ask::End);
+    if let Status::Done = part.status { Some(part.wrote) } else { None }
+}
+
 /// Encodes a message such that its receiver can decode it at once. Gives how long the packet is, or `None` if `out` has no
 /// room for it and `encoder` can't send any more messages this way.
 pub fn send(encoder: &mut Encoder, message: &[u8], out: &mut [u8]) -> Option<usize>

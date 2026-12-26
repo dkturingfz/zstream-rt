@@ -8,7 +8,7 @@ from Rattle.crc32.specs use ones, run
 from Rattle.format.specs.Bytes use big_endian, little_endian
 from Rattle.format.specs.Zlib use stream
 use Rattle.gunzip.specs as gz
-from Rattle.gunzip.specs.Reference use gunzip, member
+from Rattle.gunzip.specs.Reference use gunzip, header as gzip_header, member
 use Rattle.unzlib.specs as zz
 use Rattle.zdeflate.specs.State as body
 from Rattle.zdeflate.types use stream-Ask as Ask, stream-Progress as Progress, stream-Status as Status
@@ -16,7 +16,7 @@ from Rattle.zencode.types use Format, Sums
 from native.List use drop, length, take
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use ◌⊎◌
+from std.Logic use ◌≢◌, ◌⊎◌
 from std.Option use some
 from std.Path use ◌≡◌
 
@@ -25,6 +25,24 @@ from std.Path use ◌≡◌
 abbrev pub header : Format → List ℕ
 header Format.Gzip = [ 0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255 ]
 header Format.Zlib = [ 0x78, 0x9c ]
+
+-- ---- a header with a name and a time
+
+-- A name ends at its first zero byte, so it can't have one.
+unfoldable pub NoZero : List ℕ → Type 0
+NoZero [] = Unit {0}
+NoZero (x ∷ xs) = (x ≢ 0) × NoZero xs
+
+abbrev pub flags : (name : List ℕ) → ℕ
+flags [] = 0
+flags (_ ∷ _) = 8
+
+abbrev pub ended : (name : List ℕ) → List ℕ
+ended [] = []
+ended (x ∷ xs) = (x ∷ xs) ++ [ 0 ]
+
+abbrev pub titled : (name : List ℕ) (time : ℕ) → List ℕ
+titled name time = [ 0x1f, 0x8b, 8, flags name ] ++ (little_endian 4 time ++ ([ 0, 255 ] ++ ended name))
 
 abbrev pub fresh : Format → Sums
 fresh Format.Gzip = Sums.Gzip ones 0
@@ -47,6 +65,8 @@ pub record Wrapped : Type 0 where
   -- the encoder of what is between header and trailer
   pub body : body.Encoder
   pub sums : Sums
+  -- the whole header
+  pub head : List ℕ
   -- the bytes of the header or the trailer that were not given
   pub due : List ℕ
   -- whether the body is over
@@ -54,18 +74,42 @@ pub record Wrapped : Type 0 where
 
 abbrev pub begin : Format → Wrapped
 begin format =
-    record { format = format; body = body.begin; sums = fresh format; due = header format; is_over = false }
+    record {
+      format = format;
+      body = body.begin;
+      sums = fresh format;
+      head = header format;
+      due = header format;
+      is_over = false;
+    }
+
+-- the same for gzip with another header
+abbrev pub described : (name : List ℕ) (time : ℕ) → Wrapped
+described name time = record {
+  format = Format.Gzip;
+  body = body.begin;
+  sums = fresh Format.Gzip;
+  head = titled name time;
+  due = titled name time;
+  is_over = false;
+}
+
+-- The contract of `describe`
+abbrev pub Describes : (old new : Wrapped) (name : List ℕ) (time : ℕ) → Bool → Type 0
+Describes old new name time true = (new ≡ described name time) × NoZero name
+Describes old new name time false = (new ≡ old) × ¬ (NoZero name)
 
 -- `More` if there is nothing left to do of an earlier `Flush`, and the stream isn't ended
 abbrev pub begun : Wrapped → Ask
 begun e = e.body.begun
 
-abbrev pub wrapped : Format → body.Encoder → Sums → (edge : List ℕ) (sent made : ℕ) (is_over : Bool) → Wrapped
-wrapped format body sums edge sent made is_over = record {
+abbrev pub wrapped : Format → body.Encoder → Sums → (edge : List ℕ) (long sent : ℕ) (is_over : Bool) → Wrapped
+wrapped format body sums edge long sent is_over = record {
   format = format;
   body = body;
   sums = sums;
-  due = take (made - sent) (drop sent edge);
+  head = take long edge;
+  due = drop sent edge;
   is_over = is_over;
 }
 
@@ -77,11 +121,17 @@ abbrev pub ending : Bool → Sums → List ℕ
 ending true sums = trailer sums
 ending false sums = []
 
+-- The reference reads all of the header, and goes on with what comes after it.
+abbrev pub IsHead : Format → List ℕ → Type 0
+IsHead Format.Gzip head = (more : List ℕ) → gzip_header (head ++ more) ≡ some (tt, more)
+IsHead Format.Zlib head = head ≡ header Format.Zlib
+
 pub record Stands (e : Wrapped) (taken given : List ℕ) (flushes : ℕ) : Type 0 where
   -- what the body gave
   pub inner : List ℕ
   pub stands : body.Stands e.body taken inner flushes
-  pub all : given ++ e.due ≡ header e.format ++ (inner ++ ending e.is_over e.sums)
+  pub head : IsHead e.format e.head
+  pub all : given ++ e.due ≡ e.head ++ (inner ++ ending e.is_over e.sums)
   pub sums : e.sums ≡ added (fresh e.format) taken
   pub whole : e.is_over ≡ true → Deflates taken inner
 
@@ -130,8 +180,9 @@ pub record Feeds (old new : Wrapped) (input out : List ℕ) (ask : Ask) (p : Pro
       → Stands new (taken ++ take p.read input) (given ++ take p.wrote out) (body.counted p.status flushes)
   pub stops : Stops old.body.begun new.body.begun (length input) (length out) ask p
   pub tells : Tells p.status new
-  pub held : Held new.body × (length new.due ≤ 10)
+  pub held : Held new.body × (length new.due ≤ length new.head + 8)
   pub format : new.format ≡ old.format
+  pub head : new.head ≡ old.head
 
 -- ---- the step of `feed` that isn't the body's
 
@@ -141,5 +192,13 @@ Sends old new out out' wrote n is_all =
     × (length out' ≡ length out)
     × (take wrote out' ≡ take wrote out)
     × (old.due ≡ take n (drop wrote out') ++ new.due)
-    × (new ≡ record { format = old.format; body = old.body; sums = old.sums; due = new.due; is_over = old.is_over })
+    × (new
+      ≡ record {
+          format = old.format;
+          body = old.body;
+          sums = old.sums;
+          head = old.head;
+          due = new.due;
+          is_over = old.is_over;
+        })
     × ((is_all ≡ true) × (new.due ≡ []) ⊎ (is_all ≡ false) × (wrote + n ≡ length out))

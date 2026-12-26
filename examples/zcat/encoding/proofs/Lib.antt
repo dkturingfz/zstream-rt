@@ -3,23 +3,47 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 mod Calls
 
-from Rattle.encoding.crate.needs use send-needs, whole-needs
+from Rattle.encoding.crate.needs use file-needs, send-needs, whole-needs
 from Rattle.encoding.crate.proofs.Calls use done, no_room, not_sent, sent
+from Rattle.zencode.specs use begins, describes
 from std.Logic use inl, inr
+from std.Path use refl
 
 pub whole {𝓁} : whole-needs {𝓁}
 whole = record {
   returns = λ known.
       let feeds = rw known.new-encoder.ensures.value at known.feed-part.ensures.value in
+      let starts = begins known.args.format in
       let stops = feeds.stops in
       rw known.end-out (elim known.after-match-status.branch [
-        | inl way ↦ rw way.value-is (done feeds way.in-Done.is)
+        | inl way ↦ rw way.value-is (done starts refl feeds way.in-Done.is)
         | inr way ↦ rw way.value-is (elim way.in_default.is [
             | inl h ↦ absurd (let s = rw h.is at stops in grind_qf)
-            | inr (inl h) ↦ no_room feeds h.is
+            | inr (inl h) ↦ no_room starts refl feeds h.is
             | inr (inr h) ↦ absurd (let s = rw h.is at stops in grind_qf)
           ])
       ]);
+}
+
+pub file {𝓁} : file-needs {𝓁}
+file = record {
+  describe-requires = λ known. known.new-encoder.ensures.value;
+  returns-then-not-describe = λ known.
+      let (_, has_zero) = rw known.if-not-describe.is at known.describe.ensures.value in
+      inr (refl, has_zero);
+  returns = λ known.
+      let (is, no_zero) = rw known.if-not-describe.is at known.describe.ensures.value in
+      let feeds = rw is at known.feed-part.ensures.value in
+      let starts = describes known.args.name.now known.args.time no_zero in
+      let stops = feeds.stops in
+      rw known.end-out (inl (elim known.after-match-status.branch [
+        | inl way ↦ rw way.value-is (done starts refl feeds way.in-Done.is)
+        | inr way ↦ rw way.value-is (elim way.in_default.is [
+            | inl h ↦ absurd (let s = rw h.is at stops in grind_qf)
+            | inr (inl h) ↦ no_room starts refl feeds h.is
+            | inr (inr h) ↦ absurd (let s = rw h.is at stops in grind_qf)
+          ])
+      ]));
 }
 
 pub send {𝓁} : send-needs {𝓁}

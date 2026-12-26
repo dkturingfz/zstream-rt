@@ -1,6 +1,6 @@
 //! An encoder of the gzip (RFC 1952) and the zlib format (RFC 1950) that takes its input and gives its output in parts.
 //!
-//! It writes one gzip member or one zlib stream: a header that is always the same, what `Deflate` gives, and a trailer.
+//! It writes one gzip member or one zlib stream: a header, what `Deflate` gives, and a trailer.
 //! In contracts an `Encoder` stands for what it may have taken and given so far, as `Deflate` does. After `Done`, the
 //! reference decoder gives back what it took.
 
@@ -17,7 +17,7 @@ pub use zdeflate::{Ask, Progress, Status};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
-    /// It names no file, time or system.
+    /// It names no system, and a file and a time only after `describe`.
     Gzip,
     Zlib,
 }
@@ -30,20 +30,21 @@ pub(crate) enum Sums {
     Zlib(Adler32),
 }
 
-/// The most bytes of a header or of a trailer
-const EDGE: usize = 10;
+/// The most bytes of a trailer
+const TAIL: usize = 8;
 
 #[derive(Drop)]
 pub struct Encoder {
     format: Format,
     body: Deflate,
     sums: Sums,
-    // The header, or once the body is over the trailer. The bytes from `sent` to `made` are to be handed out.
-    edge: [u8; EDGE],
+    // The header, which has `long` bytes, and once the body is over the trailer. Those from `sent` on are to be handed out.
+    edge: Vec<u8>,
+    long: usize,
     sent: usize,
-    made: usize,
     is_over: bool,
-    ghost places: { (sent ≤ made) × (made ≤ types.EDGE) },
+    ghost places: { (sent ≤ length edge) × (long ≤ length edge) × (length edge ≤ long + types.TAIL) },
+    ghost alone: { is_over ≡ false → length edge ≡ long },
     ghost over: { is_over ≡ true → body.begun ≡ specs.Ask.End },
     ghost held: { specs.Held body },
 }
@@ -51,7 +52,7 @@ pub struct Encoder {
 impl Model for Encoder {
     ghost Value = { specs.Wrapped };
     ghost Encoder = {
-        λ format body sums edge sent made is_over. specs.wrapped format body sums edge sent made is_over
+        λ format body sums edge long sent is_over. specs.wrapped format body sums edge long sent is_over
     };
 }
 
@@ -61,19 +62,45 @@ impl Encoder {
     pub fn new(format: Format, level: u8) -> Encoder
         ensures { result ≡ specs.begin format }
     {
-        let (edge, made) = header(format);
-        Encoder { format, body: Deflate::new(level), sums: Sums::new(format), edge, sent: 0, made, is_over: false }
+        let mut edge = Vec::with_capacity(18);
+        put_header(&mut edge, format);
+        let long = edge.len();
+        Encoder { format, body: Deflate::new(level), sums: Sums::new(format), edge, long, sent: 0, is_over: false }
     }
 
-    /// Starts a new stream of the same format, in the same memory.
+    /// Starts a new stream of the same format, in the same memory. The header is again as from `new`.
     pub fn reset(&mut self)
         ensures { self.new ≡ specs.begin self.old.format }
     {
         self.body.reset();
         self.sums = Sums::new(self.format);
-        (self.edge, self.made) = header(self.format);
+        put_header(&mut self.edge, self.format);
+        self.long = self.edge.len();
         self.sent = 0;
         self.is_over = false;
+    }
+
+    /// Puts a file's name and the time of its last change into the header of a gzip member, before the first `feed`. The
+    /// name should be in Latin-1 and without folders, and an empty one is left out. The time is in seconds since 1970, and
+    /// 0 stands for none. If the name has a zero byte, which would end it, this changes nothing and returns `false`.
+    pub fn describe(&mut self, name: &[u8], time: u32) -> bool
+        requires { self.old ≡ specs.begin types.Format.Gzip }
+        ensures { specs.Describes self.old self.new name.now time result }
+    {
+        if name.contains(&0) {
+            return false;
+        }
+        let [a, b, c, d] = time.to_le_bytes();
+        let is_named = name.len() > 0;
+        self.edge.clear();
+        self.edge.extend_from_bytes(&[0x1f, 0x8b, 8, if is_named { 8 } else { 0 }, a, b, c, d, 0, 255]);
+        if is_named {
+            self.edge.extend_from_bytes(name);
+            self.edge.push(0);
+        }
+        self.long = self.edge.len();
+        self.sent = 0;
+        true
     }
 
     /// Goes on with the next bytes of the input, until these or the room in `out` run out, and then does what
@@ -95,8 +122,9 @@ impl Encoder {
         if !matches!(part.status, Status::Done) {
             return Progress { read, wrote, status: part.status };
         }
-        (self.edge, self.made) = self.sums.trailer();
-        self.sent = 0;
+        let (tail, len) = self.sums.trailer();
+        self.sent = self.edge.len();
+        self.edge.extend_from_bytes(tail.split_at(len).0);
         self.is_over = true;
         let (last, is_all) = self.send(out, wrote);
         Progress { read, wrote: wrote + last, status: if is_all { Status::Done } else { Status::NeedOutput } }
@@ -107,24 +135,25 @@ impl Encoder {
     fn send(&mut self, out: &mut [u8], wrote: usize) -> (usize, bool)
         requires { wrote ≤ length out.old }
         ensures sends { specs.Sends self.old self.new out.old out.new wrote result.0 result.1 }
-        ensures held { specs.Held self.new.body × (length self.new.due ≤ types.EDGE) }
+        ensures held { specs.Held self.new.body × (length self.new.due ≤ length self.new.head + types.TAIL) }
     {
-        let n = (self.made - self.sent).min(out.len() - wrote);
+        let n = (self.edge.len() - self.sent).min(out.len() - wrote);
         put(out, wrote, self.edge.split_at(self.sent).1.split_at(n).0);
         self.sent += n;
-        (n, self.sent == self.made)
+        (n, self.sent == self.edge.len())
     }
 }
 
-/// The header, and how long it is
-fn header(format: Format) -> ([u8; EDGE], usize)
-    ensures { (take result.1 result.0 ≡ specs.header format) × (result.1 ≤ types.EDGE) }
+/// Makes `edge` the header.
+fn put_header(edge: &mut Vec<u8>, format: Format)
+    ensures { edge.new ≡ specs.header format }
 {
+    edge.clear();
     match format {
         // No flags and no time, and an unknown system
-        Format::Gzip => ([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255], 10),
+        Format::Gzip => edge.extend_from_bytes(&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255]),
         // A window of 32 KiB
-        Format::Zlib => ([0x78, 0x9c, 0, 0, 0, 0, 0, 0, 0, 0], 2),
+        Format::Zlib => edge.extend_from_bytes(&[0x78, 0x9c]),
     }
 }
 
@@ -151,18 +180,18 @@ impl Sums {
     }
 
     /// The trailer, and how long it is
-    fn trailer(&mut self) -> ([u8; EDGE], usize)
+    fn trailer(&mut self) -> ([u8; TAIL], usize)
         ensures same { self.new ≡ self.old }
-        ensures trailer { (take result.1 result.0 ≡ specs.trailer self.old) × (result.1 ≤ types.EDGE) }
+        ensures trailer { (take result.1 result.0 ≡ specs.trailer self.old) × (result.1 ≤ types.TAIL) }
     {
         match self {
             Sums::Gzip(crc, len) => {
                 let ([a, b, c, d], [e, f, g, h]) = (crc.value().to_le_bytes(), len.to_le_bytes());
-                ([a, b, c, d, e, f, g, h, 0, 0], 8)
+                ([a, b, c, d, e, f, g, h], 8)
             }
             Sums::Zlib(sums) => {
                 let [a, b, c, d] = sums.value().to_be_bytes();
-                ([a, b, c, d, 0, 0, 0, 0, 0, 0], 4)
+                ([a, b, c, d, 0, 0, 0, 0], 4)
             }
         }
     }

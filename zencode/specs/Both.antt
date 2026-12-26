@@ -15,37 +15,61 @@ from Rattle.unzlib.specs.State use Waiting as Unzlib_waits
 use Rattle.zdeflate.specs.Both as body
 use Rattle.zdeflate.specs.Moves as moves
 from Rattle.zdeflate.specs.State use most
-from Rattle.zencode.specs.State use Decodes, Flushed, Stands, Wrapped, added, begin, ending, fresh, header
+from Rattle.zencode.specs.Formats use is_head, is_titled
+from Rattle.zencode.specs.State use
+    Decodes, Flushed, NoZero, Stands, Wrapped, added, begin, described, ending, fresh
 from Rattle.zencode.types use Format, Sums
 from Rattle.zinflate.specs use prepend
 
--- the bytes of the header and the trailer
-abbrev pub around : Format → ℕ
-around Format.Gzip = 18
-around Format.Zlib = 6
+abbrev tail : Format → ℕ
+tail Format.Gzip = 8
+tail Format.Zlib = 4
+
+-- the bytes of the header and the trailer, for a new encoder 18 or 6
+abbrev pub around : Wrapped → ℕ
+around e = length e.head + tail e.format
 
 -- Of a new encoder. With `keeps` of each `feed`, this gives `Stands` for any later one.
 pub begins : (format : Format) → Stands (begin format) [] [] 0
 begins Format.Gzip = record {
   inner = [];
   stands = moves.begins;
+  head = is_head Format.Gzip;
   all = refl;
   sums = ap (λ crc. Sums.Gzip crc 0) (sym (run-none ones));
   whole = λ is. absurd grind_qf;
 }
-begins Format.Zlib = record { inner = []; stands = moves.begins; all = refl; sums = refl; whole = λ is. absurd grind_qf }
+begins Format.Zlib = record {
+  inner = [];
+  stands = moves.begins;
+  head = is_head Format.Zlib;
+  all = refl;
+  sums = refl;
+  whole = λ is. absurd grind_qf;
+}
+
+-- The same after `describe`
+pub describes : (name : List ℕ) (time : ℕ) → NoZero name → Stands (described name time) [] [] 0
+describes name time ok = record {
+  inner = [];
+  stands = moves.begins;
+  head = is_titled name time ok;
+  all = sym (append-nil _);
+  sums = (begins Format.Gzip).sums;
+  whole = λ is. absurd grind_qf;
+}
 
 -- At any time, so a caller whose `out` isn't empty gets to the end.
 pub never_more : (e : Wrapped) (taken given : List ℕ) (flushes : ℕ)
     → Stands e taken given flushes
-    → length given ≤ most (length taken) flushes + around e.format
+    → length given ≤ most (length taken) flushes + around e
 never_more e taken given flushes s =
     omega (length-append given e.due, ap length s.all,
-      length-append (header e.format) (s.inner ++ ending e.is_over e.sums),
+      length-append e.head (s.inner ++ ending e.is_over e.sums),
       length-append s.inner (ending e.is_over e.sums), ap (λ sums. length (ending e.is_over sums)) s.sums,
       edges e.format e.is_over, body.never_more e.body taken s.inner flushes s.stands)
   where
-    edges : (f : Format) (b : Bool) → length (header f) + length (ending b (added (fresh f) taken)) ≤ around f
+    edges : (f : Format) (b : Bool) → length (ending b (added (fresh f) taken)) ≤ tail f
     edges Format.Gzip true = omega
     edges Format.Gzip false = omega
     edges Format.Zlib true = omega

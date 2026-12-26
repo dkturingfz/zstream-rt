@@ -80,8 +80,11 @@ flush. The contract doesn't say that the output is small, or that it is the same
 `//zencode` puts a header before this and a checksum after it, for `Format::Gzip` or `Format::Zlib`. Its contract, in
 `zencode/specs/State.antt`, is the same with the references of these formats: after `Done`, `given` is one gzip member or
 one zlib stream with the content `taken`, and it is at most 18 or 6 bytes longer than above. `zencode/specs/Both.antt` proves that
-`//gunzip` and `//unzlib` give back what it took. The header is always the same. That of gzip has no name, no time and no
-comment, and says that the system is unknown. For a file of many members, take an encoder for each, or `reset` it.
+`//gunzip` and `//unzlib` give back what it took. The header of gzip has no
+comment, and says that the system is unknown. It has a file's name and the time of its last change if
+`describe(name, time)` is called before the first `feed`, and is that much longer. The proof is that a decoder reads past them;
+`titled` says which bytes they are. `describe` refuses a name with a zero byte, which the format can't hold. For a file of
+many members, take an encoder for each, or `reset` it.
 
 It fills a buffer of 160 KiB, writes blocks for what is new in it, and keeps at least the last 32 KiB for matches. How it
 finds matches and chooses blocks is from the encoder of Rattle's `examples/zlib`, which takes its whole input at once. Being
@@ -163,9 +166,9 @@ two parts, and proves that the result is the reference's for both together.
 `messages` receives messages from a sender that flushes after each. It proves that a call gives the message whole as soon
 as its bytes are there, unless `out` has no room for it and a byte more.
 
-`encoding` does the reverse with `//zencode`. One function encodes a whole input, and the other sends a message and flushes. It
-proves that the references decode the result to what went in, and that an `out` of one byte more than the bound always has
-room. Start such a proof with `begins`, and take `keeps` of `Feeds` for each call.
+`encoding` does the reverse with `//zencode`. One function encodes a whole input, one a file with its name and time,
+and one sends a message and flushes. It proves that the references decode the result to what went in, and that an `out` of
+one byte more than the bound always has room. Start such a proof with `begins` or `describes`, and take `keeps` of `Feeds` for each call.
 
 In that folder:
 
@@ -183,7 +186,7 @@ From version 0.1.0 on, these stay as they are, or a new version says what change
 | `//zinflate` | `Inflate`: `new`, `reset`, `feed`. `Status`, `Progress` | `prepend`, `Moves.prepend_twice`, `Stops`, `Leaves`, `Local`, `Drains`, and those of flushing |
 | `//crc32` | `Crc32`: `new`, `update`, `value` | `ones`, `run`, `run-append`, `crc32` |
 | `//adler32` | `Adler32`: `new`, `update`, `value` | `start`, `run`, `run-append`, `value`, `value_is` |
-| `//zencode` | `Encoder`: `new`, `reset`, `feed`. `Format`, `Ask`, `Status`, `Progress` | `Wrapped` with its `format`, `begin`, `begun`, `Stands`, `Feeds`, `Stops`, `Tells`, `Decodes`, `Flushed`, `most`, `around`, and the proofs `begins`, `never_more`, `gzip_round_trip`, `gzip_message`, `zlib_round_trip`, `zlib_message` |
+| `//zencode` | `Encoder`: `new`, `reset`, `describe`, `feed`. `Format`, `Ask`, `Status`, `Progress` | `Wrapped` with its `format` and `head`, `begin`, `described`, `begun`, `titled`, `NoZero`, `Describes`, `Stands`, `Feeds`, `Stops`, `Tells`, `Decodes`, `Flushed`, `most`, `around`, and the proofs `begins`, `describes`, `never_more`, `gzip_round_trip`, `gzip_message`, `zlib_round_trip`, `zlib_message` |
 
 The names in contracts are those of each library's `specs`. Those of flushing, since version 0.1.1, are `Flushed`, `Arrives`
 and `Follows`, and the proofs of the last two, `arrives` and `follows`. A contract may promise more in a later version, but not less.
@@ -198,7 +201,7 @@ code that names the types for `//unzlib` has to take them from there. What is ac
 
 All else may change at any time, even where the language lets you name it:
 
-- `//zdeflate`, `//symbols` and `//blocks`, which are there for the other libraries, and the fields of `Wrapped` but `format`
+- `//zdeflate`, `//symbols` and `//blocks`, which are there for the other libraries, and the other fields of `Wrapped`
 - The programs `//unpack`, `//pack`, `//bench/rattle` and `//bench/encode`
 - `State` and `Mode` of `//gunzip` and `//unzlib`, and all other `specs` and `proofs`. `Drains` rests on some of these:
   that no output is held back stays, but not how it is put.
@@ -242,7 +245,7 @@ streams are zlib's own and ones that no compressor writes, whole or damaged, and
     bazel build //unpack
     python3 unpack/differential.py bazel-bin/unpack/unpack gzip 1 60
 
-Those of `//pack` give random data to it, for any of the three formats, in parts of random sizes and with flushes, and zlib
+Those of `//pack` give random data to it, for any of the three formats, and gzip with a name, in parts of random sizes and with flushes, and zlib
 has to give it back:
 
     bazel build //pack
