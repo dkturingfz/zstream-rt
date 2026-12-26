@@ -132,10 +132,10 @@ of memory at level 1, 1.6 MiB at level 6 and 2.1 MiB at level 10, all in all.
 Put this in your `MODULE.bazel`, with the path of your own checkout of Rattle, its compiler built
 ([Building](#building) says which commit):
 
-    bazel_dep(name = "zstream", version = "0.2.0")
+    bazel_dep(name = "zstream", version = "0.3.0")
     git_override(
         module_name = "zstream",
-        commit = "43f6da7820ad643375addd8788ff99acb050eb13",  # v0.2.0
+        commit = "bc7179e531389a80b60001a9ca89521b3cf1d89a",  # v0.3.0
         remote = "https://github.com/dkturingfz/zstream-rt.git",
     )
 
