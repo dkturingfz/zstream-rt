@@ -110,6 +110,7 @@ files together, median of 7 runs on the machine above:
 | zlib-rs, native | 7 | 100.0% | 61 |
 | zlib-rs, native | 8 | 99.7% | 35 |
 | zlib-rs, native | 9 | 99.0% | 39 |
+| zstream | 1 | 123.8% | 359 |
 | zstream | 6 | 99.3% | 188 |
 | zstream | 7 | 98.4% | 170 |
 | zstream | 8 | 96.9% | 123 |
@@ -117,29 +118,32 @@ files together, median of 7 runs on the machine above:
 | zstream | 10 | 95.8% | 67 |
 
 On these files zstream at level 6 is faster than zlib-rs at any level but 1, and its output is smaller than at any but
-9. At level 7 it is smaller than all of them. For level 1 there is no match here: it is 1.7 times as fast as
-zstream's fastest, for 48% more bytes. The other build of zlib-rs was tried at level 6, and is as fast as the native one.
+9. At level 7 it is smaller than all of them. At level 1 it is smaller than zlib-rs at level 1 on each file, by 16% in the
+mean, and 1.1 times as fast: 1.4 times on machine code, but 0.9 times on the XML. On twelve other files, of as many kinds, it
+was 19% smaller and 1.2 times as fast, and the slowest was CSS, at 0.87 times. The other build of
+zlib-rs was tried at level 6, and is as fast as the native one.
 
 16 MiB that don't compress, and 16 MiB of nothing but repeats, as MB/s and the size next to the input:
 
-| File | zlib 6 | zlib-rs 1, native | zlib-rs 6, native | zlib-rs 9, native | zstream 6 | zstream 10 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| random | 55, 100.03% | 107, 105.47% | 55, 100.03% | 53, 100.03% | 419, 100.01% | 260, 100.01% |
-| repeat | 437, 0.24% | 4236, 1.07% | 3553, 0.53% | 887, 0.24% | 581, 0.26% | 378, 0.26% |
+| File | zlib 6 | zlib-rs 1, native | zlib-rs 6, native | zlib-rs 9, native | zstream 1 | zstream 6 | zstream 10 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| random | 55, 100.03% | 107, 105.47% | 55, 100.03% | 53, 100.03% | 503, 100.01% | 419, 100.01% | 260, 100.01% |
+| repeat | 437, 0.24% | 4236, 1.07% | 3553, 0.53% | 887, 0.24% | 3981, 0.60% | 581, 0.26% | 378, 0.26% |
 
-On repeats zlib-rs is much faster at level 6, for twice the bytes, and 1.5 times as fast at level 9 for slightly fewer.
+On repeats zlib-rs is much faster than zstream at level 6, for twice the bytes, and 1.5 times as fast at level 9 for slightly
+fewer. At level 1 they are about as fast, and zstream's output is smaller.
 
 This is the start of the JavaScript file, in microseconds and bytes, the least of 5 medians of 200 runs. `reused` is one
 encoder with `reset` before each run:
 
-| Bytes | zlib 6 | zlib-rs 1, native | zlib-rs 6, native | zlib-rs 9, native | zstream 6 | zstream 6, reused | zstream 10 |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 20 | 19, 22 | 7, 22 | 10, 22 | 10, 22 | 9, 22 | 6, 22 | 11, 22 |
-| 200 | 20, 120 | 8, 128 | 12, 120 | 12, 120 | 11, 121 | 7, 121 | 13, 119 |
-| 1000 | 22, 245 | 8, 294 | 15, 245 | 16, 245 | 13, 244 | 10, 244 | 19, 242 |
-| 4000 | 39, 1126 | 13, 1480 | 27, 1130 | 34, 1125 | 27, 1117 | 23, 1117 | 45, 1109 |
-| 16000 | 219, 3430 | 30, 5027 | 98, 3445 | 186, 3427 | 78, 3452 | 76, 3452 | 201, 3354 |
-| 64000 | 1480, 15130 | 131, 22695 | 726, 15202 | 1477, 15081 | 356, 15161 | 361, 15161 | 1024, 14671 |
+| Bytes | zlib 6 | zlib-rs 1, native | zlib-rs 6, native | zlib-rs 9, native | zstream 1 | zstream 6 | zstream 6, reused | zstream 10 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 20 | 19, 22 | 7, 22 | 10, 22 | 10, 22 | 5, 22 | 9, 22 | 6, 22 | 11, 22 |
+| 200 | 20, 120 | 8, 128 | 12, 120 | 12, 120 | 5, 122 | 11, 121 | 7, 121 | 13, 119 |
+| 1000 | 22, 245 | 8, 294 | 15, 245 | 16, 245 | 6, 247 | 13, 244 | 10, 244 | 19, 242 |
+| 4000 | 39, 1126 | 13, 1480 | 27, 1130 | 34, 1125 | 11, 1233 | 27, 1117 | 23, 1117 | 45, 1109 |
+| 16000 | 219, 3430 | 30, 5027 | 98, 3445 | 186, 3427 | 32, 4109 | 78, 3452 | 76, 3452 | 201, 3354 |
+| 64000 | 1480, 15130 | 131, 22695 | 726, 15202 | 1477, 15081 | 134, 18430 | 356, 15161 | 361, 15161 | 1024, 14671 |
 
 When the whole stream comes before the first block is written, its tables are only as large as it needs. So a short stream
 doesn't pay for clearing the tables of a long one. After a flush, or 160 KiB, they have their full size.

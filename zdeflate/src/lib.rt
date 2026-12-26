@@ -3,6 +3,7 @@
 #![targets("x86_64-linux")]
 #![total]
 
+mod fast;
 mod links;
 mod part;
 mod planned;

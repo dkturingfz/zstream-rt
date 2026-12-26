@@ -85,19 +85,22 @@ comment, and says that the system is unknown. For a file of many members, take a
 
 It fills a buffer of 160 KiB, writes blocks for what is new in it, and keeps at least the last 32 KiB for matches. How it
 finds matches and chooses blocks is from the encoder of Rattle's `examples/zlib`, which takes its whole input at once. Being
-cut into parts makes the output about 0.2% longer. Levels go from 6 to 10. The mean over eight files of 1.4 to 3 MiB (programs,
+cut into parts makes the output about 0.2% longer. These are the levels from 6 to 10. Level 1 has a search of its own, which
+looks at one earlier place for each and takes any match. Levels 2 to 5 are the same as 6. The mean over eight files of 1.4 to 3 MiB (programs,
 source code, JSON, XML and text), next to level 6 of zlib 1.4 and of zlib-rs 0.6.6, built for the same processor:
 
 | Level | Size, zlib | Speed, zlib | Size, zlib-rs | Speed, zlib-rs |
 | --- | ---: | ---: | ---: | ---: |
+| 1 | 23.8% larger | 9.7 times | 20.7% larger | 4.1 times |
 | 6 | 0.7% smaller | 4.9 times | 3.2% smaller | 2.1 times |
 | 8 | 3.1% smaller | 3.2 times | 5.6% smaller | 1.4 times |
 | 10 | 4.2% smaller | 1.8 times | 6.6% smaller | 0.75 times |
 
-At level 6 it is faster than zlib-rs at any level but 1, which is 1.7 times as fast for 48% more bytes. On
-small inputs, from 20 bytes on, it is no slower than zlib-rs at level 6, but on very repetitive data it is.
-[`bench`](bench/README.md) has it all. `//pack` takes 1.6 MiB
-of memory at level 6 and 2.3 MiB at level 10, all in all.
+Next to level 1 of zlib-rs, level 1 is 16% smaller and 1.1 times as fast. That is a mean: on some text that compresses well
+it is up to 13% slower. At level 6 it is faster than zlib-rs at any level but 1. On small inputs, from 20 bytes on, it is no
+slower than zlib-rs at level 6, but on very repetitive data it is.
+[`bench`](bench/README.md) has it all. `//pack` takes 1.3 MiB
+of memory at level 1, 1.6 MiB at level 6 and 2.1 MiB at level 10, all in all.
 
 ## What is checked
 

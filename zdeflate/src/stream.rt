@@ -68,7 +68,8 @@ impl Model for Deflate {
 }
 
 impl Deflate {
-    /// Levels from 6 to 10 take longer and usually give fewer bytes. A lower one is the same as 6, and a higher as 10.
+    /// Level 1 is the fastest. Those from 6 to 10 take longer and usually give fewer bytes. 0 is the same as 1, those from 2
+    /// to 5 as 6, and higher ones as 10.
     pub fn new(level: u8) -> Deflate
         ensures { result ≡ specs.begin }
     {

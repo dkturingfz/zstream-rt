@@ -56,7 +56,7 @@ impl Model for Encoder {
 }
 
 impl Encoder {
-    /// The levels are those of `Deflate`: from 6 to 10 they take longer and usually give fewer bytes.
+    /// The levels are those of `Deflate`: 1 is the fastest, and from 6 to 10 they take longer and usually give fewer bytes.
     pub fn new(format: Format, level: u8) -> Encoder
         ensures { result ≡ specs.begin format }
     {

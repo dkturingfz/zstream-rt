@@ -19,7 +19,7 @@ Perl, CSS, SVG, CSV, Markdown, translations, fonts, shared libraries and other d
 | 10 | Hashes 4 and 3 bytes everywhere, 24 links in place of 64 | −0.2% | −7% | −0.2% | −5% |
 
 A mean hides some: the worst file is 0.3% larger, and at level 10 four files of text take 7% to 17% longer. Levels 8 and 9
-stay. No setting was much faster than level 6, so a level like zlib's 1 needs another algorithm.
+stay. No setting was much faster than level 6. So level 1 has another algorithm, `zdeflate/src/fast.rt`, which isn't from here.
 
 A verdict on a new setting takes seconds, since the contracts say nothing of these numbers. So all that a search can break is
 size and speed, and these it measures. It runs on a copy of the module in which `levels.patch` is applied to `zdeflate` and

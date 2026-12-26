@@ -9,7 +9,7 @@ from Rattle.blocks.specs.Tokens use Keeps, Progress
 use Rattle.zdeflate.crate.given {𝓁} as given
 from Rattle.zdeflate.specs use ALL, Passed, Ready
 from Rattle.zdeflate.specs.Feeding use Going, measure
-from Rattle.zdeflate.types use links-PART as PART, part-LONGEST as LONGEST, part-REACH as REACH
+from Rattle.zdeflate.types use fast-SLOTS as SLOTS, links-PART as PART, part-LONGEST as LONGEST, part-REACH as REACH
 from native.List use length
 from std.List use List
 from std.Path use ◌≡◌
@@ -17,6 +17,22 @@ from std.Path use ◌≡◌
 -- within a stretch
 abbrev OnWay : (old now : Progress) (input : List ℕ) (at stop : ℕ) → Type 0
 OnWay old now input at stop = Keeps old now × Ready now input at stop × (at ≤ length input)
+
+abbrev pub fast-impl-Fast-run : given.fast-impl-Fast-run-given
+fast-impl-Fast-run = record {
+  stretches = λ now.
+      Passed now.args.blocks.old now.blocks.old now.start now.at × (length now.heads.old ≡ SLOTS);
+  stretches-measure = λ now. length now.data - now.at;
+}
+
+abbrev pub fast-pass : given.fast-pass-given
+fast-pass = record {
+  places = λ now.
+      OnWay now.args.blocks.old now.blocks.old now.data.now now.done now.stop
+      × (now.done ≤ now.at)
+      × (length now.heads.old ≡ SLOTS);
+  places-measure = λ now. now.stop - now.at;
+}
 
 abbrev pub links-impl-Links-add : given.links-impl-Links-add-given
 links-impl-Links-add = record { rows = λ _. Unit {0}; rows-measure = λ now. now.to - now.from }

@@ -48,7 +48,7 @@ def some_data():
 runs, flushes, end = collections.Counter(), 0, time.monotonic() + seconds
 while time.monotonic() < end:
     data = some_data()
-    level = random.randint(6, 10)
+    level = random.choice([1, 1, 6, 7, 8, 9, 10])
     format = random.choice(list(FORMATS))
     bits, around = FORMATS[format]
     command = [program, format, str(level)]

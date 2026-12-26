@@ -1,0 +1,107 @@
+//! The search of the fast level: at each place it looks at the last one with the same hash, and takes any match.
+
+use crate::part::{LONGEST, REACH, STRETCH, zeros};
+use blocks::Blocks;
+use bytes::{extend_match, load32, load64, match8, match32};
+
+/// As many as stay in the nearest cache
+const SLOTS: usize = 1 << 13;
+
+/// For each hash, the low 16 bits of the last place that had it. Nothing in it needs to be right, since each match is
+/// compared with the input.
+#[derive(Drop)]
+pub(crate) struct Fast {
+    heads: Vec<u16>,
+    ghost sized: { length heads ≡ types.fast-SLOTS },
+}
+
+/// A hash of the first 5 bytes
+#[inline(always)]
+fn slot(word: u64) -> usize
+    ensures { result < types.fast-SLOTS }
+{
+    ((word << 24).wrapping_mul(0x9e37_79b1_85eb_ca87) >> 51) as usize
+}
+
+impl Fast {
+    pub(crate) fn new() -> Fast {
+        Fast { heads: zeros(SLOTS) }
+    }
+
+    /// Forgets what was before, for a new stream.
+    pub(crate) fn clear(&mut self) {
+        self.heads.as_mut_slice().fill(0);
+    }
+
+    /// Finds tokens for the bytes from `start` on, and returns where they end.
+    pub(crate) fn run(&mut self, data: &[u8], start: usize, blocks: &mut Blocks) -> usize
+        requires { specs.Fresh blocks.old data.now start }
+        ensures { specs.Passed blocks.old blocks.new (length data.now) result }
+    {
+        let heads = self.heads.as_mut_slice();
+        let mut at = start;
+        'stretches: while at < data.len() {
+            let stop = at + (data.len() - at).min(STRETCH);
+            blocks.reserve(at, stop - at);
+            at = pass(data, at, stop, heads, blocks);
+        }
+        at
+    }
+}
+
+/// Finds tokens up to `stop` or beyond, and returns where they end.
+#[inline(never)]
+fn pass(data: &[u8], start: usize, stop: usize, heads: &mut [u16], blocks: &mut Blocks) -> usize
+    requires ready { specs.Ready blocks.old data.now start stop }
+    requires inside { (start ≤ stop) × (stop ≤ length data.now) }
+    requires heads { length heads.old ≡ types.fast-SLOTS }
+    ensures { specs.Passed blocks.old blocks.new stop result }
+{
+    // The bytes from `done` to `at` had no match.
+    let (mut done, mut at) = (start, start);
+    'places: while at < stop && data.len() - at >= 8 {
+        let word = load64(data, at);
+        let slot = slot(word);
+        let back = (at + 0xffff - heads[slot] as usize) & 0xffff;
+        heads[slot] = (at & 0xffff) as u16;
+        if back < REACH && back < at && load32(data, at - 1 - back) == (word % 0x1_0000_0000) as u32 {
+            let len = matched(data, at, at - 1 - back);
+            if len >= 3 {
+                blocks.literals(done, at);
+                blocks.repeat(back + 1, len);
+                at += len;
+                done = at;
+                if data.len() - at >= 8 {
+                    heads[crate::fast::slot(load64(data, at - 2))] = (at - 2 & 0xffff) as u16;
+                }
+                continue;
+            }
+        }
+        // Where matches are rare, it looks at fewer places.
+        at += 1 + (at - done) / 32;
+    }
+    if done < stop {
+        blocks.literals(done, stop);
+        done = stop;
+    }
+    done
+}
+
+/// How long the match of two places is. Most are short, and take one step.
+#[inline(always)]
+fn matched(data: &[u8], at: usize, from: usize) -> usize
+    requires { (from < at) × (at + 8 ≤ length data.now) }
+    ensures within { (result ≤ types.part-LONGEST) × (at + result ≤ length data.now) }
+    ensures repeats { take result (drop at data.now) ≡ take result (drop from data.now) }
+{
+    let left = data.len() - at;
+    let (len, whole) = if left >= 32 {
+        (match32(data, at, from), 32)
+    } else {
+        (match8(data, at, from), 8)
+    };
+    if len < whole {
+        return len;
+    }
+    extend_match(data, at, from, len, left.min(LONGEST))
+}
