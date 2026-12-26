@@ -1,26 +1,39 @@
 -- What callers get from the contract: how much room is enough, and that `gunzip` and `unzlib` give the bytes back.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.crc32.specs use ones, run-none
 from Rattle.format.specs.Parser use and_then
 from Rattle.format.specs.Zlib use stream
 use Rattle.gunzip.specs as gz
 from Rattle.gunzip.specs.Rest use Answer as Gunzip_answer
 from Rattle.gunzip.specs.State use Waiting as Gunzip_waits
 from Rattle.lemmas.specs.Base use
-    Bool, List, [], append-nil, ap, false, length, length-append, some, some-injective, sym, true, ◌++◌, ◌∙◌, ◌≡◌
+    Bool, List, [], append-nil, ap, false, length, length-append, refl, some, some-injective, sym, true, ◌++◌, ◌∙◌, ◌≡◌
 use Rattle.unzlib.specs.Flush as zz
 from Rattle.unzlib.specs.Rest use Answer
 from Rattle.unzlib.specs.State use Waiting as Unzlib_waits
 use Rattle.zdeflate.specs.Both as body
+use Rattle.zdeflate.specs.Moves as moves
 from Rattle.zdeflate.specs.State use most
-from Rattle.zencode.specs.State use Decodes, Flushed, Stands, Wrapped, added, ending, fresh, header
-from Rattle.zencode.types use Format
+from Rattle.zencode.specs.State use Decodes, Flushed, Stands, Wrapped, added, begin, ending, fresh, header
+from Rattle.zencode.types use Format, Sums
 from Rattle.zinflate.specs use prepend
 
 -- the bytes of the header and the trailer
 abbrev pub around : Format → ℕ
 around Format.Gzip = 18
 around Format.Zlib = 6
+
+-- Of a new encoder. With `keeps` of each `feed`, this gives `Stands` for any later one.
+pub begins : (format : Format) → Stands (begin format) [] [] 0
+begins Format.Gzip = record {
+  inner = [];
+  stands = moves.begins;
+  all = refl;
+  sums = ap (λ crc. Sums.Gzip crc 0) (sym (run-none ones));
+  whole = λ is. absurd grind_qf;
+}
+begins Format.Zlib = record { inner = []; stands = moves.begins; all = refl; sums = refl; whole = λ is. absurd grind_qf }
 
 -- At any time, so a caller whose `out` isn't empty gets to the end.
 pub never_more : (e : Wrapped) (taken given : List ℕ) (flushes : ℕ)

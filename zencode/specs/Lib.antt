@@ -2,6 +2,8 @@ pub mod Both
 pub mod Feeding
 pub mod Formats
 pub mod State
-pub from Rattle.zdeflate.types use stream-Ask as Ask
+pub from Rattle.zdeflate.specs.State use most
+pub from Rattle.zdeflate.types use stream-Ask as Ask, stream-Progress as Progress, stream-Status as Status
+pub from Both use around, begins, gzip_message, gzip_round_trip, never_more, zlib_message, zlib_round_trip
 pub from State use
-    Decodes, Feeds, Flushed, Held, Sends, Stands, Stops, Tells, Wrapped, added, begin, fresh, header, trailer, wrapped
+    Decodes, Feeds, Flushed, Held, Sends, Stands, Stops, Tells, Wrapped, added, begin, begun, fresh, header, trailer, wrapped

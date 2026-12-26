@@ -1,0 +1,25 @@
+//! Writes gzip and the zlib format, with nothing but what `zencode` promises.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use zencode::{Ask, Encoder, Format, Status};
+
+/// Encodes `input` as a whole. Gives how long that is, or `None` if `out` has no room for it.
+pub fn whole(format: Format, level: u8, input: &[u8], out: &mut [u8]) -> Option<usize>
+    ensures { specs.Encodes format input.now out.new result }
+{
+    let mut encoder = Encoder::new(format, level);
+    let part = encoder.feed(input, out, Ask::End);
+    if let Status::Done = part.status { Some(part.wrote) } else { None }
+}
+
+/// Encodes a message such that its receiver can decode it at once. Gives how long the packet is, or `None` if `out` has no
+/// room for it and `encoder` can't send any more messages this way.
+pub fn send(encoder: &mut Encoder, message: &[u8], out: &mut [u8]) -> Option<usize>
+    requires { specs.Idle encoder.old }
+    ensures { specs.Sends encoder.old encoder.new message.now out.new result }
+{
+    let part = encoder.feed(message, out, Ask::Flush);
+    if let Status::Flushed = part.status { Some(part.wrote) } else { None }
+}

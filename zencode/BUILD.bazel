@@ -2,6 +2,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "zencode",
+    visibility = ["//visibility:public"],
     deps = [
         "//adler32",
         "//crc32",

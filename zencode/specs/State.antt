@@ -56,6 +56,10 @@ abbrev pub begin : Format → Wrapped
 begin format =
     record { format = format; body = body.begin; sums = fresh format; due = header format; is_over = false }
 
+-- `More` if there is nothing left to do of an earlier `Flush`, and the stream isn't ended
+abbrev pub begun : Wrapped → Ask
+begun e = e.body.begun
+
 abbrev pub wrapped : Format → body.Encoder → Sums → (edge : List ℕ) (sent made : ℕ) (is_over : Bool) → Wrapped
 wrapped format body sums edge sent made is_over = record {
   format = format;

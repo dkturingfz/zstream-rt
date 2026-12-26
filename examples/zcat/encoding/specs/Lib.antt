@@ -1,0 +1,34 @@
+-- What it means to encode a whole input, and to send a message.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.zencode.specs use Ask, Decodes, Flushed, Stands, Wrapped, around, begun, most
+from Rattle.zencode.types use Format
+from RattleGenerated.Prelude use None, Option as Maybe, Some
+from native.List use length, take
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- The reference decodes what was written to `input`. With `most` bytes and one more there is always room.
+abbrev pub Encodes : Format → (input out : List ℕ) → Maybe ℕ → Type 0
+Encodes format input out (Some n) = Decodes format input (take n out)
+Encodes format input out None = length out ≤ most (length input) 0 + around format
+
+-- All earlier messages were sent.
+abbrev pub Idle : Wrapped → Type 0
+Idle encoder = begun encoder ≡ Ask.More
+
+abbrev pub Sent : (after : Wrapped) (taken given message out : List ℕ) (flushes : ℕ) → Maybe ℕ → Type 0
+Sent after taken given message out flushes (Some n) =
+    Stands after (taken ++ message) (given ++ take n out) (flushes + 1)
+    × Flushed after.format (given ++ take n out) (taken ++ message)
+    × Idle after
+Sent after taken given message out flushes None =
+    length given + length out ≤ most (length taken + length message) flushes + around after.format
+
+-- The encoder had taken the messages `taken` and given the packets `given`. Then a receiver can decode these and the new
+-- packet to all messages.
+abbrev pub Sends : (before after : Wrapped) (message out : List ℕ) → Maybe ℕ → Type 0
+Sends before after message out result =
+    (taken given : List ℕ) (flushes : ℕ)
+    → Stands before taken given flushes
+    → Sent after taken given message out flushes result

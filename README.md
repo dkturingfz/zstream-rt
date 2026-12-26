@@ -1,8 +1,8 @@
 # zstream
 
-A gzip, zlib and DEFLATE decoder in [Rattle](https://github.com/anthropics/rattle) that takes its input and gives its
-output in parts, with at most about 265 KiB of memory, and a DEFLATE encoder that does the same. It is a general library: it
-knows nothing of what the data is.
+A decoder of gzip, zlib and DEFLATE in [Rattle](https://github.com/anthropics/rattle) that takes its input and gives its
+output in parts, with at most about 265 KiB of memory, and an encoder of gzip and zlib that does so too, with up to about 2 MiB.
+It is a general library: it knows nothing of what the data is.
 
 Every library here meets its contracts, by proof. On ordinary files the decoder is four to five times as fast as zlib, and 1.9 to
 2.9 times as fast as zlib-rs built for the same processor. It is slower than that build on stored blocks, on very
@@ -16,12 +16,12 @@ repetitive data of some kinds, and on files below about 1 KiB. See [`bench`](ben
 | `//gunzip` | gzip (RFC 1952): every optional header field, and any number of members. Checks CRC32 and ISIZE, and returns `Mismatch` if only these are wrong. |
 | `//adler32` | Adler-32, updated part by part. |
 | `//unzlib` | The zlib format (RFC 1950). Checks the header and Adler-32, and returns `Mismatch` if only that is wrong. What comes after the stream is left to the caller. |
-| `//zdeflate` | A DEFLATE encoder. `feed` takes input, and flushes or ends the stream if asked. It isn't public yet. |
-| `//zencode` | The same for a gzip member or a zlib stream, with its header and checksum. It isn't public yet either. |
+| `//zdeflate` | A DEFLATE encoder. `feed` takes input, and flushes or ends the stream if asked. `//zencode` uses it. |
+| `//zencode` | An encoder of a gzip member or a zlib stream, with its header and checksum. |
 | `//blocks` | The blocks of a DEFLATE stream, from literals and matches. `//zdeflate` uses it. |
 
 `//unpack` and `//pack` are programs for tests and trials. Their own loops have no contract. [`examples/zcat`](examples/zcat) has one, and
-shows how to use a decoder from another module.
+shows how to use the libraries from another module.
 
 ## What the contracts say
 
@@ -62,8 +62,8 @@ new decoder for each.
 
 ## The encoder
 
-A call of `//zdeflate` or `//zencode` is `feed(input, out, ask)`, where `ask` is `More`, `Flush` or `End`. They aren't public yet:
-their functions and names may change.
+A call of `//zdeflate` or `//zencode` is `feed(input, out, ask)`, where `ask` is `More`, `Flush` or `End`. Only
+`//zencode` is public.
 
 An encoder may write what it likes, as long as it decodes to its input. So it stands for a relation, not for a function:
 `Stands e taken given flushes` says that it may have taken the bytes `taken`, and given `given` for them. `Feeds`, in
@@ -163,9 +163,13 @@ two parts, and proves that the result is the reference's for both together.
 `messages` receives messages from a sender that flushes after each. It proves that a call gives the message whole as soon
 as its bytes are there, unless `out` has no room for it and a byte more.
 
+`encoding` does the reverse with `//zencode`. One function encodes a whole input, and the other sends a message and flushes. It
+proves that the references decode the result to what went in, and that an `out` of one byte more than the bound always has
+room. Start such a proof with `begins`, and take `keeps` of `Feeds` for each call.
+
 In that folder:
 
-    bazel build //:zcat //parts //messages
+    bazel build //:zcat //parts //messages //encoding
     python3 check.py bazel-bin/zcat
 
 ## What is public
@@ -179,10 +183,14 @@ From version 0.1.0 on, these stay as they are, or a new version says what change
 | `//zinflate` | `Inflate`: `new`, `reset`, `feed`. `Status`, `Progress` | `prepend`, `Moves.prepend_twice`, `Stops`, `Leaves`, `Local`, `Drains`, and those of flushing |
 | `//crc32` | `Crc32`: `new`, `update`, `value` | `ones`, `run`, `run-append`, `crc32` |
 | `//adler32` | `Adler32`: `new`, `update`, `value` | `start`, `run`, `run-append`, `value`, `value_is` |
+| `//zencode` | `Encoder`: `new`, `reset`, `feed`. `Format`, `Ask`, `Status`, `Progress` | `Wrapped` with its `format`, `begin`, `begun`, `Stands`, `Feeds`, `Stops`, `Tells`, `Decodes`, `Flushed`, `most`, `around`, and the proofs `begins`, `never_more`, `gzip_round_trip`, `gzip_message`, `zlib_round_trip`, `zlib_message` |
 
 The names in contracts are those of each library's `specs`. Those of flushing, since version 0.1.1, are `Flushed`, `Arrives`
 and `Follows`, and the proofs of the last two, `arrives` and `follows`. A contract may promise more in a later version, but not less.
 What the functions accept and refuse is part of this too, as [Strictness](#strictness) has it.
+
+`//zencode` is public from version 0.3.0 on, which isn't out yet. Any `level` is accepted, and stays so. What isn't promised is
+what a level does, how long the output is below the bound, and that the same input gives the same bytes in another version.
 
 Version 0.2.0 has a new `Mismatch` in the `Status` of `//gunzip` and `//unzlib`, for what was `Invalid` before, and
 `//unzlib` has a `Status` and a `Progress` of its own in place of `//zinflate`'s. So a `match` on these needs a new arm, and
@@ -190,7 +198,7 @@ code that names the types for `//unzlib` has to take them from there. What is ac
 
 All else may change at any time, even where the language lets you name it:
 
-- `//zdeflate` and `//zencode`, and `//symbols` and `//blocks`, which are there for the other libraries
+- `//zdeflate`, `//symbols` and `//blocks`, which are there for the other libraries, and the fields of `Wrapped` but `format`
 - The programs `//unpack`, `//pack`, `//bench/rattle` and `//bench/encode`
 - `State` and `Mode` of `//gunzip` and `//unzlib`, and all other `specs` and `proofs`. `Drains` rests on some of these:
   that no output is held back stays, but not how it is put.

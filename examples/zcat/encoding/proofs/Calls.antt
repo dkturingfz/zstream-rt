@@ -1,0 +1,60 @@
+-- What one call of `feed` gives, by its status.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.encoding.specs use Idle, Sent
+from Rattle.zencode.specs use
+    Ask, Decodes, Feeds, Progress, Stands, Status, Wrapped, around, begin, begins, most, never_more
+from Rattle.zencode.types use Format
+from RattleGenerated.Prelude use None, Some
+from native.List use length, length-append, length-take, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+take_all : (n : ℕ) (xs : List ℕ) → n ≡ length xs → take n xs ≡ xs
+take_all n xs is = ap (λ m. take m xs) is ∙ all xs where
+  all : (xs : List ℕ) → take (length xs) xs ≡ xs
+  all [] = refl
+  all (x ∷ xs) = ap (x ∷◌) (all xs)
+
+-- With `out` full, the bound says that it was too short.
+too_short : {new : Wrapped} {taken given input out : List ℕ} {read wrote flushes : ℕ}
+    → Stands new (taken ++ take read input) (given ++ take wrote out) flushes
+    → read ≤ length input
+    → wrote ≡ length out
+    → length given + length out ≤ most (length taken + length input) flushes + around new.format
+too_short {new} {taken} {given} {input} {out} {read} {wrote} {flushes} stands inside full =
+    omega (never_more new _ _ flushes stands, inside, full, length-append taken (take read input),
+      length-append given (take wrote out), length-take read input, length-take wrote out)
+
+mod _ {format : Format} {new : Wrapped} {input out : List ℕ} {p : Progress}
+    (feeds : Feeds (begin format) new input out Ask.End p) where
+  pub done : p.status ≡ Status.Done → Decodes format input (take p.wrote out)
+  done is =
+      let all : p.read ≡ length input =
+        elim (rw is at feeds.stops).0 [ | inl now ↦ now.1 | inr before ↦ absurd grind_qf ] in
+      subst (λ f. Decodes f input (take p.wrote out)) feeds.format
+        (subst (λ taken. Decodes new.format taken (take p.wrote out)) (take_all p.read input all)
+          ((rw is at feeds.tells) _ _ 0 (rw is at (feeds.keeps [] [] 0 (begins format)))))
+
+  pub no_room : p.status ≡ Status.NeedOutput → length out ≤ most (length input) 0 + around format
+  no_room is =
+      subst (λ f. length out ≤ most (length input) 0 + around f) feeds.format
+        (omega
+          (too_short {taken = []} {given = []} (rw is at (feeds.keeps [] [] 0 (begins format))) feeds.read
+            (rw is at feeds.stops).0))
+
+mod _ {old new : Wrapped} {message out : List ℕ} {p : Progress}
+    (feeds : Feeds old new message out Ask.Flush p) (idle : Idle old)
+    (taken given : List ℕ) (flushes : ℕ) (stood : Stands old taken given flushes) where
+  pub sent : p.status ≡ Status.Flushed → Sent new taken given message out flushes (Some p.wrote)
+  sent is =
+      let (did, idle_again) = rw is at feeds.stops in
+      let all : p.read ≡ length message = elim did [ | inl now ↦ now.1 | inr before ↦ absurd grind_qf ] in
+      let now : Stands new (taken ++ message) (given ++ take p.wrote out) (flushes + 1) =
+        subst (λ part. Stands new (taken ++ part) (given ++ take p.wrote out) (flushes + 1))
+          (take_all p.read message all) (rw is at (feeds.keeps taken given flushes stood)) in
+      (now, (rw is at feeds.tells) _ _ _ now, idle_again)
+
+  pub not_sent : p.status ≡ Status.NeedOutput → Sent new taken given message out flushes None
+  not_sent is = too_short (rw is at (feeds.keeps taken given flushes stood)) feeds.read (rw is at feeds.stops).0

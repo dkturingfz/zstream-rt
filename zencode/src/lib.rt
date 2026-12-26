@@ -24,7 +24,7 @@ pub enum Format {
 
 /// What the end of a stream says of the input so far
 #[derive(Drop)]
-pub enum Sums {
+pub(crate) enum Sums {
     /// The CRC, and the length modulo 2^32
     Gzip(Crc32, u32),
     Zlib(Adler32),
@@ -56,7 +56,8 @@ impl Model for Encoder {
 }
 
 impl Encoder {
-    /// The levels are those of `Deflate`: 1 is the fastest, and from 6 to 10 they take longer and usually give fewer bytes.
+    /// Level 1 is the fastest. Those from 6 to 10 take longer and usually give fewer bytes. 0 is the same as 1, those from 2
+    /// to 5 as 6, and higher ones as 10.
     pub fn new(format: Format, level: u8) -> Encoder
         ensures { result ≡ specs.begin format }
     {
@@ -76,7 +77,8 @@ impl Encoder {
     }
 
     /// Goes on with the next bytes of the input, until these or the room in `out` run out, and then does what
-    /// is asked.
+    /// is asked. After `NeedOutput`, call it again with the rest of the input and the same `ask`. After `Done` it takes nothing
+    /// more, until `reset`.
     pub fn feed(&mut self, input: &[u8], out: &mut [u8], ask: Ask) -> Progress
         ensures { specs.Feeds self.old self.new input.now out.new ask result }
     {

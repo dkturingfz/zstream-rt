@@ -1,0 +1,39 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Calls
+
+from Rattle.encoding.crate.needs use send-needs, whole-needs
+from Rattle.encoding.crate.proofs.Calls use done, no_room, not_sent, sent
+from std.Logic use inl, inr
+
+pub whole {𝓁} : whole-needs {𝓁}
+whole = record {
+  returns = λ known.
+      let feeds = rw known.new-encoder.ensures.value at known.feed-part.ensures.value in
+      let stops = feeds.stops in
+      rw known.end-out (elim known.after-match-status.branch [
+        | inl way ↦ rw way.value-is (done feeds way.in-Done.is)
+        | inr way ↦ rw way.value-is (elim way.in_default.is [
+            | inl h ↦ absurd (let s = rw h.is at stops in grind_qf)
+            | inr (inl h) ↦ no_room feeds h.is
+            | inr (inr h) ↦ absurd (let s = rw h.is at stops in grind_qf)
+          ])
+      ]);
+}
+
+pub send {𝓁} : send-needs {𝓁}
+send = record {
+  returns = λ known taken given flushes stood.
+      let feeds = known.feed-part.ensures.value in
+      let idle = known.requires in
+      let stops = feeds.stops in
+      rw known.end-out (elim known.after-match-status.branch [
+        | inl way ↦ rw way.value-is (sent feeds idle taken given flushes stood way.in-Flushed.is)
+        | inr way ↦ rw way.value-is (elim way.in_default.is [
+            | inl h ↦ absurd (let s = rw h.is at stops in grind_qf)
+            | inr (inl h) ↦ not_sent feeds idle taken given flushes stood h.is
+            | inr (inr h) ↦ absurd (let s = rw h.is at stops in grind_qf)
+          ])
+      ]);
+}
