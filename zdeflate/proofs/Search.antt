@@ -5,11 +5,43 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Search {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.zdeflate.crate.needs {𝓁} as needs
-from Rattle.lemmas.specs.Base use List, ap, inl, inr, sym, take, take-take, ℕ, ◌∙◌, ◌≡◌, ◌≤◌
+from Rattle.lemmas.specs.Base use
+    List, ap, drop, drop-drop, drop-take, inl, inr, sym, take, take-take, ℕ, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌,
+    ◌≤◌
+from Rattle.zdeflate.specs use Repeats
 from Rattle.lemmas.specs.Ops use ops
 
 shorter : {xs ys : List ℕ} (m n : ℕ) → m ≤ n → take n xs ≡ take n ys → take m xs ≡ take m ys
 shorter m n less same = sym (take-take m n _ less) ∙ ap (take m) same ∙ take-take m n _ less
+
+later : {xs : List ℕ} (a b m n : ℕ)
+    → take (m + n) (drop a xs) ≡ take (m + n) (drop b xs)
+    → take n (drop (a + m) xs) ≡ take n (drop (b + m) xs)
+later {xs} a b m n same =
+    ap (take n) (sym (drop-drop m a xs))
+    ∙ sym (drop-take m n _)
+    ∙ ap (drop m) same
+    ∙ drop-take m n _
+    ∙ ap (take n) (drop-drop m b xs)
+
+pub planned-follow_run-repeat-requires-clause-next :
+    needs.planned-follow_run-repeat-requires-clause-next-goal
+planned-follow_run-repeat-requires-clause-next known =
+    let same = shorter 258 known.matches.left known.matches-test.is known.matches.invariant.3 in
+    grind ops
+
+pub planned-follow_run-matches-preserved : needs.planned-follow_run-matches-preserved-goal
+planned-follow_run-matches-preserved known =
+    let now = known.matches in
+    let distance = known.args.distance in
+    let input = known.args.data.now in
+    let whole : 258 + (now.left - 258) ≡ now.left = omega in
+    let back : now.at + 258 - distance ≡ now.at - distance + 258 = omega in
+    let same : Repeats input now.at distance (258 + (now.left - 258)) =
+      rw (← whole) at now.invariant.3 in
+    let rest : Repeats input (now.at + 258) distance (now.left - 258) =
+      rw (← back) at (later now.at (now.at - distance) 258 (now.left - 258) same) in
+    grind ops
 
 pub planned-checked-returns-then-match16-len-clause-repeats :
     needs.planned-checked-returns-then-match16-len-clause-repeats-goal

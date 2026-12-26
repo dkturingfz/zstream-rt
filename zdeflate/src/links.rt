@@ -105,6 +105,17 @@ impl Links {
         self.earlier[place & self.mask] as usize
     }
 
+    /// Leaves out the links of the places before `to`.
+    pub(crate) fn skip(&mut self, to: usize) {
+        self.next = self.next.max(to);
+    }
+
+    /// How far back the last link leads.
+    pub(crate) fn newest(&self) -> usize {
+        let place = self.next.wrapping_sub(1);
+        place.wrapping_sub(self.before(place)) & 0xffff
+    }
+
     /// How many links to try from `from` to `to`. Where all are short, a long match lies many links back.
     pub(crate) fn depth(&self, from: usize, to: usize, usual: usize) -> usize
         requires { from ≤ to }

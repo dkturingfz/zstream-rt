@@ -128,10 +128,12 @@ zlib-rs was tried at level 6, and is as fast as the native one.
 | File | zlib 6 | zlib-rs 1, native | zlib-rs 6, native | zlib-rs 9, native | zstream 1 | zstream 6 | zstream 10 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | random | 55, 100.03% | 107, 105.47% | 55, 100.03% | 53, 100.03% | 503, 100.01% | 419, 100.01% | 260, 100.01% |
-| repeat | 437, 0.24% | 4236, 1.07% | 3553, 0.53% | 887, 0.24% | 3981, 0.60% | 581, 0.26% | 378, 0.26% |
+| repeat | 437, 0.24% | 4236, 1.07% | 3553, 0.53% | 887, 0.24% | 3981, 0.60% | 2817, 0.26% | 2702, 0.26% |
 
-On repeats zlib-rs is much faster than zstream at level 6, for twice the bytes, and 1.5 times as fast at level 9 for slightly
-fewer. At level 1 they are about as fast, and zstream's output is smaller.
+On repeats zlib-rs is 1.2 times as fast as zstream at level 6, for twice the bytes. At level 1 they are about as fast, and
+zstream's output is smaller. From level 6 on, where the input repeats at the last match's distance for 1 KiB or more, zstream
+takes the longest matches without planning. So a period of 32 KiB or less is fast, but in one of 100 bytes with a byte
+changed every 2 KB it gets to 640 MB/s, and zlib-rs to 1835 for 1.6 times the bytes.
 
 This is the start of the JavaScript file, in microseconds and bytes, the least of 5 medians of 200 runs. `reused` is one
 encoder with `reset` before each run:

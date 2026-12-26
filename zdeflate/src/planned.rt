@@ -369,6 +369,31 @@ fn follow(
     at
 }
 
+/// A shorter run is planned like all else.
+const RUN: usize = 1024;
+
+/// If the input repeats at this distance for long, takes the longest matches while they last. Returns where they end.
+#[inline(never)]
+fn follow_run(data: &[u8], mut at: usize, distance: usize, blocks: &mut Blocks) -> usize
+    requires { specs.Passed blocks.old blocks.old at at × (blocks.old.input ≡ data.now) × (1 ≤ blocks.old.capacity) }
+    ensures { specs.Passed blocks.old blocks.new at result }
+{
+    if distance == 0 || distance > REACH || distance > at || data.len() - at < RUN {
+        return at;
+    }
+    let mut left = match_about(data, at, at - distance, data.len() - at - 32);
+    if left < RUN {
+        return at;
+    }
+    'matches: while left >= LONGEST {
+        blocks.reserve(at, 1);
+        blocks.repeat(distance, LONGEST);
+        at += LONGEST;
+        left -= LONGEST;
+    }
+    at
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Effort {
     /// By how many bytes places are linked, where literals are dear and elsewhere.
@@ -391,6 +416,8 @@ pub(crate) struct Search {
     short_links: Option<Links>,
     counts: Counts,
     is_dear: bool,
+    /// The distance of the last run
+    back: usize,
     leads: Vec<u32>,
     table: Vec<u64>,
     // The window of a part near an end of the input
@@ -410,6 +437,7 @@ impl Search {
             short_links: if effort.short_keys.0 > 0 { Some(Links::new()) } else { None },
             counts: Counts::new(&[]),
             is_dear: true,
+            back: 0,
             leads: zeros(4 * PART),
             table: vec![NEVER; TABLE],
             // A rare byte stands for those before the start.
@@ -457,6 +485,17 @@ impl Search {
         counts.begin();
         let (mut from, mut at) = (start, start);
         'parts: while from < data.len() {
+            if links.next >= from {
+                self.back = links.newest();
+            }
+            let end = follow_run(data, at, self.back, blocks);
+            if end > at {
+                (from, at) = (end, end);
+                counts.learn(blocks);
+                // What came earlier in the run is the same as the last of it, so only that gets links.
+                links.skip(end - self.back.min(end));
+                continue;
+            }
             let left = data.len() - from;
             // Links lie in a row up to a multiple of `PART`.
             let len = left.min(PART - from % PART);
@@ -479,11 +518,9 @@ impl Search {
                 self.is_dear = from % (64 * PART) == 2 * PART && counts.doubt() || counts.are_dear(was_dear);
             }
             let is_dear = self.is_dear;
-            let linked = if is_dear == was_dear {
-                links.next
-            } else {
-                from - from.min(REACH)
-            };
+            // After a run it may be far back.
+            let near = from - from.min(REACH);
+            let linked = if is_dear == was_dear { links.next.max(near) } else { near };
             if left > 8 {
                 let to = from + len.min(left - 8);
                 links.add(

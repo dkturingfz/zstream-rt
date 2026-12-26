@@ -98,7 +98,7 @@ source code, JSON, XML and text), next to level 6 of zlib 1.4 and of zlib-rs 0.6
 
 Next to level 1 of zlib-rs, level 1 is 16% smaller and 1.1 times as fast. That is a mean: on some text that compresses well
 it is up to 13% slower. At level 6 it is faster than zlib-rs at any level but 1. On small inputs, from 20 bytes on, it is no
-slower than zlib-rs at level 6, but on very repetitive data it is.
+slower than zlib-rs at level 6. On data that repeats itself throughout it has 0.6 to 0.8 of the speed, for fewer bytes.
 [`bench`](bench/README.md) has it all. `//pack` takes 1.3 MiB
 of memory at level 1, 1.6 MiB at level 6 and 2.1 MiB at level 10, all in all.
 

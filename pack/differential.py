@@ -21,7 +21,7 @@ FORMATS = {"gzip": (31, 18), "zlib": (15, 6), "raw": (-15, 0)}
 def some_data():
     size = random.choice([0, 1, 2, 3, 50, 3000, 70000, 163840, 300000, 700000])
     size += random.choice([0, 0, random.randint(0, 5000)])
-    kind = random.randrange(6)
+    kind = random.randrange(7)
     if kind == 0:
         return random.randbytes(size)
     if kind == 1:
@@ -42,6 +42,14 @@ def some_data():
         # Words with a skewed choice
         words = [bytes(random.choices(b"etaoinshrdlu", k=random.randint(1, 9))) for _ in range(500)]
         return b" ".join(words[min(499, int(random.expovariate(0.02)))] for _ in range(size // 6))
+    if kind == 5:
+        # A period, with some bytes changed
+        period = random.randbytes(random.choice([2, 30, 300, 5000, 32768, 40000]) + random.randint(0, 3))
+        out = bytearray((period * (size // len(period) + 1))[:size])
+        for _ in range(random.choice([0, 1, 10, 100])):
+            if out:
+                out[random.randrange(size)] = random.randrange(256)
+        return bytes(out)
     return bytes([random.randrange(256)]) * size
 
 

@@ -7,7 +7,7 @@ mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_and, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.blocks.specs.Tokens use Keeps, Progress
 use Rattle.zdeflate.crate.given {𝓁} as given
-from Rattle.zdeflate.specs use ALL, Passed, Ready
+from Rattle.zdeflate.specs use ALL, Passed, Ready, Repeats
 from Rattle.zdeflate.specs.Feeding use Going, measure
 from Rattle.zdeflate.types use fast-SLOTS as SLOTS, links-PART as PART, part-LONGEST as LONGEST, part-REACH as REACH
 from native.List use length
@@ -123,6 +123,16 @@ planned-follow = record {
   steps = λ now.
       OnWay now.args.blocks.old now.blocks.old now.data.now now.at now.stop × (now.from ≤ now.at);
   steps-measure = λ now. now.stop - now.at;
+}
+
+abbrev pub planned-follow_run : given.planned-follow_run-given
+planned-follow_run = record {
+  matches = λ now.
+      Passed now.args.blocks.old now.blocks.old now.args.at now.at
+      × (now.left ≤ length now.data.now - now.at)
+      × (now.distance ≤ now.at)
+      × Repeats now.data.now now.at now.distance now.left;
+  matches-measure = λ now. now.left;
 }
 
 abbrev pub planned-impl-Search-run : given.planned-impl-Search-run-given
