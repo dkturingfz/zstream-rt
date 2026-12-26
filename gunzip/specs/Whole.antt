@@ -52,7 +52,7 @@ rest_of_file out left = prepend out (members left)
 body_part : List ℕ → Option (List ℕ × List ℕ)
 body_part = λ r. and_then (inflate r) λ out l. and_then (expect (trailer out) l) λ _ l'. some (out, l')
 
-low_bits : (n : ℕ) → little_endian 4 (n % 2 ^ 32) ≡ little_endian 4 n
+pub low_bits : (n : ℕ) → little_endian 4 (n % 2 ^ 32) ≡ little_endian 4 n
 low_bits n = λ i. a i ∷ b i ∷ c i ∷ d i ∷ []
   where
     a : n % 2 ^ 32 % 256 ≡ n % 256

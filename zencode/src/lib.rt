@@ -1,0 +1,167 @@
+//! An encoder of the gzip (RFC 1952) and the zlib format (RFC 1950) that takes its input and gives its output in parts.
+//!
+//! It writes one gzip member or one zlib stream: a header that is always the same, what `Deflate` gives, and a trailer.
+//! In contracts an `Encoder` stands for what it may have taken and given so far, as `Deflate` does. After `Done`, the
+//! reference decoder gives back what it took.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use adler32::Adler32;
+use bytes::put;
+use core::marker::Model;
+use crc32::Crc32;
+use zdeflate::Deflate;
+
+pub use zdeflate::{Ask, Progress, Status};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    /// It names no file, time or system.
+    Gzip,
+    Zlib,
+}
+
+/// What the end of a stream says of the input so far
+#[derive(Drop)]
+pub enum Sums {
+    /// The CRC, and the length modulo 2^32
+    Gzip(Crc32, u32),
+    Zlib(Adler32),
+}
+
+/// The most bytes of a header or of a trailer
+const EDGE: usize = 10;
+
+#[derive(Drop)]
+pub struct Encoder {
+    format: Format,
+    body: Deflate,
+    sums: Sums,
+    // The header, or once the body is over the trailer. The bytes from `sent` to `made` are to be handed out.
+    edge: [u8; EDGE],
+    sent: usize,
+    made: usize,
+    is_over: bool,
+    ghost places: { (sent ≤ made) × (made ≤ types.EDGE) },
+    ghost over: { is_over ≡ true → body.begun ≡ specs.Ask.End },
+    ghost held: { specs.Held body },
+}
+
+impl Model for Encoder {
+    ghost Value = { specs.Wrapped };
+    ghost Encoder = {
+        λ format body sums edge sent made is_over. specs.wrapped format body sums edge sent made is_over
+    };
+}
+
+impl Encoder {
+    /// The levels are those of `Deflate`: from 6 to 10 they take longer and usually give fewer bytes.
+    pub fn new(format: Format, level: u8) -> Encoder
+        ensures { result ≡ specs.begin format }
+    {
+        let (edge, made) = header(format);
+        Encoder { format, body: Deflate::new(level), sums: Sums::new(format), edge, sent: 0, made, is_over: false }
+    }
+
+    /// Starts a new stream of the same format, in the same memory.
+    pub fn reset(&mut self)
+        ensures { self.new ≡ specs.begin self.old.format }
+    {
+        self.body.reset();
+        self.sums = Sums::new(self.format);
+        (self.edge, self.made) = header(self.format);
+        self.sent = 0;
+        self.is_over = false;
+    }
+
+    /// Goes on with the next bytes of the input, until these or the room in `out` run out, and then does what
+    /// is asked.
+    pub fn feed(&mut self, input: &[u8], out: &mut [u8], ask: Ask) -> Progress
+        ensures { specs.Feeds self.old self.new input.now out.new ask result }
+    {
+        let (first, is_all) = self.send(out, 0);
+        if !is_all {
+            return Progress { read: 0, wrote: first, status: Status::NeedOutput };
+        }
+        if self.is_over {
+            return Progress { read: 0, wrote: first, status: Status::Done };
+        }
+        let part = self.body.feed(input, out.split_at_mut(first).1, ask);
+        self.sums.update(input.split_at(part.read).0);
+        let (read, wrote) = (part.read, first + part.wrote);
+        if !matches!(part.status, Status::Done) {
+            return Progress { read, wrote, status: part.status };
+        }
+        (self.edge, self.made) = self.sums.trailer();
+        self.sent = 0;
+        self.is_over = true;
+        let (last, is_all) = self.send(out, wrote);
+        Progress { read, wrote: wrote + last, status: if is_all { Status::Done } else { Status::NeedOutput } }
+    }
+
+    /// Hands out the bytes of the header or trailer that are due, as far as `out` has room. Gives how many
+    /// that is, and whether it is all.
+    fn send(&mut self, out: &mut [u8], wrote: usize) -> (usize, bool)
+        requires { wrote ≤ length out.old }
+        ensures sends { specs.Sends self.old self.new out.old out.new wrote result.0 result.1 }
+        ensures held { specs.Held self.new.body × (length self.new.due ≤ types.EDGE) }
+    {
+        let n = (self.made - self.sent).min(out.len() - wrote);
+        put(out, wrote, self.edge.split_at(self.sent).1.split_at(n).0);
+        self.sent += n;
+        (n, self.sent == self.made)
+    }
+}
+
+/// The header, and how long it is
+fn header(format: Format) -> ([u8; EDGE], usize)
+    ensures { (take result.1 result.0 ≡ specs.header format) × (result.1 ≤ types.EDGE) }
+{
+    match format {
+        // No flags and no time, and an unknown system
+        Format::Gzip => ([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255], 10),
+        // A window of 32 KiB
+        Format::Zlib => ([0x78, 0x9c, 0, 0, 0, 0, 0, 0, 0, 0], 2),
+    }
+}
+
+impl Sums {
+    fn new(format: Format) -> Sums
+        ensures { result ≡ specs.fresh format }
+    {
+        match format {
+            Format::Gzip => Sums::Gzip(Crc32::new(), 0),
+            Format::Zlib => Sums::Zlib(Adler32::new()),
+        }
+    }
+
+    fn update(&mut self, bytes: &[u8])
+        ensures { self.new ≡ specs.added self.old bytes.now }
+    {
+        match self {
+            Sums::Gzip(crc, len) => {
+                crc.update(bytes);
+                *len = len.wrapping_add((bytes.len() % 0x1_0000_0000) as u32);
+            }
+            Sums::Zlib(sums) => sums.update(bytes),
+        }
+    }
+
+    /// The trailer, and how long it is
+    fn trailer(&mut self) -> ([u8; EDGE], usize)
+        ensures same { self.new ≡ self.old }
+        ensures trailer { (take result.1 result.0 ≡ specs.trailer self.old) × (result.1 ≤ types.EDGE) }
+    {
+        match self {
+            Sums::Gzip(crc, len) => {
+                let ([a, b, c, d], [e, f, g, h]) = (crc.value().to_le_bytes(), len.to_le_bytes());
+                ([a, b, c, d, e, f, g, h, 0, 0], 8)
+            }
+            Sums::Zlib(sums) => {
+                let [a, b, c, d] = sums.value().to_be_bytes();
+                ([a, b, c, d, 0, 0, 0, 0, 0, 0], 4)
+            }
+        }
+    }
+}

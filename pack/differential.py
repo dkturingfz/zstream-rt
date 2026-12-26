@@ -1,8 +1,8 @@
 """Checks `pack` with Python's zlib on random data: `differential.py PROGRAM SEED SECONDS`.
 
 The buffers have random sizes, and in most of the runs each call is given a random part of them, and some ask for a flush.
-zlib has to give the data back, and after each flush all that was taken until then. The output has to keep to the bound
-that the contract gives.
+The formats are chosen at random. zlib has to give the data back, and after each flush all that was taken until then.
+The output has to keep to the bound that the contract gives.
 """
 
 import collections
@@ -14,6 +14,8 @@ import zlib
 
 program, seed, seconds = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
 random.seed(seed)
+# zlib's name for each format, and the bytes of its header and trailer
+FORMATS = {"gzip": (31, 18), "zlib": (15, 6), "raw": (-15, 0)}
 
 
 def some_data():
@@ -47,7 +49,9 @@ runs, flushes, end = collections.Counter(), 0, time.monotonic() + seconds
 while time.monotonic() < end:
     data = some_data()
     level = random.randint(6, 10)
-    command = [program, str(level)]
+    format = random.choice(list(FORMATS))
+    bits, around = FORMATS[format]
+    command = [program, format, str(level)]
     kind = random.choice(["whole", "parts", "parts", "parts"])
     if kind == "parts":
         # Small buffers take long for much data.
@@ -57,7 +61,7 @@ while time.monotonic() < end:
     done = subprocess.run(command, input=data, capture_output=True, timeout=60)
     assert done.returncode == 0, (seed, command, done.stderr)
     out, count = done.stdout, 0
-    decoder, taken, given = zlib.decompressobj(-15), 0, 0
+    decoder, taken, given = zlib.decompressobj(bits), 0, 0
     for line in done.stderr.splitlines():
         now_taken, now_given = map(int, line.split())
         part = decoder.decompress(out[given:now_given])
@@ -65,7 +69,7 @@ while time.monotonic() < end:
         taken, given, count = now_taken, now_given, count + 1
     assert decoder.decompress(out[given:]) == data[taken:], (seed, command)
     assert decoder.eof and not decoder.unused_data, (seed, command)
-    assert len(out) <= len(data) + 6 * (len(data) // 1024) + 12 * (count + 1), (seed, command, len(out))
-    runs[kind] += 1
+    assert len(out) <= len(data) + 6 * (len(data) // 1024) + 12 * (count + 1) + around, (seed, command, len(out))
+    runs[f"{format} {kind}"] += 1
     flushes += count
 print(f"{sum(runs.values())} streams, {flushes} flushes: {dict(runs)}")

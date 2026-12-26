@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "zencode",
+    deps = [
+        "//adler32",
+        "//crc32",
+        "//gunzip",
+        "//unzlib",
+        "//zdeflate",
+        "//zinflate",
+        "@rattle//examples/zlib/bytes",
+        "@rattle//examples/zlib/common",
+        "@rattle//examples/zlib/format",
+        "@rattle//examples/zlib/lemmas",
+        "@rattle//library/std",
+    ],
+)

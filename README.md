@@ -17,6 +17,7 @@ repetitive data of some kinds, and on files below about 1 KiB. See [`bench`](ben
 | `//adler32` | Adler-32, updated part by part. |
 | `//unzlib` | The zlib format (RFC 1950). Checks the header and Adler-32, and returns `Mismatch` if only that is wrong. What comes after the stream is left to the caller. |
 | `//zdeflate` | A DEFLATE encoder. `feed` takes input, and flushes or ends the stream if asked. It isn't public yet. |
+| `//zencode` | The same for a gzip member or a zlib stream, with its header and checksum. It isn't public yet either. |
 | `//blocks` | The blocks of a DEFLATE stream, from literals and matches. `//zdeflate` uses it. |
 
 `//unpack` and `//pack` are programs for tests and trials. Their own loops have no contract. [`examples/zcat`](examples/zcat) has one, and
@@ -61,8 +62,8 @@ new decoder for each.
 
 ## The encoder
 
-A call of `//zdeflate` is `feed(input, out, ask)`, where `ask` is `More`, `Flush` or `End`. It isn't public yet: its functions
-and names may change.
+A call of `//zdeflate` or `//zencode` is `feed(input, out, ask)`, where `ask` is `More`, `Flush` or `End`. They aren't public yet:
+their functions and names may change.
 
 An encoder may write what it likes, as long as it decodes to its input. So it stands for a relation, not for a function:
 `Stands e taken given flushes` says that it may have taken the bytes `taken`, and given `given` for them. `Feeds`, in
@@ -75,6 +76,12 @@ An encoder may write what it likes, as long as it decodes to its input. So it st
 
 `specs/Both.antt` proves that a decoder of `//zinflate` then gives back what the encoder took, at the end and after each
 flush. The contract doesn't say that the output is small, or that it is the same however the input is cut.
+
+`//zencode` puts a header before this and a checksum after it, for `Format::Gzip` or `Format::Zlib`. Its contract, in
+`zencode/specs/State.antt`, is the same with the references of these formats: after `Done`, `given` is one gzip member or
+one zlib stream with the content `taken`, and it is at most 18 or 6 bytes longer than above. `zencode/specs/Both.antt` proves that
+`//gunzip` and `//unzlib` give back what it took. The header is always the same. That of gzip has no name, no time and no
+comment, and says that the system is unknown. For a file of many members, take an encoder for each, or `reset` it.
 
 It fills a buffer of 160 KiB, writes blocks for what is new in it, and keeps at least the last 32 KiB for matches. How it
 finds matches and chooses blocks is from the encoder of Rattle's `examples/zlib`, which takes its whole input at once. Being
@@ -104,7 +111,8 @@ of memory at level 6 and 2.3 MiB at level 10, all in all.
 | Each byte of a zlib stream's header and checksum | Proved, of the model |
 | Each step of the encoder, taking input, writing blocks and sliding the buffer | Proved, of the model |
 | What an encoder gives comes out of a `//zinflate` decoder as it went in, at the end and after each flush | Proved, from the contracts |
-| The Rattle code of all eight libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
+| What `//zencode` gives comes out of `//gunzip` or `//unzlib` as it went in, at the end and after each flush | Proved, from the contracts |
+| The Rattle code of all nine libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
 | Where a DEFLATE stream ends, and what it gives, doesn't depend on what comes after it | Proved, of the reference and the model |
 | After a `Mismatch`, another checksum and length would have made the input valid | Proved: it is in the contract of `feed` |
 | The program `//unpack`, against zlib | Tried on random streams with `unpack/differential.py`, and on all of the fixed codes with `unpack/fixed.py` |
@@ -179,7 +187,7 @@ code that names the types for `//unzlib` has to take them from there. What is ac
 
 All else may change at any time, even where the language lets you name it:
 
-- `//zdeflate`, and `//symbols` and `//blocks`, which are there for the other libraries
+- `//zdeflate` and `//zencode`, and `//symbols` and `//blocks`, which are there for the other libraries
 - The programs `//unpack`, `//pack`, `//bench/rattle` and `//bench/encode`
 - `State` and `Mode` of `//gunzip` and `//unzlib`, and all other `specs` and `proofs`. `Drains` rests on some of these:
   that no output is held back stays, but not how it is put.
@@ -215,7 +223,7 @@ use lemmas of its examples, so another commit may not do. This one was used:
 The versions of everything else are in `.bazelversion` and `MODULE.bazel`. A build checks the proofs, and fails if one
 doesn't hold:
 
-    bazel build //symbols //zinflate //gunzip //unzlib //crc32 //adler32 //blocks //zdeflate
+    bazel build //symbols //zinflate //gunzip //unzlib //crc32 //adler32 //blocks //zdeflate //zencode
 
 The tests compare `//unpack` with zlib, for each of `gzip`, `zlib` and `raw`, from a seed and for so many seconds. The
 streams are zlib's own and ones that no compressor writes, whole or damaged, and cut into parts at random:
@@ -223,7 +231,8 @@ streams are zlib's own and ones that no compressor writes, whole or damaged, and
     bazel build //unpack
     python3 unpack/differential.py bazel-bin/unpack/unpack gzip 1 60
 
-Those of `//pack` give random data to it, in parts of random sizes and with flushes, and zlib has to give it back:
+Those of `//pack` give random data to it, for any of the three formats, in parts of random sizes and with flushes, and zlib
+has to give it back:
 
     bazel build //pack
     python3 pack/differential.py bazel-bin/pack/pack 1 60

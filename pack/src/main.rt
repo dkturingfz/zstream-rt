@@ -1,4 +1,5 @@
-//! `pack LEVEL [INPUT [OUTPUT [SEED]]]`, from standard input to a raw deflate stream on standard output.
+//! `pack FORMAT LEVEL [INPUT [OUTPUT [SEED]]]`, where FORMAT is `gzip`, `zlib` or `raw`, from standard input to standard
+//! output.
 //!
 //! INPUT and OUTPUT are the sizes of the buffers in bytes, at least 1. With a SEED, each call of the encoder is given a
 //! random part of them, which may be empty, and some calls ask for a flush. For each flush that is done, a line on standard
@@ -8,9 +9,26 @@
 
 use std::env;
 use std::io::{self, Read, Write};
-use zdeflate::{Ask, Deflate, Status};
+use zdeflate::{Ask, Deflate, Progress, Status};
+use zencode::{Encoder, Format};
 
 const ROOM: usize = 1 << 16;
+
+#[derive(Drop)]
+enum Any {
+    Raw(Deflate),
+    Whole(Encoder),
+}
+
+impl Any {
+    #[unconfined]
+    fn feed(&mut self, input: &[u8], out: &mut [u8], ask: Ask) -> Progress {
+        match self {
+            Any::Raw(encoder) => encoder.feed(input, out, ask),
+            Any::Whole(encoder) => encoder.feed(input, out, ask),
+        }
+    }
+}
 
 /// How many of `len` bytes to give: all of them, or with a seed a random number.
 #[unconfined]
@@ -27,7 +45,14 @@ fn some(len: usize, seed: &mut Option<u64>) -> usize {
 #[unconfined]
 fn main() -> u8 {
     let mut arguments = env::args().skip(1);
-    let mut encoder = Deflate::new(arguments.next().unwrap().parse().unwrap());
+    let format = arguments.next().unwrap();
+    let level = arguments.next().unwrap().parse().unwrap();
+    let mut encoder = match &*format {
+        "gzip" => Any::Whole(Encoder::new(Format::Gzip, level)),
+        "zlib" => Any::Whole(Encoder::new(Format::Zlib, level)),
+        "raw" => Any::Raw(Deflate::new(level)),
+        _ => panic!("unknown format"),
+    };
     let mut size = || {
         let size = arguments.next().map_or(ROOM, |size| size.parse().unwrap());
         assert!(size > 0, "a buffer needs room");

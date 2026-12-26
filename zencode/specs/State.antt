@@ -1,0 +1,141 @@
+-- What an encoder stands for, and the contract of `feed`. It is that of `Rattle.zdeflate.specs.State`, for a whole gzip
+-- member or zlib stream.
+
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
+use Rattle.adler32.specs as adler
+from Rattle.common.specs.Claims use Deflates
+from Rattle.crc32.specs use ones, run
+from Rattle.format.specs.Bytes use big_endian, little_endian
+from Rattle.format.specs.Zlib use stream
+use Rattle.gunzip.specs as gz
+from Rattle.gunzip.specs.Reference use gunzip, member
+use Rattle.unzlib.specs as zz
+use Rattle.zdeflate.specs.State as body
+from Rattle.zdeflate.types use stream-Ask as Ask, stream-Progress as Progress, stream-Status as Status
+from Rattle.zencode.types use Format, Sums
+from native.List use drop, length, take
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- ---- the header and the trailer
+
+abbrev pub header : Format → List ℕ
+header Format.Gzip = [ 0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255 ]
+header Format.Zlib = [ 0x78, 0x9c ]
+
+abbrev pub fresh : Format → Sums
+fresh Format.Gzip = Sums.Gzip ones 0
+fresh Format.Zlib = Sums.Zlib adler.start
+
+-- after some bytes more
+abbrev pub added : Sums → List ℕ → Sums
+added (Sums.Gzip crc len) bytes = Sums.Gzip (run crc bytes) ((len + length bytes) % 2 ^ 32)
+added (Sums.Zlib sums) bytes = Sums.Zlib (adler.run sums bytes)
+
+abbrev pub trailer : Sums → List ℕ
+trailer (Sums.Gzip crc len) = little_endian 4 (bit_xor crc ones) ++ little_endian 4 len
+trailer (Sums.Zlib sums) = big_endian 4 (adler.value sums)
+
+-- ---- the encoder
+
+-- What the fields of an encoder come to
+pub record Wrapped : Type 0 where
+  pub format : Format
+  -- the encoder of what is between header and trailer
+  pub body : body.Encoder
+  pub sums : Sums
+  -- the bytes of the header or the trailer that were not given
+  pub due : List ℕ
+  -- whether the body is over
+  pub is_over : Bool
+
+abbrev pub begin : Format → Wrapped
+begin format =
+    record { format = format; body = body.begin; sums = fresh format; due = header format; is_over = false }
+
+abbrev pub wrapped : Format → body.Encoder → Sums → (edge : List ℕ) (sent made : ℕ) (is_over : Bool) → Wrapped
+wrapped format body sums edge sent made is_over = record {
+  format = format;
+  body = body;
+  sums = sums;
+  due = take (made - sent) (drop sent edge);
+  is_over = is_over;
+}
+
+abbrev pub Held : body.Encoder → Type 0
+Held e = length e.left * 8 + length e.due ≤ 8 * body.most_held
+
+-- what comes after the body
+abbrev pub ending : Bool → Sums → List ℕ
+ending true sums = trailer sums
+ending false sums = []
+
+pub record Stands (e : Wrapped) (taken given : List ℕ) (flushes : ℕ) : Type 0 where
+  -- what the body gave
+  pub inner : List ℕ
+  pub stands : body.Stands e.body taken inner flushes
+  pub all : given ++ e.due ≡ header e.format ++ (inner ++ ending e.is_over e.sums)
+  pub sums : e.sums ≡ added (fresh e.format) taken
+  pub whole : e.is_over ≡ true → Deflates taken inner
+
+-- ---- what `feed` promises
+
+-- The reference decodes `given` to `taken`. For a stream or a member that is so whatever follows it.
+abbrev pub Decodes : Format → (taken given : List ℕ) → Type 0
+Decodes Format.Gzip taken given =
+    (gunzip given ≡ some taken) × ((rest : List ℕ) → member (given ++ rest) ≡ some (taken, rest))
+Decodes Format.Zlib taken given = (rest : List ℕ) → stream (given ++ rest) ≡ some (taken, rest)
+
+-- the words of `gunzip` and `unzlib`, for which a decoder promises to hand out the message
+abbrev pub Flushed : Format → (given taken : List ℕ) → Type 0
+Flushed Format.Gzip = gz.Flushed
+Flushed Format.Zlib = zz.Flushed
+
+abbrev pub Tells : Status → Wrapped → Type 0
+Tells Status.Flushed e =
+    (taken given : List ℕ) (flushes : ℕ) → Stands e taken given flushes → Flushed e.format given taken
+Tells Status.Done e =
+    (taken given : List ℕ) (flushes : ℕ) → Stands e taken given flushes → Decodes e.format taken given
+Tells _ e = Unit {0}
+
+-- What was begun is finished first, whatever a later call asks, and after the end it takes nothing. `begun` is `Flush`
+-- or `End` from when the body writes what only that needs, until all of it is given. The end stays.
+mod _ (old new : Ask) (input out : ℕ) (ask : Ask) where
+  abbrev pub Did : Progress → Ask → Type 0
+  Did p what = (ask ≡ what × p.read ≡ input) ⊎ (old ≡ what)
+
+  abbrev pub Means : Progress → Status → Type 0
+  Means p Status.NeedInput = p.read ≡ input × ask ≡ Ask.More × new ≡ Ask.More
+  Means p Status.NeedOutput = p.wrote ≡ out × ((new ≡ old) ⊎ (new ≡ ask × p.read ≡ input))
+  Means p Status.Flushed = Did p Ask.Flush × new ≡ Ask.More
+  Means p Status.Done = Did p Ask.End × new ≡ Ask.End
+
+  abbrev pub Stops : Progress → Type 0
+  Stops p = Means p p.status
+
+-- The contract of `feed(&mut self, input: &[u8], out: &mut [u8], ask: Ask) -> Progress`. That of `new` and `reset` is
+-- that the encoder is `begin`.
+pub record Feeds (old new : Wrapped) (input out : List ℕ) (ask : Ask) (p : Progress) : Type 0 where
+  pub read : p.read ≤ length input
+  pub wrote : p.wrote ≤ length out
+  pub keeps : (taken given : List ℕ) (flushes : ℕ)
+      → Stands old taken given flushes
+      → Stands new (taken ++ take p.read input) (given ++ take p.wrote out) (body.counted p.status flushes)
+  pub stops : Stops old.body.begun new.body.begun (length input) (length out) ask p
+  pub tells : Tells p.status new
+  pub held : Held new.body × (length new.due ≤ 10)
+  pub format : new.format ≡ old.format
+
+-- ---- the step of `feed` that isn't the body's
+
+abbrev pub Sends : (old new : Wrapped) (out out' : List ℕ) (wrote n : ℕ) (is_all : Bool) → Type 0
+Sends old new out out' wrote n is_all =
+    (wrote + n ≤ length out)
+    × (length out' ≡ length out)
+    × (take wrote out' ≡ take wrote out)
+    × (old.due ≡ take n (drop wrote out') ++ new.due)
+    × (new ≡ record { format = old.format; body = old.body; sums = old.sums; due = new.due; is_over = old.is_over })
+    × ((is_all ≡ true) × (new.due ≡ []) ⊎ (is_all ≡ false) × (wrote + n ≡ length out))

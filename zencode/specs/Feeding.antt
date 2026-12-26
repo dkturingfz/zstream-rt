@@ -1,0 +1,210 @@
+-- That `feed` keeps its contract: what each of its steps makes of what the encoder stands for.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+use Rattle.adler32.specs as adler
+from Rattle.crc32.specs use run-append
+from Rattle.lemmas.specs.Base use
+    Bool, List, [], ap, ap₂, append-nil, append_assoc, drop, false, inl, inr, length, length-append, lengths, refl,
+    subst, subst₂, sym, take, take-append-add, true, ◌++◌, ◌∙◌, ◌≡◌, ◌≢◌
+use Rattle.zdeflate.specs.State as body
+from Rattle.zdeflate.types use stream-Ask as Ask, stream-Progress as Progress, stream-Status as Status
+from Rattle.zencode.specs.Formats use decodes, flushes as flushes_
+from Rattle.zencode.specs.State use
+    Decodes, Flushed, Means, Sends, Stands, Stops, Tells, Wrapped, added, ending, fresh, header, trailer
+from Rattle.zencode.types use Sums
+from native.List use take-add
+
+-- What a call has done so far. The bytes `out` were `first`, and `now` is the encoder.
+pub record Going (old now : Wrapped) (input first out : List ℕ) (read wrote : ℕ) (count : ℕ → ℕ) : Type 0 where
+  pub wrote_in : (wrote ≤ length first) × (length out ≡ length first)
+  pub format : now.format ≡ old.format
+  pub keeps : (taken given : List ℕ) (flushes : ℕ)
+      → Stands old taken given flushes
+      → Stands now (taken ++ take read input) (given ++ take wrote out) (count flushes)
+
+pub starts : (old : Wrapped) (input out : List ℕ) → Going old old input out out 0 0 (λ n. n)
+starts old input out = record {
+  wrote_in = (omega, refl);
+  format = refl;
+  keeps = λ taken given flushes s.
+      subst₂ (λ t g. Stands old t g flushes) (sym (append-nil taken)) (sym (append-nil given)) s;
+}
+
+pub added_twice : (s : Sums) (xs ys : List ℕ) → added (added s xs) ys ≡ added s (xs ++ ys)
+added_twice (Sums.Gzip crc len) xs ys =
+    ap₂ Sums.Gzip (sym (run-append crc xs ys)) (omega (length-append xs ys))
+added_twice (Sums.Zlib sums) xs ys = ap Sums.Zlib (sym (adler.run-append sums xs ys))
+
+mod _ (old now : Wrapped) (input first out : List ℕ) (read wrote : ℕ) (count : ℕ → ℕ)
+    (g : Going old now input first out read wrote count) where
+
+  -- Bytes of the header or the trailer are given.
+  pub sends : (next : Wrapped) (out' : List ℕ) (n : ℕ) (is_all : Bool)
+      → Sends now next out out' wrote n is_all
+      → Going old next input first out' read (wrote + n) count
+  sends next out' n is_all (fits, long, before, due, same, _) = record {
+    wrote_in = (omega (fits, g.wrote_in.1), long ∙ g.wrote_in.1);
+    format = ap (λ e. e.format) same ∙ g.format;
+    keeps = λ taken given flushes s.
+        let was = g.keeps taken given flushes s in
+        let xs = take n (drop wrote out') in
+        let all : (given ++ take wrote out) ++ xs ≡ given ++ take (wrote + n) out' =
+          append_assoc given (take wrote out) xs
+          ∙ ap (λ l. given ++ l) (ap (λ l. l ++ xs) (sym before) ∙ sym (take-add wrote n out')) in
+        subst₂ (λ e g. Stands e (taken ++ take read input) g (count flushes)) (sym same) all (record {
+          inner = was.inner;
+          stands = was.stands;
+          all = append_assoc (given ++ take wrote out) xs next.due
+            ∙ ap (λ l. (given ++ take wrote out) ++ l) (sym due) ∙ was.all;
+          sums = was.sums;
+          whole = was.whole;
+        });
+  }
+
+-- The body takes and gives. The header is out, and `front` is what was written.
+pub feeds : (old now : Wrapped) (input first out : List ℕ) (wrote : ℕ)
+    → Going old now input first out 0 wrote (λ n. n)
+    → (next : body.Encoder) (out' front back : List ℕ) (ask : Ask) (p : Progress)
+    → now.due ≡ []
+    → now.is_over ≡ false
+    → (out' ≡ front ++ back) × (front ≡ take wrote out) × (length out' ≡ length out)
+    → body.Feeds now.body next input back ask p
+    → Going old
+        (record {
+          format = now.format;
+          body = next;
+          sums = added now.sums (take p.read input);
+          due = now.due;
+          is_over = now.is_over;
+        })
+        input first out' p.read (wrote + p.wrote) (body.counted p.status)
+feeds old now input first out wrote g next out' front back ask p none on (is, front_is, long) f = record {
+  wrote_in = (omega (f.wrote, front_long, ap length is, length-append front back, long, g.wrote_in),
+    long ∙ g.wrote_in.1);
+  format = g.format;
+  keeps = λ taken given flushes s.
+      let was = g.keeps taken given flushes s in
+      let xs = take p.read input in
+      let ys = take p.wrote back in
+      let t : taken ++ take 0 input ≡ taken = append-nil taken in
+      let stands = f.keeps taken was.inner flushes
+        (subst (λ l. body.Stands now.body l was.inner flushes) t was.stands) in
+      let all : given ++ take (wrote + p.wrote) out' ≡ (given ++ take wrote out) ++ ys =
+        ap (λ l. given ++ l) (ap (take (wrote + p.wrote)) is ∙ parts) ∙ sym (append_assoc given (take wrote out) ys) in
+      let h = header now.format in
+      let end = λ (sums : Sums). ending now.is_over sums in
+      let no_end : (sums : Sums) → end sums ≡ [] = λ sums. ap (λ b. ending b sums) on in
+      let before : given ++ take wrote out ≡ h ++ was.inner =
+        sym (append-nil _) ∙ ap (λ l. (given ++ take wrote out) ++ l) (sym none) ∙ was.all
+        ∙ ap (λ l. h ++ (was.inner ++ l)) (no_end now.sums) ∙ ap (λ l. h ++ l) (append-nil was.inner) in
+      record {
+        inner = was.inner ++ ys;
+        stands = stands;
+        all =
+          ap₂ (λ a b. a ++ b) all none ∙ append-nil _
+          ∙ ap (λ l. l ++ ys) before ∙ append_assoc h was.inner ys
+          ∙ ap (λ l. h ++ l) (sym (append-nil _) ∙ ap (λ l. (was.inner ++ ys) ++ l) (sym (no_end (added now.sums xs))));
+        sums = ap (λ s. added s xs) (was.sums ∙ ap (added (fresh now.format)) t)
+          ∙ added_twice (fresh now.format) taken xs;
+        whole = λ over. absurd (cc (over, on));
+      };
+}
+  where
+    front_long : length front ≡ wrote
+    front_long = omega (ap length front_is, lengths, g.wrote_in)
+    parts : take (wrote + p.wrote) (front ++ back) ≡ take wrote out ++ take p.wrote back
+    parts =
+        ap (λ n. take (n + p.wrote) (front ++ back)) (sym front_long)
+        ∙ take-append-add front back p.wrote
+        ∙ ap (λ l. l ++ take p.wrote back) front_is
+
+-- The body is over, and the trailer is to come.
+pub closes : (old now : Wrapped) (input first out : List ℕ) (read wrote : ℕ) (count : ℕ → ℕ)
+    → Going old now input first out read wrote count
+    → now.due ≡ []
+    → now.is_over ≡ false
+    → body.Tells Status.Done now.body
+    → Going old
+        (record { format = now.format; body = now.body; sums = now.sums; due = trailer now.sums; is_over = true })
+        input first out read wrote count
+closes old now input first out read wrote count g none on tells = record {
+  wrote_in = g.wrote_in;
+  format = g.format;
+  keeps = λ taken given flushes s.
+      let was = g.keeps taken given flushes s in
+      let so_far = given ++ take wrote out in
+      let h = header now.format in
+      record {
+        inner = was.inner;
+        stands = was.stands;
+        all =
+          ap (λ l. l ++ trailer now.sums)
+            (sym (append-nil so_far) ∙ ap (λ l. so_far ++ l) (sym none) ∙ was.all
+              ∙ ap (λ b. h ++ (was.inner ++ ending b now.sums)) on ∙ ap (λ l. h ++ l) (append-nil was.inner))
+          ∙ append_assoc h was.inner (trailer now.sums);
+        sums = was.sums;
+        whole = λ _. tells _ was.inner (count flushes) was.stands;
+      };
+}
+
+-- ---- what `Done` and `Flushed` say
+
+pub tells_done : (e : Wrapped) → e.due ≡ [] → e.is_over ≡ true → Tells Status.Done e
+tells_done e none over taken given flushes s =
+    subst (Decodes e.format taken)
+      (sym (sym (append-nil given) ∙ ap (λ l. given ++ l) (sym none) ∙ s.all
+        ∙ ap₂ (λ b sums. header e.format ++ (s.inner ++ ending b sums)) over s.sums))
+      (decodes e.format taken s.inner (s.whole over))
+
+pub tells_flushed : (e : Wrapped)
+    → e.due ≡ []
+    → e.is_over ≡ false
+    → body.Tells Status.Flushed e.body
+    → Tells Status.Flushed e
+tells_flushed e none on tells taken given flushes s =
+    subst (λ l. Flushed e.format l taken)
+      (sym (sym (append-nil given) ∙ ap (λ l. given ++ l) (sym none) ∙ s.all
+        ∙ ap (λ b. header e.format ++ (s.inner ++ ending b e.sums)) on
+        ∙ ap (λ l. header e.format ++ l) (append-nil s.inner)))
+      (flushes_ e.format taken s.inner (tells taken s.inner flushes s.stands))
+
+-- the first step of a call
+pub opens : (old next : Wrapped) (input out out' : List ℕ) (n : ℕ) (is_all : Bool)
+    → Sends old next out out' 0 n is_all
+    → Going old next input out out' 0 n (λ n. n)
+opens old next input out out' n is_all s =
+    subst (λ w. Going old next input out out' 0 w (λ n. n)) {x = 0 + n} {y = n} omega
+      (sends old old input out out 0 0 (λ n. n) (starts old input out) next out' n is_all s)
+
+-- While the body isn't over, a call says what the body says.
+mod _ (e : Wrapped) (none : e.due ≡ []) (on : e.is_over ≡ false) where
+  pub tells_on : (s : Status) → s ≢ Status.Done → body.Tells s e.body → Tells s e
+  tells_on Status.NeedInput h t = tt
+  tells_on Status.NeedOutput h t = tt
+  tells_on Status.Flushed h t = tells_flushed e none on t
+  tells_on Status.Done h t = absurd (h refl)
+
+pub stops_on : (old new : body.Encoder) (input out wrote : ℕ) (ask : Ask) (p : Progress)
+    → p.status ≢ Status.Done
+    → body.Stops old new input out ask p
+    → Stops old.begun new.begun input (wrote + out) ask
+        (record { read = p.read; wrote = wrote + p.wrote; status = p.status })
+stops_on old new input out wrote ask p = go p.status
+  where
+    go : (s : Status) → s ≢ Status.Done
+        → body.Means old new input out ask p s
+        → Means old.begun new.begun input (wrote + out) ask
+            (record { read = p.read; wrote = wrote + p.wrote; status = p.status }) s
+    go Status.NeedInput h m = m
+    go Status.NeedOutput h m =
+        (omega m.0, elim m.1 [ | inl same ↦ inl same | inr new ↦ inr (new.1, new.2) ])
+    go Status.Flushed h m = m
+    go Status.Done h m = absurd (h refl)
+
+-- The body is over with this call. So is the encoder if the trailer had room, and else `out` is full.
+pub stops_over : (old new : Ask) (input out : ℕ) (ask : Ask) (read part wrote : ℕ)
+    → Means old new input out ask (record { read = read; wrote = part; status = Status.Done }) Status.Done
+    → wrote ≡ out
+    → Means old new input out ask (record { read = read; wrote = wrote; status = Status.NeedOutput }) Status.NeedOutput
+stops_over old new input out ask read part wrote m full =
+    (full, elim m.0 [ | inl did ↦ inr (m.1 ∙ sym did.0, did.1) | inr was ↦ inl (m.1 ∙ sym was) ])

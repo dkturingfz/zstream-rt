@@ -1,0 +1,265 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Stream {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.zencode.crate.needs {𝓁} as needs
+from Prim.Native.Nat use min
+from Rattle.lemmas.specs.Base use
+    Bool, List, [], ap, ap₂, drop, eqb, false, inl, inr, length, length-append, lengths, refl, subst, subst₂, sym,
+    take, true, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.lemmas.specs.Paste use paste
+use Rattle.zencode.specs as specs
+from Rattle.zdeflate.specs.State use
+    Encoder as Body, Feeds as Body_feeds, Means as Body_means, Tells as Body_tells, counted
+from Rattle.zdeflate.specs.Fields use given_parts, put_before, put_there
+from Rattle.zdeflate.types use stream-Ask as Ask, stream-Progress as Progress, stream-Status as Status
+from Rattle.zencode.specs.Feeding use Going, closes, feeds, opens, sends, stops_on, stops_over, tells_done, tells_on
+from Rattle.zencode.types use Format, Sums
+from Rattle.zencode.specs.State use Means, Stops
+from Rattle.zinflate.specs.Buffer use length-paste
+
+-- Either all is handed out, or `out` is full.
+all_or_full : (edge : List ℕ) (sent made wrote len : ℕ)
+    → sent ≤ made
+    → wrote ≤ len
+    → let n = min (made - sent) (len - wrote) in
+      (eqb (sent + n) made ≡ true) × (take (made - (sent + n)) (drop (sent + n) edge) ≡ [])
+      ⊎ (eqb (sent + n) made ≡ false) × (wrote + n ≡ len)
+all_or_full edge sent made wrote len inside room = go (eqb (sent + n) made) refl
+  where
+    n : ℕ
+    n = min (made - sent) (len - wrote)
+
+    go : (b : Bool) → eqb (sent + n) made ≡ b
+        → (eqb (sent + n) made ≡ true) × (take (made - (sent + n)) (drop (sent + n) edge) ≡ [])
+          ⊎ (eqb (sent + n) made ≡ false) × (wrote + n ≡ len)
+    go true h = inl (h, ap (λ k. take k (drop (sent + n) edge)) {x = made - (sent + n)} {y = 0} (grind h))
+    go false h = inr (h, grind (h, inside, room))
+
+pub impl-Encoder-send-returns-clause-sends : needs.impl-Encoder-send-returns-clause-sends-goal
+impl-Encoder-send-returns-clause-sends known =
+    let f = known.fields_of-self in
+    let n = known.min-n.result in
+    let part = take n (drop f.sent f.edge) in
+    let is : known.args.out.new ≡ paste known.args.wrote known.args.out.old part =
+      grind_qf (known.split_at-2.ensures.front, known.split_at.ensures.rest) in
+    let few : (n ≤ f.made - f.sent) × (n ≤ length known.args.out.old - known.args.wrote) =
+      omega (known.min-n.ensures.value, known.len.ensures.value) in
+    let long : length part ≡ n = omega (lengths, few, known.invariant_of-self, known.ranges-fields_of-self) in
+    let fits : known.args.wrote + n ≤ length known.args.out.old = omega (few, known.requires) in
+    rw (known.end-self, f.is, is)
+      (fits, length-paste known.args.wrote known.args.out.old part (omega (long, fits)), put_before _ _ _ n long fits,
+        given_parts f.edge f.sent f.made n (omega (few, known.invariant_of-self))
+          ∙ ap (λ l. l ++ take (f.made - (f.sent + n)) (drop (f.sent + n) f.edge)) (sym (put_there _ _ _ n long fits)),
+        refl,
+        rw (known.min-n.ensures.value, known.len.ensures.value)
+          (all_or_full f.edge f.sent f.made known.args.wrote (length known.args.out.old) grind_qf known.requires))
+
+-- ---- `feed`
+
+all_out : (is_all : Bool) {next out : List ℕ} {wrote : ℕ}
+    → is_all ≡ true
+    → (is_all ≡ true) × (next ≡ []) ⊎ (is_all ≡ false) × (wrote ≡ length out)
+    → next ≡ []
+all_out is_all is (inl h) = h.1
+all_out is_all is (inr h) = absurd (cc (is, h.0))
+
+is_full : (is_all : Bool) {next out : List ℕ} {wrote : ℕ}
+    → is_all ≡ false
+    → (is_all ≡ true) × (next ≡ []) ⊎ (is_all ≡ false) × (wrote ≡ length out)
+    → wrote ≡ length out
+is_full is_all is (inl h) = absurd (cc (is, h.0))
+is_full is_all is (inr h) = h.1
+
+pub impl-Encoder-feed-returns-then-not-is_all : needs.impl-Encoder-feed-returns-then-not-is_all-goal
+impl-Encoder-feed-returns-then-not-is_all known =
+    let old = known.args.self.old in
+    let sent = known.send-first.ensures.sends in
+    let g = opens old _ known.args.input.now known.args.out.old _ _ _ sent in
+    rw (known.end-out, known.end-self) (record {
+      read = omega;
+      wrote = omega (sent.0, sent.1);
+      keeps = g.keeps;
+      stops = (omega (is_full known.send-first.result.1 {out = known.args.out.old} known.if-not-is_all.is sent.5,
+          sent.1),
+        inl (ap (λ e. e.body.begun) sent.4));
+      tells = tt;
+      held = known.send-first.ensures.held;
+      format = g.format;
+    })
+
+pub impl-Encoder-feed-returns-then-is_over : needs.impl-Encoder-feed-returns-then-is_over-goal
+impl-Encoder-feed-returns-then-is_over known =
+    let old = known.args.self.old in
+    let f = known.fields_of-self in
+    let sent = known.send-first.ensures.sends in
+    let g = opens old _ known.args.input.now known.args.out.old _ _ _ sent in
+    let over : known.borrow-send-2.new.is_over ≡ true = ap (λ e. e.is_over) f.is ∙ known.if-is_over.is in
+    let end : known.borrow-send-2.new.body.begun ≡ Ask.End =
+      ap (λ e. e.body.begun) f.is ∙ known.invariant_of-self.over known.if-is_over.is in
+    rw (known.end-out, known.end-self) (record {
+      read = omega;
+      wrote = omega (sent.0, sent.1);
+      keeps = g.keeps;
+      stops = (inr (sym (ap (λ e. e.body.begun) sent.4) ∙ end), end);
+      tells = tells_done _
+        (all_out known.send-first.result.1 {out = known.args.out.old} known.if-not-is_all.is sent.5) over;
+      held = known.send-first.ensures.held;
+      format = g.format;
+    })
+
+-- the encoder once the body has taken and given
+abbrev fed : specs.Wrapped → Body → List ℕ → specs.Wrapped
+fed now next xs = record {
+  format = now.format;
+  body = next;
+  sums = specs.added now.sums xs;
+  due = now.due;
+  is_over = now.is_over;
+}
+
+-- when the trailer is to come
+abbrev ended : Format → Body → Sums → List ℕ → specs.Wrapped
+ended format body sums due = record { format = format; body = body; sums = sums; due = due; is_over = true }
+
+pub impl-Encoder-feed-returns-then-not-matches : needs.impl-Encoder-feed-returns-then-not-matches-goal
+impl-Encoder-feed-returns-then-not-matches known =
+    let old = known.args.self.old in
+    let now = known.borrow-send-2.new in
+    let f = known.fields_of-self in
+    let input = known.args.input.now in
+    let out = known.args.out.old in
+    let mid = known.borrow-send.new in
+    let out' = known.borrow-split_at_mut.new in
+    let ask = known.args.ask in
+    let p = known.feed-part.result in
+    let first = known.send-first.result.0 in
+    let sent = known.send-first.ensures.sends in
+    let none : now.due ≡ [] = all_out known.send-first.result.1 {out = out} known.if-not-is_all.is sent.5 in
+    let on : now.is_over ≡ false = ap (λ e. e.is_over) f.is ∙ known.if-is_over.is in
+    let next = known.borrow-feed-2.new in
+    let back = known.borrow-feed.new in
+    let call : Body_feeds now.body next input back ask p =
+      subst (λ b. Body_feeds b next input back ask p) (sym (ap (λ e. e.body) f.is)) known.feed-part.ensures.value in
+    let front = known.split_at_mut.result.0.new in
+    let parts : (out' ≡ front ++ back) × (front ≡ take first mid) × (length out' ≡ length mid) =
+      (known.split_at_mut.ensures.writes_back ∙ ap (λ l. front ++ l) known.end-value.1.0,
+        known.end-value.0 ∙ known.split_at_mut.ensures.front, known.borrow-split_at_mut.length) in
+    let fed_is : fed now next (take p.read input)
+        ≡ specs.wrapped f.format next known.borrow-update.new f.edge f.sent f.made f.is_over =
+      ap (λ e. fed e next (take p.read input)) f.is
+      ∙ ap (λ sums. specs.wrapped f.format next sums f.edge f.sent f.made f.is_over)
+          (ap (specs.added f.sums) (sym known.split_at.ensures.front) ∙ sym known.update.ensures.value) in
+    let g = feeds old now input out mid first (opens old now input out mid _ _ sent)
+      next out' front back ask p none on parts call in
+    let begun : now.body.begun ≡ old.body.begun = ap (λ e. e.body.begun) sent.4 in
+    let isnt_done : p.status ≢ Status.Done = λ is.
+      elim known.matches!match-status.branch [
+        | inl way ↦ absurd (cc (way.value-is, known.if-not-matches.is))
+        | inr way ↦ elim way.matches!in_default.is [
+          | inl s ↦ absurd (cc (s.is, is))
+          | inr s ↦ elim s [ | inl s ↦ absurd (cc (s.is, is)) | inr s ↦ absurd (cc (s.is, is)) ]
+        ]
+      ] in
+    let said : Progress = record { read = p.read; wrote = first + p.wrote; status = p.status } in
+    rw (known.end-out, known.end-self) (subst (λ e. specs.Feeds old e input out' ask said) fed_is (record {
+      read = call.read;
+      wrote = omega (g.wrote_in);
+      keeps = g.keeps;
+      stops = subst₂ (λ b n. Stops b next.begun (length input) n ask said) begun
+        (omega (ap length parts.0, length-append front back, ap length parts.1, lengths, sent.0, sent.1, g.wrote_in))
+        (stops_on now.body next (length input) (length back) first ask p isnt_done call.stops);
+      tells = tells_on (fed now next (take p.read input)) none on p.status isnt_done call.tells;
+      held = (call.held, omega (ap length none));
+      format = g.format;
+    }))
+
+pub impl-Encoder-feed-returns : needs.impl-Encoder-feed-returns-goal
+impl-Encoder-feed-returns known =
+    let old = known.args.self.old in
+    let now = known.borrow-send-2.new in
+    let f = known.fields_of-self in
+    let input = known.args.input.now in
+    let out = known.args.out.old in
+    let mid = known.borrow-send.new in
+    let out' = known.borrow-split_at_mut.new in
+    let ask = known.args.ask in
+    let p = known.feed-part.result in
+    let first = known.send-first.result.0 in
+    let sent = known.send-first.ensures.sends in
+    let none : now.due ≡ [] = all_out known.send-first.result.1 {out = out} known.if-not-is_all.is sent.5 in
+    let on : now.is_over ≡ false = ap (λ e. e.is_over) f.is ∙ known.if-is_over.is in
+    let next = known.borrow-feed-2.new in
+    let back = known.borrow-feed.new in
+    let call : Body_feeds now.body next input back ask p =
+      subst (λ b. Body_feeds b next input back ask p) (sym (ap (λ e. e.body) f.is)) known.feed-part.ensures.value in
+    let front = known.split_at_mut.result.0.new in
+    let parts : (out' ≡ front ++ back) × (front ≡ take first mid) × (length out' ≡ length mid) =
+      (known.split_at_mut.ensures.writes_back ∙ ap (λ l. front ++ l) known.end-value.1.0,
+        known.end-value.0 ∙ known.split_at_mut.ensures.front, known.borrow-split_at_mut.length) in
+    let fed_is : fed now next (take p.read input)
+        ≡ specs.wrapped f.format next known.borrow-update.new f.edge f.sent f.made f.is_over =
+      ap (λ e. fed e next (take p.read input)) f.is
+      ∙ ap (λ sums. specs.wrapped f.format next sums f.edge f.sent f.made f.is_over)
+          (ap (specs.added f.sums) (sym known.split_at.ensures.front) ∙ sym known.update.ensures.value) in
+    let g = feeds old now input out mid first (opens old now input out mid _ _ sent)
+      next out' front back ask p none on parts call in
+    let begun : now.body.begun ≡ old.body.begun = ap (λ e. e.body.begun) sent.4 in
+    let is_done : p.status ≡ Status.Done = elim known.matches!match-status.branch [
+      | inl way ↦ way.matches!in-Done.is
+      | inr way ↦ absurd (cc (way.value-is, known.if-not-matches.is))
+    ] in
+    let e = fed now next (take p.read input) in
+    let c = closes old e input out out' p.read (first + p.wrote) (counted p.status) g none on
+      (subst (λ s. Body_tells s next) is_done call.tells) in
+    let sums = known.borrow-trailer.new in
+    let edge = known.trailer-edge.result.0 in
+    let made = known.trailer-edge.result.1 in
+    let sums_is : e.sums ≡ sums = ap (λ e. e.sums) fed_is ∙ sym known.trailer-edge.ensures.same in
+    let closed = ended e.format next e.sums (specs.trailer e.sums) in
+    let closed_is : closed ≡ specs.wrapped f.format next sums edge 0 made true =
+      ap₂ (λ format sums. ended format next sums (specs.trailer sums)) (ap (λ e. e.format) f.is) sums_is
+      ∙ ap (ended f.format next sums)
+          (ap specs.trailer known.trailer-edge.ensures.same
+          ∙ sym known.trailer-edge.ensures.trailer.0
+          ∙ ap (λ k. take k edge) {x = made} {y = made - 0} omega) in
+    let end = known.borrow-send-4.new in
+    let last_out = known.borrow-send-3.new in
+    let n = known.send-last.result.0 in
+    let is_all = known.send-last.result.1 in
+    let last : specs.Sends closed end out' last_out (first + p.wrote) n is_all =
+      subst (λ w. specs.Sends w end out' last_out (first + p.wrote) n is_all) (sym closed_is)
+        known.send-last.ensures.sends in
+    let done = sends old closed input out out' p.read (first + p.wrote) (counted p.status) c
+      end last_out n is_all last in
+    let whole : Going old end input out last_out p.read (first + p.wrote + n) (counted Status.Done) =
+      subst (λ s. Going old end input out last_out p.read (first + p.wrote + n) (counted s)) is_done done in
+    let stop : Means old.body.begun next.begun (length input) (length last_out) ask p Status.Done =
+      subst (λ b. Means b next.begun (length input) (length last_out) ask p Status.Done) begun
+        (subst (Body_means now.body next (length input) (length back) ask p) is_done call.stops) in
+    let end_begun : end.body.begun ≡ next.begun = ap (λ e. e.body.begun) last.4 in
+    let says : Status → Progress = λ s. record { read = p.read; wrote = first + p.wrote + n; status = s } in
+    rw (known.end-out, known.end-self)
+      (elim known.if-is_all.branch [
+        | inl way ↦ subst (λ s. specs.Feeds old end input last_out ask (says s)) (sym way.value-is) (record {
+            read = call.read;
+            wrote = omega (whole.wrote_in);
+            keeps = whole.keeps;
+            stops = (stop.0, end_begun ∙ stop.1);
+            tells = tells_done end (all_out is_all {out = out'} way.if-is_all.is last.5) (ap (λ e. e.is_over) last.4);
+            held = known.send-last.ensures.held;
+            format = whole.format;
+          })
+        | inr way ↦ subst (λ s. specs.Feeds old end input last_out ask (says s)) (sym way.value-is) (record {
+            read = call.read;
+            wrote = omega (whole.wrote_in);
+            keeps = whole.keeps;
+            stops = subst (λ b. Means old.body.begun b (length input) (length last_out) ask (says Status.NeedOutput)
+                Status.NeedOutput)
+              (sym end_begun)
+              (stops_over old.body.begun next.begun (length input) (length last_out) ask p.read p.wrote
+                (first + p.wrote + n) stop
+                (is_full is_all {out = out'} way.if-is_all.is last.5 ∙ sym last.1));
+            tells = tt;
+            held = known.send-last.ensures.held;
+            format = whole.format;
+          })
+      ])
