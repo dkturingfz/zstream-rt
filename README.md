@@ -192,8 +192,9 @@ The names in contracts are those of each library's `specs`. Those of flushing, s
 and `Follows`, and the proofs of the last two, `arrives` and `follows`. A contract may promise more in a later version, but not less.
 What the functions accept and refuse is part of this too, as [Strictness](#strictness) has it.
 
-`//zencode` is public from version 0.3.0 on, which isn't out yet. Any `level` is accepted, and stays so. What isn't promised is
-what a level does, how long the output is below the bound, and that the same input gives the same bytes in another version.
+Version 0.3.0 makes `//zencode` public. The other public libraries are as in 0.2.0. An `Encoder` accepts any
+`level`, and that stays so. What isn't promised is what a level does, how long the output is below the bound, and that the same
+input gives the same bytes in another version.
 
 Version 0.2.0 has a new `Mismatch` in the `Status` of `//gunzip` and `//unzlib`, for what was `Invalid` before, and
 `//unzlib` has a `Status` and a `Progress` of its own in place of `//zinflate`'s. So a `match` on these needs a new arm, and
