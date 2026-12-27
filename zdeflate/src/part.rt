@@ -55,7 +55,8 @@ impl Writer {
                 Either::Planned(Search::new(Effort { keys, short_keys, long, depth, cover }))
             },
             apart: match level {
-                0..=8 => 1024,
+                0..=1 => 2048,
+                2..=8 => 1024,
                 9 => 512,
                 _ => 256,
             },

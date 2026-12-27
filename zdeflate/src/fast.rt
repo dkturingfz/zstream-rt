@@ -5,7 +5,7 @@ use blocks::Blocks;
 use bytes::{extend_match, load32, load64, match8, match32};
 
 /// As many as stay in the nearest cache
-const SLOTS: usize = 1 << 13;
+const SLOTS: usize = 1 << 14;
 
 /// For each hash, the low 16 bits of the last place that had it. Nothing in it needs to be right, since each match is
 /// compared with the input.
@@ -20,7 +20,7 @@ pub(crate) struct Fast {
 fn slot(word: u64) -> usize
     ensures { result < types.fast-SLOTS }
 {
-    ((word << 24).wrapping_mul(0x9e37_79b1_85eb_ca87) >> 51) as usize
+    ((word << 24).wrapping_mul(0x9e37_79b1_85eb_ca87) >> 50) as usize
 }
 
 impl Fast {
@@ -64,8 +64,11 @@ fn pass(data: &[u8], start: usize, stop: usize, heads: &mut [u16], blocks: &mut 
         let slot = slot(word);
         let back = (at + 0xffff - heads[slot] as usize) & 0xffff;
         heads[slot] = (at & 0xffff) as u16;
-        if back < REACH && back < at && load32(data, at - 1 - back) == (word % 0x1_0000_0000) as u32 {
-            let len = matched(data, at, at - 1 - back);
+        // One jump for all three, since each by itself is hard to foresee.
+        let from = if back < at { at - 1 - back } else { 0 };
+        let is_same = load32(data, from) == (word % 0x1_0000_0000) as u32;
+        if (back < REACH) & (back < at) & is_same {
+            let len = matched(data, at, from);
             if len >= 3 {
                 blocks.literals(done, at);
                 blocks.repeat(back + 1, len);

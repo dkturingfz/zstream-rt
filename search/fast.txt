@@ -1,6 +1,8 @@
 # Every setting that was tried for level 1, next to the old one. The rounds in order, 9 to 41 turns each. dev: the 24 files to
 # choose by, new: the first 16 others. after: which places in a match are noted, bits: of the table, back: extends to the left,
-# two: two places at once, rep: tries the last distance, ways: two places for each hash, tag: more bits of the hash
+# two: two places at once, rep: tries the last distance, ways: two places for each hash, tag: more bits of the hash. join: one jump for all three conditions,
+# few: up to two literals without a jump, wide: compares 64 bytes first, apart: tokens between block ends, far: leaves out short
+# matches from further away
 dev   1 size +0.00% time +0.0% | worst size cpp +0.0% time cpp +0% best time cpp +0% | base
 dev  11 size +0.00% time +2.2% | worst size cpp +0.0% time pak +16% best time html -1% | {}
 dev  12 size +1.70% time -7.0% | worst size svg +2.9% time json +0% best time csv -15% | {'bits': 12}
@@ -74,3 +76,58 @@ new  12 size -0.36% time -7.4% | worst size ui +3.2% time ui +3% best time otf -
 third, the version for the library, 81 turns, size and time for each file:
 size -2.80% time -2.62%
 bin -1.6/-1.7 cjs -4.3/-3.7 cmake -4.5/-5.0 headless_shell -6.8/-7.2 hyb -0.7/-1.8 mjs -2.5/-3.3 mo -2.6/-4.5 otp -0.0/+1.1 properties -4.5/-0.4 pyi -4.1/-3.1 s -3.3/-2.3 sdg -0.7/-0.7 sdv -0.0/-1.1 wasm -1.8/-3.0 xba -4.2/-4.2 xsl -2.8/-0.9
+== rounds 2+: base is 13f70ab, dev is 56 files
+dev   1 size +0.00% time +0.0% | worst size cpp +0.0% time cpp +0% best time cpp +0% | base
+dev  11 size +0.00% time +0.9% | worst size cpp +0.0% time xml +2% best time css -1% | {}
+dev  12 size +0.00% time -0.6% | worst size cpp +0.0% time ui +1% best time csv -2% | {'few': 1}
+dev  13 size +0.00% time -0.6% | worst size cpp +0.0% time svg +1% best time xml -4% | {'wide': 1}
+dev  14 size +0.00% time -0.3% | worst size cpp +0.0% time ui +1% best time xml -5% | {'few': 1, 'wide': 1}
+dev  15 size -0.16% time +2.8% | worst size html +0.4% time ui +9% best time csv -4% | {'two': 1}
+dev  16 size -0.16% time +1.7% | worst size html +0.4% time ui +9% best time csv -6% | {'two': 1, 'few': 1}
+dev  17 size -0.16% time +1.4% | worst size html +0.4% time otp +8% best time csv -5% | {'two': 1, 'few': 1, 'wide': 1}
+dev  18 size +2.04% time -5.2% | worst size headless_shell +7.2% time html +2% best time csv -13% | {'bits': 12, 'few': 1, 'wide': 1}
+dev  19 size +0.36% time -1.2% | worst size html +3.5% time headless_shell +2% best time xml -6% | {'after': 17, 'few': 1, 'wide': 1}
+dev  20 size -0.30% time +0.2% | worst size object +0.1% time yaml +3% best time xml -5% | {'after': 18, 'few': 1, 'wide': 1}
+dev  21 size -1.28% time +2.9% | worst size otp -0.0% time pod +5% best time xml -3% | {'back': 1, 'few': 1, 'wide': 1}
+== round 3 (round 2 met the rule to stop; went on since these places had not been tried)
+dev   1 size +0.00% time +0.0% | worst size cpp +0.0% time cpp +0% best time cpp +0% | base
+dev  11 size +0.00% time -8.1% | worst size cpp +0.0% time ui -1% best time sdg -22% | {'join': 1}
+dev  12 size +0.00% time -6.6% | worst size cpp +0.0% time elf2 +0% best time sdg -21% | {'join': 1, 'wide': 1}
+dev  13 size +0.00% time -8.1% | worst size cpp +0.0% time table -2% best time sdg -24% | {'join': 1, 'wide': 1, 'few': 1}
+dev  14 size -0.16% time -4.1% | worst size html +0.4% time ui +4% best time sdg -19% | {'join': 1, 'two': 1, 'wide': 1, 'few': 1}
+dev  15 size -0.13% time +5.8% | worst size xml +0.1% time otp +14% best time cpp +3% | {'apart': 512}
+dev  16 size +0.16% time -4.1% | worst size ruby +0.8% time ui +0% best time so -8% | {'apart': 2048}
+dev  17 size +0.42% time -6.2% | worst size ruby +1.5% time yaml -3% best time otp -11% | {'apart': 4096}
+dev  18 size +0.18% time +7.7% | worst size elf2 +1.1% time pod +18% best time java -1% | {'far': 4096}
+dev  19 size +0.05% time +5.3% | worst size html +1.3% time pod +11% best time debug -1% | {'far': 16384}
+dev  20 size +0.07% time -0.3% | worst size elf2 +0.5% time pod +12% best time sdg -22% | {'join': 1, 'far': 8192}
+dev  21 size -1.84% time +10.3% | worst size otp -0.0% time ui +27% best time otp -20% | {'lazy': 1, 'join': 1, 'wide': 1}
+== round 4
+dev   1 size +0.00% time +0.0% | worst size cpp +0.0% time cpp +0% best time cpp +0% | base
+dev  11 size +0.00% time -7.8% | worst size cpp +0.0% time po -1% best time sdg -22% | {'join': 1}
+dev  12 size +0.00% time -7.6% | worst size cpp +0.0% time table -2% best time sdg -24% | {'join': 1, 'few': 1}
+dev  13 size +0.08% time -8.1% | worst size ruby +0.5% time po -2% best time sdg -25% | {'join': 1, 'apart': 1536}
+dev  14 size +0.16% time -11.6% | worst size ruby +0.8% time po -6% best time otp -26% | {'join': 1, 'apart': 2048}
+dev  15 size +0.42% time -12.3% | worst size ruby +1.5% time elf2 -4% best time otp -31% | {'join': 1, 'apart': 4096}
+dev  16 size -0.30% time -6.4% | worst size object +0.1% time table +0% best time sdg -22% | {'join': 1, 'after': 18}
+dev  17 size -0.13% time -9.0% | worst size object +0.5% time properties -2% best time otp -26% | {'join': 1, 'after': 18, 'apart': 2048}
+dev  18 size -1.28% time -5.0% | worst size otp -0.0% time po +1% best time sdg -22% | {'join': 1, 'back': 1}
+dev  19 size -1.11% time -7.9% | worst size otp -0.0% time pod +0% best time otp -29% | {'join': 1, 'back': 1, 'apart': 2048}
+dev  20 size -1.11% time -6.5% | worst size table +0.1% time elf2 +2% best time sdg -21% | {'join': 1, 'bits': 14}
+dev  21 size +2.04% time -6.4% | worst size headless_shell +7.2% time po -1% best time sdg -23% | {'join': 1, 'bits': 12}
+dev  22 size -0.26% time -6.3% | worst size csv +0.1% time hyb +1% best time sdg -16% | {'join': 1, 'skip': 64}
+== round 5
+dev   1 size +0.00% time +0.0% | worst size cpp +0.0% time cpp +0% best time cpp +0% | base
+dev  11 size +0.00% time -6.7% | worst size cpp +0.0% time elf2 -0% best time sdg -22% | {'join': 1}
+dev  12 size +0.16% time -10.1% | worst size ruby +0.8% time elf2 -4% best time otp -27% | {'join': 1, 'apart': 2048}
+dev  13 size -0.94% time -8.2% | worst size table +0.6% time elf2 +1% best time otp -26% | {'join': 1, 'bits': 14, 'apart': 2048}
+dev  14 size -0.68% time -10.3% | worst size table +1.1% time elf2 -0% best time otp -30% | {'join': 1, 'bits': 14, 'apart': 4096}
+dev  15 size -1.46% time -5.9% | worst size table +0.5% time elf2 +5% best time otp -25% | {'join': 1, 'bits': 15, 'apart': 2048}
+dev  16 size -0.13% time -8.6% | worst size object +0.5% time elf2 -2% best time otp -27% | {'join': 1, 'after': 18, 'apart': 2048}
+dev  17 size -1.19% time -7.6% | worst size table +0.6% time hyb +3% best time sdg -16% | {'join': 1, 'bits': 14, 'apart': 2048, 'skip': 64}
+dev  18 size -0.60% time -11.3% | worst size elf2 +3.0% time table -3% best time otp -27% | {'join': 1, 'bits': 14, 'apart': 2048, 'hash': 6}
+dev  19 size -0.48% time -8.9% | worst size svg +1.3% time elf2 -0% best time otp -26% | {'join': 1, 'bits': 14, 'apart': 2048, 'after': 17}
+dev  20 size -1.78% time -6.2% | worst size table +0.3% time elf2 +3% best time otp -27% | {'join': 1, 'bits': 14, 'apart': 2048, 'back': 1}
+fourth, the version for the library, 41 turns, size and time for each file:
+size -0.77% time -10.21%
+a -0.6/-12.1 cmake -1.3/-6.4 debug -0.0/-20.3 go -1.1/-6.3 h -1.1/-9.9 html -1.5/-8.8 jmod -0.0/-24.0 js -1.0/-6.9 json +0.0/-9.9 map -1.1/-4.1 mjs -0.8/-6.7 node -0.8/-9.0 o -1.7/-6.8 pm -1.2/-6.5 py -1.0/-8.4 pyc -1.1/-11.4 pyi -0.5/-7.7 rb -1.2/-11.3 s -0.2/-5.5 so +0.1/-17.6 svg -1.0/-12.2 ts -0.9/-7.4 ttf -0.8/-9.1 txt -0.3/-15.2 vim -0.5/-9.8 xml -0.2/-11.0 yaml -0.9/-8.2

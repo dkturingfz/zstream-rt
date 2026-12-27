@@ -35,7 +35,7 @@ python3 search/levels.py bazel-bin/bench/encode/encode TRAIN HELD 60
 Here no program searches. Each idea is written by hand into a copy without proofs and timed in turns with the old one. The
 rules were set before: 24 files to choose by, and then one measurement on files of 16 other kinds. An idea had to give 2%
 fewer bytes in no more time, or take 5% less time for no more bytes, with no file more than 2% larger or 5% slower.
-[`fast.txt`](fast.txt) has every setting that was tried, 58 of them next to the old one. This is what each idea did by itself:
+[`fast.txt`](fast.txt) has every setting that was tried. This is what each idea did by itself:
 
 | Idea | Size | Time |
 | --- | ---: | ---: |
@@ -56,6 +56,27 @@ The first was chosen. It gives longer matches, so there are fewer tokens, which 
 first, and so an earlier place with the same hash replaced them. The version for the library notes them in order. It got
 another 16 files, of kinds not used before, with the same rules: **−2.8% and −2.6%**, no file larger, and none more than 1.1%
 slower. Its proof is one contract of two lines.
+
+### More rounds
+
+Four more started from there, with all files seen so far to choose by. First they looked at where it was still slower than
+level 1 of zlib-rs: on 17 of 58 files, nearly all of them text that compresses to 15% to 25%.
+
+| Round | Idea | Size | Time |
+| --- | --- | ---: | ---: |
+| 2 | Write up to two literals without a jump, since two of three matches have none before them | 0% | −1% |
+| 2 | Compare 64 bytes before the loop for long matches | 0% | −1% |
+| 3 | **One jump for whether an earlier place is valid and has the same bytes, in place of three** | 0% | −8% |
+| 3 | **Blocks may end every 2048 tokens, not 1024** | +0.2% | −4% |
+| 3 | Leave out short matches that are far away | +0.2% | +8% |
+| 3 | Look one place further, with the one jump | −1.8% | +10% |
+| 4, 5 | **A table of twice the size, with both of the above** | −0.9% | −8% |
+| 5 | Extend to the left as well | −1.8% | −6% |
+
+The second round found nothing, and what it assumed was wrong: the jump for literals isn't what takes the time. Without the
+third jump a larger table pays off, which in the first round took 9% longer. The three in bold went into the library. On 27
+files that hadn't been used, measured once: **−0.8% and −10.2%**, each of them faster, and none more than 0.1% larger. The
+larger table costs a stream of less than 1 KB 0.3 microseconds, 7% of its time. The proofs needed no change.
 
 ## Size alone
 
