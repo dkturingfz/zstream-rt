@@ -1,8 +1,9 @@
-# Every setting that was tried for level 1, next to the old one. The rounds in order, 9 to 41 turns each. dev: the 24 files to
+# The settings that were tried for level 1, next to the old one. The rounds in order, 9 to 41 turns each. dev: the 24 files to
 # choose by, new: the first 16 others. after: which places in a match are noted, bits: of the table, back: extends to the left,
 # two: two places at once, rep: tries the last distance, ways: two places for each hash, tag: more bits of the hash. join: one jump for all three conditions,
 # few: up to two literals without a jump, wide: compares 64 bytes first, apart: tokens between block ends, far: leaves out short
-# matches from further away
+# matches from further away, notes: the places as bits, fill: notes every so many places of long matches, limit: one bound for
+# the loop, reuse: takes the hashes at the start of a match from the word at hand
 dev   1 size +0.00% time +0.0% | worst size cpp +0.0% time cpp +0% best time cpp +0% | base
 dev  11 size +0.00% time +2.2% | worst size cpp +0.0% time pak +16% best time html -1% | {}
 dev  12 size +1.70% time -7.0% | worst size svg +2.9% time json +0% best time csv -15% | {'bits': 12}
@@ -131,3 +132,77 @@ dev  20 size -1.78% time -6.2% | worst size table +0.3% time elf2 +3% best time 
 fourth, the version for the library, 41 turns, size and time for each file:
 size -0.77% time -10.21%
 a -0.6/-12.1 cmake -1.3/-6.4 debug -0.0/-20.3 go -1.1/-6.3 h -1.1/-9.9 html -1.5/-8.8 jmod -0.0/-24.0 js -1.0/-6.9 json +0.0/-9.9 map -1.1/-4.1 mjs -0.8/-6.7 node -0.8/-9.0 o -1.7/-6.8 pm -1.2/-6.5 py -1.0/-8.4 pyc -1.1/-11.4 pyi -0.5/-7.7 rb -1.2/-11.3 s -0.2/-5.5 so +0.1/-17.6 svg -1.0/-12.2 ts -0.9/-7.4 ttf -0.8/-9.1 txt -0.3/-15.2 vim -0.5/-9.8 xml -0.2/-11.0 yaml -0.9/-8.2
+== automatic rounds: base is 721330b, dev is 83 files; only what each round took, score = 100 (ln time + 3 ln size)
+dev   1 size +0.00% time +0.0% | worst size cpp +0.0% time cpp +0% best time cpp +0% | base
+dev  11 size +0.00% time +1.4% | worst size cpp +0.0% time elf +5% best time cpp -1% | {}
+dev  12 size +0.00% time -0.8% | worst size cpp +0.0% time otp +3% best time cpp -3% | {'limit': 1}
+dev  13 size +0.00% time +0.8% | worst size cpp +0.0% time hyb +5% best time cpp -2% | {'reuse': 1}
+dev  14 size +0.00% time -0.9% | worst size cpp +0.0% time so +2% best time xba -4% | {'limit': 1, 'reuse': 1}
+dev  15 size -0.92% time +2.6% | worst size xsl +0.1% time csv +7% best time html -9% | {'fill': 16}
+dev  16 size -1.24% time +4.0% | worst size xsl +0.3% time ui +11% best time html -12% | {'fill': 8}
+dev  17 size +0.00% time +2.2% | worst size cpp +0.0% time csv +7% best time xml -3% | {'wide': 1}
+dev  18 size +0.00% time +1.1% | worst size cpp +0.0% time csv +5% best time cpp -2% | {'few': 1}
+dev  19 size +0.00% time -1.1% | worst size cpp +0.0% time csv +3% best time xml -8% | {'few': 1, 'wide': 1, 'limit': 1, 'reuse': 1}
+dev  20 size -0.41% time +4.2% | worst size xsl +0.2% time elf2 +8% best time html -2% | {'notes': 255}
+dev  21 size -0.70% time +3.9% | worst size xml +0.0% time node +6% best time html -1% | {'notes': 511}
+round 1 nothing better, 1 in a row; best stays at +0.00
+round 2 nothing better, 2 in a row; best stays at +0.00
+STOPPED: time best {}
+== from here steps on the way may be up to 5% slower or 1% larger
+TAKEN round 3 size -1.36% time +3.6% score -0.56 (was +0.00) | {'notes': 439, 'rep': 1}
+TAKEN round 4 size -0.14% time -3.1% score -3.53 (was -0.97) | {'hash': 6, 'notes': 439}
+round 5 nothing better, 1 in a row; best stays at -3.74
+TAKEN round 6 size +0.02% time -4.4% score -4.39 (was -3.50) | {'apart': 3072, 'hash': 6, 'notes': 439}
+TAKEN round 7 size +0.26% time -7.4% score -6.90 (was -4.57) | {'apart': 3072, 'hash': 6, 'limit': 1, 'notes': 311}
+TAKEN round 8 size +0.40% time -8.3% score -7.45 (was -6.58) | {'apart': 4096, 'hash': 6, 'limit': 1, 'notes': 311}
+round 9 nothing better, 1 in a row; best stays at -7.23
+TAKEN round 10 size +0.80% time -10.1% score -8.19 (was -7.02) | {'apart': 4096, 'hash': 6, 'limit': 1, 'notes': 311, 'reuse': 1}
+TAKEN round 11 size -0.12% time -8.4% score -9.10 (was -8.03) | {'apart': 4096, 'fill': 16, 'hash': 6, 'limit': 1, 'notes': 311, 'reuse': 1}
+TAKEN round 12 size +0.25% time -11.1% score -11.02 (was -9.11) | {'apart': 8192, 'fill': 16, 'hash': 6, 'limit': 1, 'notes': 311, 'reuse': 1, 'wide': 1}
+TAKEN round 13 size +0.12% time -12.0% score -12.36 (was -10.49) | {'apart': 8192, 'fill': 16, 'hash': 6, 'limit': 1, 'notes': 307, 'reuse': 1, 'wide': 1}
+round 14 nothing better, 1 in a row; best stays at -11.05
+round 15 nothing better, 2 in a row; best stays at -11.01
+TAKEN round 16 size +0.36% time -12.2% score -11.93 (was -11.10) | {'apart': 8192, 'fill': 16, 'hash': 6, 'limit': 1, 'notes': 275, 'reuse': 1, 'wide': 1}
+round 17 nothing better, 1 in a row; best stays at -11.00
+round 18 nothing better, 2 in a row; best stays at -10.79
+TAKEN round 19 size +0.02% time -11.6% score -12.25 (was -10.93) | {'apart': 8192, 'fill': 16, 'hash': 6, 'limit': 1, 'reuse': 1, 'wide': 1}
+TAKEN round 20 size +0.02% time -11.3% score -11.95 (was -10.96) | {'apart': 8192, 'few': 1, 'fill': 16, 'hash': 6, 'limit': 1, 'reuse': 1, 'wide': 1}
+TAKEN round 21 size +0.02% time -11.6% score -12.31 (was -11.72) | {'apart': 8192, 'few': 1, 'fill': 16, 'hash': 6, 'limit': 1, 'reuse': 1}
+round 22 nothing better, 1 in a row; best stays at -12.04
+round 23 nothing better, 2 in a row; best stays at -11.99
+round 24 nothing better, 3 in a row; best stays at -11.42
+round 25 nothing better, 4 in a row; best stays at -11.86
+round 26 nothing better, 5 in a row; best stays at -11.99
+round 27 nothing better, 6 in a row; best stays at -12.25
+STOPPED: 6 rounds without gain best {"apart": 8192, "few": 1, "fill": 16, "hash": 6, "limit": 1, "reuse": 1}
+== taking parts of the best away
+dev   1 size +0.00% time +0.0% | worst size cpp +0.0% time cpp +0% best time cpp +0% | base
+dev  11 size +0.00% time +0.7% | worst size cpp +0.0% time elf2 +5% best time ui -2% | {}
+dev  12 size +0.02% time -10.0% | worst size elf2 +4.9% time sdg -3% best time html -22% | {'apart': 8192, 'fill': 16, 'hash': 6, 'limit': 1, 'reuse': 1}
+dev  13 size +0.02% time -10.6% | worst size elf2 +4.9% time ui -1% best time html -23% | {'apart': 8192, 'fill': 16, 'hash': 6, 'limit': 1, 'reuse': 1, 'few': 1}
+dev  14 size -0.35% time -8.5% | worst size elf2 +4.8% time java -2% best time html -21% | {'apart': 4096, 'fill': 16, 'hash': 6, 'limit': 1, 'reuse': 1}
+dev  15 size -0.66% time -6.0% | worst size elf2 +4.8% time java +1% best time html -19% | {'apart': 2048, 'fill': 16, 'hash': 6, 'limit': 1, 'reuse': 1}
+dev  16 size +1.06% time -11.5% | worst size elf2 +4.9% time java -3% best time dat -18% | {'apart': 8192, 'hash': 6, 'limit': 1, 'reuse': 1}
+dev  17 size -0.31% time -5.7% | worst size object +2.0% time elf2 +0% best time html -15% | {'apart': 8192, 'fill': 16, 'limit': 1, 'reuse': 1}
+dev  18 size +0.02% time -9.0% | worst size elf2 +4.9% time sdg -2% best time html -21% | {'apart': 8192, 'fill': 16, 'hash': 6, 'reuse': 1}
+dev  19 size +0.02% time -9.4% | worst size elf2 +4.9% time ui -2% best time html -22% | {'apart': 8192, 'fill': 16, 'hash': 6, 'limit': 1}
+dev  20 size +0.02% time -7.6% | worst size elf2 +4.9% time sdg -2% best time html -21% | {'apart': 8192, 'fill': 16, 'hash': 6}
+dev  21 size +0.37% time -11.0% | worst size elf2 +5.1% time java -3% best time html -22% | {'apart': 8192, 'fill': 16, 'hash': 6, 'limit': 1, 'reuse': 1, 'notes': 387}
+dev  22 size -0.39% time -7.8% | worst size elf2 +3.6% time java +8% best time html -21% | {'apart': 8192, 'fill': 16, 'hash': 6, 'limit': 1, 'reuse': 1, 'skip': 64}
+== hashing 6 bytes breaks the rule for single files (elf2 +4.9%), so without it
+dev   1 size +0.00% time +0.0% | worst size cpp +0.0% time cpp +0% best time cpp +0% | base
+dev  11 size +0.00% time -0.1% | worst size cpp +0.0% time csv +3% best time headless_shell -2% | {}
+dev  12 size -0.64% time -4.9% | worst size o +0.9% time sdg -1% best time html -15% | {'apart': 4096, 'fill': 16, 'limit': 1, 'reuse': 1}
+dev  13 size -0.64% time -4.3% | worst size o +0.9% time sdg -1% best time html -14% | {'apart': 4096, 'fill': 16, 'limit': 1}
+dev  14 size -0.64% time -3.1% | worst size o +0.9% time java +1% best time html -14% | {'apart': 4096, 'fill': 16}
+dev  15 size +0.27% time -5.8% | worst size o +0.9% time java -2% best time a -8% | {'apart': 4096, 'limit': 1, 'reuse': 1}
+dev  16 size +0.27% time -5.0% | worst size o +0.9% time java -1% best time a -7% | {'apart': 4096, 'limit': 1}
+dev  17 size +0.27% time -2.4% | worst size o +0.9% time csv +0% best time pak -4% | {'apart': 4096}
+dev  18 size -0.77% time -3.5% | worst size so +0.4% time ui +0% best time html -14% | {'apart': 3072, 'fill': 16, 'limit': 1}
+dev  19 size -0.31% time -4.8% | worst size object +2.0% time ui -1% best time html -15% | {'apart': 8192, 'fill': 16, 'limit': 1}
+dev  20 size +0.00% time -1.8% | worst size cpp +0.0% time java +1% best time headless_shell -3% | {'limit': 1}
+dev  21 size -0.37% time -5.6% | worst size o +1.1% time java -2% best time html -15% | {'apart': 4096, 'fill': 16, 'limit': 1, 'reuse': 1, 'notes': 387}
+dev  22 size +0.71% time -6.2% | worst size headless_shell +3.6% time java -2% best time table -8% | {'apart': 4096, 'limit': 1, 'reuse': 1, 'notes': 387}
+fifth, the proved version that was left out, 31 turns, size and time for each file:
+size +0.06% time -2.56%
+a +0.6/-5.3 go -0.0/-1.2 h -0.2/-1.9 html -0.3/-2.2 jmod +0.0/-3.1 js +0.0/-2.2 json +0.3/-0.5 map -0.2/-1.6 mjs +0.1/-1.7 node +0.1/-2.0 o +0.6/-3.1 pm -0.1/-2.3 py -0.1/-1.6 pyc +0.2/-2.5 rb -1.3/-1.7 s +0.4/-2.9 so +0.5/-4.7 svg -0.3/-3.5 ts -0.2/-1.2 ttf +0.5/-6.6 txt +0.3/-2.2 vim +0.3/-3.1 xml +0.6/-3.7 yaml -0.3/-0.6

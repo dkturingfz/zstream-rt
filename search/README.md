@@ -35,7 +35,7 @@ python3 search/levels.py bazel-bin/bench/encode/encode TRAIN HELD 60
 Here no program searches. Each idea is written by hand into a copy without proofs and timed in turns with the old one. The
 rules were set before: 24 files to choose by, and then one measurement on files of 16 other kinds. An idea had to give 2%
 fewer bytes in no more time, or take 5% less time for no more bytes, with no file more than 2% larger or 5% slower.
-[`fast.txt`](fast.txt) has every setting that was tried. This is what each idea did by itself:
+[`fast.txt`](fast.txt) has the settings that were tried. This is what each idea did by itself:
 
 | Idea | Size | Time |
 | --- | ---: | ---: |
@@ -77,6 +77,17 @@ The second round found nothing, and what it assumed was wrong: the jump for lite
 third jump a larger table pays off, which in the first round took 9% longer. The three in bold went into the library. On 27
 files that hadn't been used, measured once: **−0.8% and −10.2%**, each of them faster, and none more than 0.1% larger. The
 larger table costs a stream of less than 1 KB 0.3 microseconds, 7% of its time. The proofs needed no change.
+
+### Until nothing more came
+
+Then a program went on by itself from the new version, with 83 files. In each round it made 14 variants with one or two
+changes to the best so far, of 14 kinds, and measured the best three again. It stopped after 27 rounds, when six in a row had
+found nothing. By round 13 it had all it would get: 11% to 12% less time for the same bytes. The rest was noise.
+
+Most of that came from hashing 6 bytes, which the means didn't show to be bad: machine code got 4.9% larger. Without it three
+changes were left: blocks of up to 4096 tokens, a note at every 16th place of long matches, and one bound for the loop. They
+gave −0.6% and −4.3% on the 83 files. As a proved version, on 24 files that hadn't been used, it was +0.1% and −2.6%, and the
+rule asked for 3%. **So it was left out**, and level 1 is as the rounds before made it.
 
 ## Size alone
 
