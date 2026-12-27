@@ -1,0 +1,376 @@
+# Settings that were tried for level 6, next to it as it is. A and B are the halves of the files, r1 to r20 the automatic rounds,
+# of three turns each, and TAKEN what a round took, after nine more. score = 100 (ln time + 10 ln size), and 2 for each % that
+# the worst file grew by, over 0.5
+A size +0.00% time -0.0% worst +0.0% pyc, time +1% score -0.04 | {}
+A size -0.07% time +3.6% worst +0.0% dat, time +6% score +2.85 | {'mode': 1}
+A size -0.39% time +8.5% worst -0.0% debug, time +13% score +4.25 | {'mode': 2}
+A size -0.43% time +11.2% worst -0.0% debug, time +17% score +6.31 | {'mode': 3}
+A size +0.00% time +0.1% worst +0.0% po, time +1% score +0.08 | {'twice': 1}
+A size +0.03% time +12.1% worst +0.2% so, time +22% score +11.71 | {'ahead': 4}
+A size +0.29% time +12.9% worst +4.9% so, time +25% score +23.75 | {'ahead': 8}
+A size +0.44% time +13.3% worst +5.3% so, time +27% score +26.49 | {'ahead': 12}
+A size +0.13% time -0.7% worst +0.5% html, time +1% score +0.60 | {'shift': 49}
+A size +0.42% time -1.0% worst +1.0% html, time +1% score +4.11 | {'shift': 50}
+A size -0.06% time +3.0% worst -0.0% json, time +6% score +2.40 | {'thorough': 1}
+A size -0.10% time +2.2% worst +0.0% doc, time +6% score +1.13 | {'apart': 512}
+A size +0.14% time -1.3% worst +0.6% s, time +0% score +0.24 | {'apart': 2048}
+A size +0.18% time +0.4% worst +5.1% so, time +5% score +11.54 | {'fade': 8}
+A size +0.14% time +0.6% worst +5.1% so, time +4% score +11.21 | {'fade': 10}
+A size +0.05% time -0.3% worst +0.7% po, time +5% score +0.52 | {'fade': 14}
+A size +0.01% time -0.2% worst +0.4% po, time +2% score -0.08 | {'weight': 16}
+A size -0.00% time +0.3% worst +0.0% node, time +2% score +0.26 | {'low': 128}
+A size -0.00% time -0.2% worst +0.0% html, time +2% score -0.22 | {'low': 192}
+A size -0.00% time +0.2% worst +0.0% so, time +1% score +0.15 | {'bias': 64}
+A size +1.41% time -0.5% worst +11.9% html, time +5% score +36.44 | {'k1': 3}
+A size +0.35% time +1.8% worst +2.7% wasm, time +6% score +9.62 | {'k1': 5}
+A size +0.41% time +0.7% worst +5.9% so, time +10% score +15.63 | {'k0': 4}
+A size -0.52% time +3.4% worst -0.0% hyb, time +7% score -1.81 | {'depth': 2}
+== automatic, on half A
+r1 size +0.00% time +1.3% worst +0.0% pyc, time +4% score +1.26 | {'depth': 1}
+r1 size -0.05% time +1.5% worst +0.0% wasm, time +5% score +0.97 | {'cover': 12, 'symbol': 800}
+r1 size +0.41% time +2.9% worst +1.5% s, time +6% score +9.05 | {'cover': 0, 'low': 224}
+r1 size +0.42% time +0.6% worst +6.0% so, time +10% score +15.83 | {'fade': 14, 'k0': 4, 'symbol': 950}
+r1 size +0.00% time +0.6% worst +0.0% pm, time +5% score +0.63 | {'high': 3584}
+r1 size +0.01% time +0.7% worst +0.6% po, time +2% score +0.89 | {'bias': 96, 'fade': 13}
+r1 size +0.14% time -0.5% worst +0.6% po, time +2% score +1.08 | {'shift': 49, 'weight': 12}
+r1 size +0.01% time +1.0% worst +0.1% wasm, time +4% score +1.09 | {'header': 110}
+r1 size -0.00% time +0.3% worst +0.0% pyi, time +2% score +0.25 | {'bias': 32}
+r1 size +0.41% time +1.0% worst +5.9% so, time +10% score +15.97 | {'k0': 4}
+r1 size +0.00% time -0.0% worst +0.0% bin, time +1% score -0.01 | {'many': 32}
+r1 size +0.01% time -0.5% worst +0.1% json, time +1% score -0.35 | {'bias': 16, 'header': 300, 'many': 32}
+r1 size +0.01% time +0.5% worst +0.2% po, time +3% score +0.55 | {'bias': 96, 'many': 32, 'symbol': 950}
+r1 size -0.00% time +0.1% worst +0.0% perl, time +1% score +0.09 | {'bias': 16}
+r1 nothing, 1 in a row, best at -0.22
+r2 size +0.00% time -0.2% worst +0.0% perl, time +2% score -0.15 | {'high': 3072}
+r2 size -0.00% time +0.2% worst +0.0% pm, time +3% score +0.18 | {'high': 3584, 'low': 224}
+r2 size +0.08% time +1.1% worst +0.5% ttf, time +4% score +1.91 | {'cover': 16, 'fade': 11, 'shift': 49}
+r2 size +0.09% time -0.9% worst +1.2% object, time +2% score +1.46 | {'fade': 15}
+r2 size +0.00% time -0.2% worst +0.2% ttf, time +2% score -0.15 | {'dear0': 1640}
+r2 size -0.39% time +8.8% worst -0.0% debug, time +14% score +4.55 | {'mode': 2}
+r2 size +0.00% time +0.2% worst +0.0% po, time +2% score +0.25 | {'dear1': 1640, 'high': 3584}
+r2 size -0.00% time -0.6% worst +0.2% po, time +0% score -0.65 | {'dear1': 1750, 'many': 128}
+r2 size +0.01% time -0.3% worst +0.4% po, time +3% score -0.24 | {'weight': 16}
+r2 size +0.15% time -0.7% worst +0.5% html, time +2% score +0.77 | {'shift': 49, 'weight': 6}
+r2 size +0.00% time +4.5% worst +0.2% ttf, time +65% score +4.44 | {'dear0': 1640, 'many': 128}
+r2 size -0.00% time +1.1% worst +0.0% ctest, time +7% score +1.10 | {'depth': 1, 'header': 200}
+r2 size -0.05% time +1.4% worst +0.0% bin, time +3% score +0.91 | {'cover': 12, 'dear1': 1640, 'high': 3584}
+r2 size -0.00% time -0.6% worst +0.0% ctest, time +2% score -0.61 | {'low': 288}
+r2 nothing, 2 in a row, best at +0.24
+r3 size +0.00% time -0.1% worst +0.0% po, time +1% score -0.08 | {'dear1': 1640}
+r3 size -0.00% time -0.3% worst +0.0% html, time +2% score -0.26 | {'low': 224}
+r3 size +0.02% time -0.0% worst +0.3% node, time +2% score +0.15 | {'bias': 16, 'weight': 6}
+r3 size +0.01% time +0.0% worst +0.4% po, time +2% score +0.13 | {'weight': 12}
+r3 size +0.13% time -0.7% worst +0.5% html, time +1% score +0.63 | {'shift': 49}
+r3 size +0.35% time +1.0% worst +2.7% wasm, time +5% score +8.78 | {'k1': 5}
+r3 size -0.92% time +11.3% worst -0.0% sdg, time +19% score +1.44 | {'depth': 4, 'thorough': 1}
+r3 size +0.30% time +3.4% worst +2.6% wasm, time +10% score +10.39 | {'fade': 14, 'k1': 5, 'thorough': 1}
+r3 size +0.08% time -0.9% worst +0.3% rb, time +0% score -0.09 | {'apart': 1536}
+r3 size +0.14% time -0.9% worst +0.5% html, time +1% score +0.49 | {'fade': 13, 'header': 200, 'shift': 49}
+r3 size +0.03% time +0.2% worst +0.4% ttf, time +2% score +0.42 | {'fade': 11}
+r3 size +0.02% time -0.5% worst +0.3% node, time +1% score -0.27 | {'weight': 6}
+r3 size +0.01% time +0.1% worst +0.1% wasm, time +2% score +0.16 | {'header': 110, 'high': 3584}
+r3 size +0.01% time -0.1% worst +0.4% po, time +3% score +0.06 | {'fade': 13, 'symbol': 800}
+r3 nothing, 3 in a row, best at +0.42
+r4 size +0.00% time +0.5% worst +0.0% wasm, time +2% score +0.55 | {'low': 288, 'symbol': 800}
+r4 size -0.00% time -0.2% worst +0.0% wasm, time +2% score -0.25 | {'dear1': 1700}
+r4 size -0.07% time +3.6% worst +0.0% dat, time +6% score +2.79 | {'mode': 1}
+r4 size +0.03% time +0.9% worst +0.4% ttf, time +5% score +1.22 | {'dear0': 1550, 'fade': 11}
+r4 size -0.05% time +3.2% worst +0.0% pyi, time +9% score +2.60 | {'header': 110, 'thorough': 1}
+r4 size -0.05% time +2.9% worst +0.4% po, time +6% score +2.37 | {'thorough': 1, 'weight': 12}
+r4 size +0.95% time +1.4% worst +8.2% so, time +12% score +26.20 | {'k0': 5, 'weight': 6}
+r4 size +0.01% time +0.3% worst +0.1% wasm, time +4% score +0.37 | {'dear0': 1550, 'header': 110, 'low': 224}
+r4 size +0.04% time -0.4% worst +0.2% s, time +2% score +0.01 | {'apart': 1280, 'header': 110}
+r4 size -0.05% time +1.2% worst +0.0% bin, time +4% score +0.63 | {'cover': 12, 'high': 3072}
+r4 size -0.05% time +1.2% worst +0.0% bin, time +3% score +0.68 | {'cover': 12}
+r4 size +1.74% time +1.0% worst +12.3% html, time +5% score +41.90 | {'cover': 0, 'fade': 13, 'k1': 3}
+r4 size +0.11% time -0.3% worst +0.4% s, time +2% score +0.79 | {'cover': 4, 'dear0': 1640}
+r4 size -0.00% time -0.6% worst +0.0% ctest, time +3% score -0.63 | {'header': 200}
+TAKEN r4 A size +0.04% time -0.8% worst +0.2% s, time +1% score -0.41 | {'apart': 1280, 'header': 110}
+      B size +0.05% time +0.7% worst +0.3% ruby, time +7% score +1.18 |
+r5 size +0.04% time -0.9% worst +0.2% s, time +1% score -0.55 | {'apart': 1280, 'bias': 16, 'header': 110}
+r5 size +0.04% time -0.1% worst +0.2% object, time +4% score +0.27 | {'apart': 1280, 'dear0': 1550, 'header': 110}
+r5 size +0.25% time -1.2% worst +0.8% s, time +2% score +2.01 | {'apart': 3072, 'depth': 1}
+r5 size +0.04% time +0.3% worst +0.2% s, time +3% score +0.69 | {'apart': 1280, 'header': 110, 'high': 3584}
+r5 size +0.04% time -0.9% worst +0.2% s, time +2% score -0.55 | {'apart': 1280, 'header': 110, 'low': 224}
+r5 size -0.30% time +6.7% worst -0.0% sdg, time +11% score +3.54 | {'apart': 1280, 'cover': 6, 'header': 110, 'mode': 2}
+r5 size +0.04% time +0.3% worst +0.2% ttf, time +2% score +0.73 | {'apart': 1280, 'dear0': 1640, 'header': 110}
+r5 size -0.00% time +0.5% worst +0.3% po, time +4% score +0.48 | {'apart': 1280, 'bias': 128, 'cover': 12, 'header': 110}
+r5 size +0.05% time +0.4% worst +0.5% po, time +3% score +0.82 | {'apart': 1280, 'fade': 13, 'header': 110}
+r5 size +0.04% time +1.7% worst +0.2% s, time +4% score +2.10 | {'apart': 1280, 'header': 110, 'high': 3840}
+r5 size +0.17% time -1.0% worst +0.4% html, time +2% score +0.70 | {'apart': 1280, 'header': 110, 'low': 224, 'shift': 49}
+r5 size +0.08% time -0.9% worst +0.4% rb, time +1% score -0.03 | {'apart': 1536, 'header': 110}
+r5 size +0.03% time +0.6% worst +0.2% object, time +4% score +0.91 | {'apart': 1280, 'depth': 1, 'header': 110, 'symbol': 950}
+r5 size -0.53% time +17.8% worst +2.5% wasm, time +33% score +14.95 | {'apart': 1280, 'depth': 8, 'header': 110, 'k1': 5, 'low': 288}
+r5 nothing, 1 in a row, best at +0.26
+r6 size +0.03% time +0.2% worst +0.2% s, time +3% score +0.59 | {'apart': 1280, 'bias': 16, 'header': 110, 'high': 3072}
+r6 size +0.36% time +2.4% worst +2.7% wasm, time +7% score +10.34 | {'header': 110, 'k1': 5, 'low': 288}
+r6 size +0.46% time +1.4% worst +6.0% so, time +10% score +17.04 | {'apart': 1280, 'header': 110, 'k0': 4}
+r6 size +0.04% time -0.2% worst +0.2% wasm, time +1% score +0.17 | {'apart': 1280, 'dear0': 1550, 'dear1': 1700, 'header': 110}
+r6 size +0.46% time +1.0% worst +6.0% so, time +10% score +16.64 | {'apart': 1280, 'dear1': 1750, 'header': 110, 'k0': 4}
+r6 size +0.17% time -0.4% worst +0.4% html, time +2% score +1.30 | {'apart': 1280, 'header': 110, 'shift': 49}
+r6 size +0.03% time +0.7% worst +0.2% object, time +8% score +1.04 | {'apart': 1280, 'header': 110, 'symbol': 950}
+r6 size +0.08% time -0.2% worst +0.4% s, time +2% score +0.62 | {'apart': 1280, 'cover': 6, 'header': 110, 'many': 128}
+r6 size +1.45% time -0.4% worst +12.0% html, time +4% score +37.08 | {'apart': 1280, 'header': 110, 'k1': 3, 'many': 32}
+r6 size +0.06% time +1.2% worst +0.6% ttf, time +4% score +1.95 | {'apart': 1280, 'fade': 11, 'header': 110, 'low': 224}
+r6 size -0.05% time +2.0% worst +0.1% so, time +5% score +1.52 | {'apart': 1280, 'bias': 16, 'cover': 16, 'header': 110}
+r6 size +0.03% time +0.1% worst +0.2% object, time +1% score +0.43 | {'apart': 1280, 'header': 110, 'low': 288, 'symbol': 950}
+r6 size -0.02% time +1.7% worst +0.1% so, time +9% score +1.57 | {'apart': 1280, 'cover': 12, 'header': 110, 'low': 288}
+r6 size +0.04% time +0.4% worst +0.2% s, time +3% score +0.79 | {'apart': 1280, 'header': 110, 'many': 32}
+r6 nothing, 2 in a row, best at -0.02
+r7 size +0.04% time -0.7% worst +0.2% object, time +1% score -0.30 | {'apart': 1280, 'dear1': 1640, 'header': 110}
+r7 size +0.40% time +1.2% worst +6.1% so, time +9% score +16.38 | {'apart': 1280, 'cover': 12, 'dear1': 1640, 'header': 110, 'k0': 4}
+r7 size +0.10% time +1.7% worst +0.3% html, time +4% score +2.67 | {'apart': 1280, 'header': 110, 'mode': 1, 'shift': 49}
+r7 size +1.46% time -1.4% worst +12.0% html, time +4% score +36.14 | {'apart': 1280, 'header': 110, 'k1': 3, 'weight': 6}
+r7 size +0.05% time -0.8% worst +0.5% po, time +1% score -0.34 | {'apart': 1280, 'header': 110, 'weight': 12}
+r7 size +0.04% time -0.5% worst +0.2% s, time +3% score -0.13 | {'apart': 1280, 'header': 110, 'many': 128}
+r7 size +0.08% time -1.2% worst +0.4% s, time +4% score -0.39 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32}
+r7 size +0.04% time +0.4% worst +0.2% s, time +3% score +0.78 | {'apart': 1280, 'depth': 1, 'header': 110}
+r7 size +0.05% time -0.5% worst +0.2% s, time +1% score -0.05 | {'apart': 1280, 'header': 110, 'symbol': 800}
+r7 size +0.05% time -0.2% worst +0.2% s, time +2% score +0.30 | {'apart': 1280, 'header': 75, 'high': 3584}
+r7 size +0.04% time -0.6% worst +0.2% s, time +1% score -0.26 | {'apart': 1280, 'header': 110, 'high': 3072, 'many': 32}
+r7 size +0.17% time -1.8% worst +0.4% html, time +0% score -0.15 | {'apart': 1280, 'many': 16, 'shift': 49}
+r7 size +0.08% time -1.3% worst +0.4% s, time +1% score -0.57 | {'apart': 1280, 'cover': 6, 'header': 110}
+r7 size +0.05% time -0.5% worst +0.5% po, time +4% score +0.03 | {'apart': 1280, 'dear1': 1640, 'header': 110, 'weight': 12}
+TAKEN r7 A size +0.08% time -0.6% worst +0.4% s, time +1% score +0.14 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32}
+      B size +0.08% time -1.5% worst +0.4% ruby, time +2% score -0.71 |
+r8 size +0.10% time +0.3% worst +0.4% so, time +6% score +1.29 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32, 'weight': 6}
+r8 size +1.90% time +0.6% worst +12.0% html, time +14% score +42.38 | {'apart': 1280, 'cover': 6, 'high': 3072, 'k0': 4, 'k1': 3, 'many': 32}
+r8 size +0.19% time -1.9% worst +0.7% s, time +0% score +0.47 | {'apart': 2048, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32}
+r8 size +0.08% time +0.1% worst +0.4% s, time +4% score +0.83 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'many': 128}
+r8 size +0.08% time -0.7% worst +0.5% po, time +4% score +0.18 | {'apart': 1280, 'cover': 6, 'fade': 13, 'header': 110, 'high': 3072, 'low': 288, 'many': 32}
+r8 size +0.08% time -0.7% worst +0.4% s, time +2% score +0.07 | {'apart': 1280, 'cover': 6, 'dear1': 1640, 'header': 110, 'high': 3072, 'many': 32}
+r8 size -0.01% time +0.8% worst +0.1% s, time +4% score +0.75 | {'apart': 768, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32}
+r8 size -0.79% time +36.5% worst +0.0% dat, time +70% score +23.16 | {'apart': 1280, 'cover': 6, 'depth': 4, 'header': 110, 'high': 3072, 'many': 32}
+r8 size +0.08% time -0.3% worst +0.4% s, time +4% score +0.45 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'many': 16}
+r8 size +0.15% time -0.5% worst +0.5% s, time +3% score +0.96 | {'apart': 1536, 'cover': 6, 'dear1': 1640, 'header': 110, 'high': 3072, 'many': 32, 'weight': 6}
+r8 size +0.09% time -0.0% worst +0.4% s, time +4% score +0.85 | {'apart': 1280, 'bias': 16, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 800}
+r8 size +0.45% time +0.2% worst +2.8% wasm, time +4% score +9.39 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'k1': 5, 'many': 32}
+r8 size +1.60% time +0.9% worst +12.7% html, time +14% score +41.17 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'k1': 3, 'many': 32, 'shift': 49}
+r8 size +0.39% time +3.9% worst +2.7% wasm, time +11% score +12.10 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'k1': 5, 'low': 224, 'many': 32, 'thorough': 1}
+r8 nothing, 1 in a row, best at -0.36
+r9 size +0.08% time -2.5% worst +0.4% s, time +0% score -1.72 | {'apart': 1280, 'cover': 6, 'dear0': 1550, 'header': 110, 'high': 3072, 'many': 32}
+r9 size +1.49% time -2.0% worst +12.0% html, time +8% score +35.86 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'k1': 3, 'many': 32}
+r9 size +0.08% time -0.3% worst +0.4% s, time +3% score +0.47 | {'apart': 1280, 'cover': 6, 'depth': 1, 'header': 110, 'high': 3072, 'many': 32}
+r9 size +0.08% time -1.1% worst +0.5% po, time +2% score -0.31 | {'apart': 1280, 'cover': 6, 'depth': 1, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 950, 'weight': 12}
+r9 size +0.08% time -1.0% worst +0.4% s, time +2% score -0.25 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072}
+r9 size +0.50% time -0.7% worst +6.1% so, time +10% score +15.44 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'k0': 4, 'many': 32}
+r9 size +0.10% time -1.5% worst +0.6% ttf, time +2% score -0.38 | {'apart': 1280, 'cover': 6, 'fade': 11, 'header': 110, 'high': 3072, 'many': 32}
+r9 size +0.08% time -1.6% worst +0.4% s, time +2% score -0.79 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'low': 224, 'many': 32}
+r9 size +0.08% time -2.4% worst +0.4% po, time +2% score -1.65 | {'apart': 1280, 'cover': 6, 'high': 3072, 'many': 32, 'weight': 32}
+r9 size +0.08% time -1.9% worst +0.4% s, time +1% score -1.15 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'low': 128, 'many': 32}
+r9 size +0.21% time -1.2% worst +5.0% so, time +3% score +9.78 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32, 'weight': 4}
+r9 size +0.07% time -1.0% worst +0.3% s, time +3% score -0.30 | {'apart': 1280, 'cover': 6, 'high': 3072, 'many': 32}
+r9 size +0.10% time -1.2% worst +0.5% ttf, time +8% score -0.24 | {'apart': 1280, 'cover': 6, 'dear0': 1550, 'fade': 11, 'header': 110, 'high': 3072, 'many': 32}
+r9 size +0.21% time -3.1% worst +0.4% s, time +1% score -1.05 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32, 'shift': 49}
+r9 nothing, 2 in a row, best at +0.10
+r10 size +0.50% time +0.4% worst +6.1% so, time +10% score +16.50 | {'apart': 1280, 'cover': 6, 'header': 110, 'k0': 4, 'many': 32}
+r10 size +0.51% time +0.1% worst +6.1% so, time +9% score +16.32 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'k0': 4, 'symbol': 800}
+r10 size +0.04% time +0.9% worst +0.2% s, time +3% score +1.22 | {'apart': 1280, 'header': 110, 'high': 3072}
+r10 size +0.08% time +1.6% worst +0.4% s, time +20% score +2.36 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3584, 'many': 32}
+r10 size +0.08% time -0.7% worst +0.3% s, time +2% score +0.06 | {'apart': 1280, 'bias': 16, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32}
+r10 size +0.13% time +0.9% worst +0.4% object, time +4% score +2.25 | {'cover': 4, 'dear1': 1600, 'header': 110, 'high': 3072, 'many': 32}
+r10 size +0.43% time +0.3% worst +2.9% wasm, time +4% score +9.45 | {'apart': 1280, 'cover': 6, 'fade': 13, 'header': 110, 'high': 3072, 'k1': 5, 'many': 32, 'weight': 12}
+r10 size +0.08% time -0.5% worst +0.5% po, time +2% score +0.39 | {'apart': 1280, 'cover': 6, 'fade': 13, 'header': 110, 'high': 3072, 'many': 32}
+r10 size +0.14% time +0.6% worst +0.5% object, time +5% score +2.04 | {'apart': 1280, 'cover': 4, 'header': 110, 'high': 3072, 'many': 32}
+r10 size -1.04% time +14.4% worst +0.0% dat, time +28% score +3.07 | {'apart': 1280, 'cover': 6, 'depth': 8, 'header': 110, 'high': 3072, 'many': 32}
+r10 size +0.08% time -0.4% worst +0.4% s, time +2% score +0.39 | {'apart': 1280, 'cover': 6, 'header': 110, 'many': 32}
+r10 size +0.07% time -0.3% worst +0.4% s, time +5% score +0.44 | {'apart': 1280, 'cover': 6, 'dear1': 1700, 'header': 110, 'high': 3072, 'many': 32}
+r10 size +0.11% time +1.8% worst +1.0% object, time +35% score +3.93 | {'apart': 1280, 'cover': 6, 'dear0': 1500, 'header': 110, 'high': 3072, 'low': 288, 'many': 32, 'weight': 12}
+r10 size +0.21% time -0.7% worst +0.4% ttf, time +6% score +1.46 | {'apart': 1280, 'cover': 6, 'dear0': 1640, 'header': 110, 'high': 3072, 'many': 32, 'shift': 49}
+r10 nothing, 3 in a row, best at -0.73
+r11 size +0.10% time +1.9% worst +0.6% ttf, time +12% score +3.05 | {'apart': 1280, 'bias': 16, 'cover': 6, 'fade': 11, 'header': 110, 'high': 3072, 'low': 224, 'many': 32}
+r11 size +0.02% time +2.0% worst +0.3% s, time +8% score +2.21 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32, 'thorough': 1}
+r11 size +0.09% time +1.7% worst +0.4% s, time +51% score +2.62 | {'apart': 1280, 'cover': 6, 'header': 75, 'high': 3072, 'many': 32}
+r11 size +0.12% time -1.1% worst +0.5% s, time +3% score +0.06 | {'apart': 1536, 'cover': 6, 'header': 110, 'high': 2816, 'many': 32}
+r11 size +0.50% time -0.3% worst +6.1% so, time +10% score +15.84 | {'apart': 1280, 'cover': 6, 'dear0': 1550, 'header': 110, 'high': 3072, 'k0': 4, 'low': 288, 'many': 32}
+r11 size +0.08% time -0.7% worst +0.4% s, time +2% score +0.11 | {'apart': 1280, 'cover': 6, 'dear0': 1640, 'header': 110, 'high': 3072, 'many': 32}
+r11 size +0.09% time -0.5% worst +0.4% s, time +2% score +0.35 | {'apart': 1280, 'cover': 6, 'header': 110, 'many': 32, 'symbol': 800}
+r11 size +0.07% time -1.3% worst +0.3% s, time +3% score -0.59 | {'apart': 1280, 'cover': 6, 'dear1': 1750, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 950}
+r11 size +0.06% time +3.0% worst +0.3% s, time +6% score +3.51 | {'apart': 1280, 'cover': 6, 'dear1': 1640, 'header': 110, 'high': 3072, 'many': 32, 'mode': 1, 'symbol': 700}
+r11 size +0.08% time -0.4% worst +0.4% s, time +1% score +0.41 | {'apart': 1280, 'bias': 96, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 950}
+r11 size +0.02% time +2.1% worst +0.3% s, time +9% score +2.23 | {'apart': 1280, 'cover': 6, 'dear1': 1700, 'header': 110, 'high': 3072, 'many': 32, 'thorough': 1}
+r11 size +0.09% time -0.8% worst +0.4% s, time +2% score +0.06 | {'apart': 1280, 'cover': 6, 'dear0': 1550, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 800}
+r11 size +0.10% time -0.2% worst +0.6% ttf, time +4% score +0.98 | {'apart': 1280, 'bias': 16, 'cover': 6, 'fade': 11, 'header': 110, 'high': 3072, 'many': 32}
+r11 size +0.16% time +7.4% worst +0.6% ttf, time +71% score +8.97 | {'apart': 1280, 'cover': 4, 'fade': 11, 'header': 110, 'high': 3072, 'many': 32}
+r11 nothing, 4 in a row, best at +0.11
+r12 size -0.01% time +2.8% worst +0.1% s, time +11% score +2.58 | {'apart': 1280, 'dear0': 1640, 'header': 110, 'high': 3072, 'many': 32, 'thorough': 1}
+r12 size +0.16% time -2.3% worst +1.4% object, time +1% score +0.98 | {'apart': 1280, 'cover': 6, 'dear1': 1700, 'fade': 15, 'header': 110, 'high': 3072, 'many': 32}
+r12 size +0.03% time +1.3% worst +0.4% po, time +11% score +1.62 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32, 'thorough': 1, 'weight': 12}
+r12 size +0.09% time -1.0% worst +0.5% po, time +4% score -0.12 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32, 'weight': 12}
+r12 size +0.05% time -0.2% worst +0.5% po, time +8% score +0.31 | {'apart': 1280, 'depth': 1, 'fade': 13, 'header': 110, 'high': 3072, 'many': 32}
+r12 size +0.12% time -1.8% worst +0.5% s, time +3% score -0.53 | {'apart': 1536, 'cover': 6, 'header': 110, 'high': 3072}
+r12 size +0.13% time -1.3% worst +0.5% s, time +4% score +0.06 | {'apart': 1536, 'cover': 6, 'dear0': 1550, 'dear1': 1640, 'header': 110, 'high': 3072, 'many': 32}
+r12 size +0.09% time +0.1% worst +0.4% s, time +6% score +0.94 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 800}
+r12 size +0.05% time +0.2% worst +0.2% s, time +15% score +0.71 | {'cover': 6, 'header': 110, 'high': 3072, 'many': 32}
+r12 size -0.07% time +11.5% worst +2.6% html, time +24% score +14.48 | {'apart': 1280, 'cover': 6, 'depth': 8, 'header': 110, 'high': 3072, 'k1': 3, 'many': 32}
+r12 size +0.02% time +2.6% worst +0.2% s, time +12% score +2.71 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32, 'mode': 1}
+r12 size +0.07% time +2.0% worst +0.4% s, time +12% score +2.67 | {'apart': 1280, 'cover': 6, 'dear1': 1700, 'header': 110, 'high': 3072, 'low': 288, 'many': 32}
+r12 size +0.53% time +1.7% worst +2.9% wasm, time +17% score +11.80 | {'apart': 1280, 'cover': 4, 'header': 110, 'high': 3072, 'k1': 5, 'many': 32}
+r12 size +0.04% time -0.8% worst +0.2% s, time +5% score -0.41 | {'cover': 6, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 950}
+r12 nothing, 5 in a row, best at -0.62
+r13 size +1.65% time +1.0% worst +12.3% html, time +7% score +40.90 | {'apart': 1280, 'cover': 2, 'depth': 1, 'header': 110, 'high': 3072, 'k1': 3, 'many': 32}
+r13 size +0.24% time +0.2% worst +5.2% so, time +8% score +12.13 | {'apart': 1280, 'cover': 6, 'fade': 11, 'header': 110, 'high': 3072, 'many': 32, 'weight': 4}
+r13 size +0.07% time -0.8% worst +0.4% s, time +1% score -0.11 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 2816, 'many': 32}
+r13 size +0.23% time -1.5% worst +0.5% so, time +0% score +0.88 | {'apart': 1280, 'bias': 16, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32, 'shift': 49, 'weight': 6}
+r13 size -0.42% time +3.3% worst +0.5% ttf, time +7% score -0.96 | {'apart': 1280, 'cover': 6, 'depth': 2, 'fade': 11, 'header': 110, 'high': 3072, 'many': 32}
+r13 size +0.18% time -0.2% worst +0.9% object, time +5% score +2.44 | {'apart': 1280, 'cover': 4, 'fade': 14, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 950}
+r13 size +0.13% time -1.3% worst +0.5% s, time +1% score +0.12 | {'apart': 1536, 'cover': 6, 'header': 75, 'high': 3072, 'many': 32}
+r13 size +0.01% time +3.3% worst +0.2% s, time +6% score +3.32 | {'apart': 1280, 'cover': 6, 'dear1': 1700, 'header': 110, 'high': 3072, 'many': 32, 'mode': 1}
+r13 size +0.12% time -0.2% worst +0.5% s, time +3% score +1.05 | {'apart': 1536, 'cover': 6, 'header': 110, 'high': 3072, 'low': 288, 'many': 32}
+r13 size +0.11% time +0.9% worst +0.4% s, time +6% score +2.06 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 700}
+r13 size +1.48% time -0.6% worst +12.0% html, time +6% score +37.17 | {'apart': 1280, 'cover': 6, 'header': 110, 'high': 2816, 'k1': 3, 'many': 32}
+r13 size +0.09% time -1.1% worst +0.4% s, time +1% score -0.22 | {'apart': 1280, 'cover': 6, 'dear0': 1550, 'dear1': 1640, 'header': 110, 'high': 3072, 'many': 32}
+r13 size +0.08% time -1.5% worst +0.4% s, time +1% score -0.75 | {'apart': 1280, 'cover': 6, 'header': 110, 'low': 192, 'many': 32}
+r13 size +0.06% time -0.1% worst +0.5% po, time +2% score +0.51 | {'apart': 1280, 'bias': 128, 'header': 110, 'high': 3072, 'many': 32, 'weight': 12}
+TAKEN r13 A size -0.42% time +3.1% worst +0.5% ttf, time +6% score -1.15 | {'apart': 1280, 'cover': 6, 'depth': 2, 'fade': 11, 'header': 110, 'high': 3072, 'many': 32}
+      B size -0.34% time +3.2% worst +0.3% exp-bbv-x86-linux, time +7% score -0.26 |
+r14 size -0.41% time +3.0% worst +0.5% ttf, time +6% score -1.24 | {'apart': 1280, 'bias': 16, 'cover': 6, 'depth': 2, 'fade': 11, 'header': 110, 'high': 3072, 'many': 32}
+r14 size -0.40% time +3.2% worst +0.5% ttf, time +7% score -0.80 | {'apart': 1280, 'cover': 6, 'depth': 2, 'fade': 11, 'header': 110, 'high': 3072, 'many': 32, 'weight': 6}
+r14 size +0.12% time +5.9% worst +3.2% wasm, time +11% score +12.31 | {'apart': 1280, 'cover': 6, 'depth': 2, 'fade': 11, 'header': 110, 'high': 3072, 'k1': 5, 'symbol': 600}
+r14 size -0.44% time +3.1% worst +0.1% dat, time +7% score -1.31 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r14 size -0.30% time +3.1% worst +5.1% so, time +7% score +9.25 | {'apart': 1280, 'bias': 16, 'cover': 6, 'depth': 2, 'fade': 10, 'header': 110, 'high': 3072, 'many': 32}
+r14 size +0.10% time +0.8% worst +0.6% ttf, time +3% score +1.93 | {'apart': 1280, 'cover': 6, 'depth': 1, 'fade': 11, 'header': 110, 'high': 3072, 'many': 32}
+r14 size -0.06% time +6.1% worst +0.8% object, time +11% score +5.89 | {'apart': 1280, 'cover': 0, 'depth': 2, 'fade': 11, 'header': 110, 'high': 3072, 'many': 32}
+r14 size -0.35% time +3.7% worst +0.5% ttf, time +7% score +0.16 | {'apart': 1280, 'cover': 6, 'depth': 2, 'fade': 11, 'header': 75, 'high': 3072, 'many': 32, 'symbol': 700}
+r14 size -0.42% time +3.0% worst +0.5% ttf, time +6% score -1.18 | {'apart': 1280, 'cover': 6, 'dear0': 1640, 'depth': 2, 'fade': 11, 'header': 110, 'high': 3072, 'many': 32}
+r14 size -0.42% time +2.9% worst +0.5% ttf, time +7% score -1.36 | {'apart': 1280, 'cover': 6, 'depth': 2, 'fade': 11, 'high': 3072, 'many': 32}
+r14 size -0.42% time +3.3% worst +0.5% ttf, time +15% score -0.97 | {'apart': 1280, 'cover': 6, 'dear1': 1700, 'depth': 2, 'fade': 11, 'header': 110, 'high': 3072, 'many': 32}
+r14 size -0.34% time +3.8% worst +0.5% ttf, time +8% score +0.28 | {'apart': 1280, 'cover': 4, 'depth': 2, 'fade': 11, 'header': 75, 'high': 3072, 'many': 32}
+r14 size +0.07% time +4.3% worst +2.7% wasm, time +9% score +9.41 | {'apart': 1536, 'cover': 6, 'depth': 2, 'fade': 11, 'header': 110, 'high': 3072, 'k1': 5, 'many': 32}
+r14 size -0.48% time +6.0% worst +0.5% ttf, time +9% score +1.06 | {'apart': 1280, 'cover': 6, 'depth': 2, 'fade': 11, 'high': 3072, 'many': 32, 'mode': 1}
+TAKEN r14 A size -0.44% time +2.6% worst +0.1% dat, time +6% score -1.86 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+      B size -0.37% time +2.5% worst +0.0% ruby, time +6% score -1.30 |
+r15 size -0.32% time +0.7% worst +0.2% perl, time +5% score -2.47 | {'apart': 1280, 'cover': 6, 'dear1': 1700, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'shift': 49}
+r15 size -0.44% time +2.6% worst +0.1% dat, time +6% score -1.82 | {'apart': 1280, 'cover': 6, 'dear1': 1640, 'depth': 2, 'header': 110, 'high': 3072, 'low': 224, 'many': 16}
+r15 size -0.50% time +4.6% worst +0.1% dat, time +9% score -0.52 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'mode': 1, 'symbol': 950}
+r15 size -0.43% time +1.8% worst +0.4% po, time +5% score -2.58 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'weight': 12}
+r15 size -0.50% time +4.9% worst -0.0% dat, time +8% score -0.16 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'thorough': 1}
+r15 size -0.44% time +2.0% worst +0.1% dat, time +6% score -2.39 | {'apart': 1280, 'cover': 6, 'dear1': 1640, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r15 size -0.43% time +2.3% worst +0.2% ttf, time +6% score -2.05 | {'apart': 1280, 'cover': 6, 'dear0': 1640, 'depth': 2, 'header': 110, 'many': 32}
+r15 size -0.31% time +1.9% worst +0.2% perl, time +6% score -1.30 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'low': 224, 'many': 32, 'shift': 49}
+r15 size -0.40% time +2.4% worst +0.1% dat, time +7% score -1.65 | {'apart': 1280, 'cover': 6, 'dear0': 1550, 'dear1': 1600, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r15 size -0.48% time +2.9% worst +0.1% dat, time +6% score -1.91 | {'apart': 1280, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r15 size -0.45% time +1.7% worst +0.1% dat, time +5% score -2.82 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 2816, 'many': 32}
+r15 size -0.43% time +1.8% worst +0.4% po, time +5% score -2.59 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'weight': 12}
+r15 size +0.08% time -0.3% worst +0.3% s, time +4% score +0.45 | {'apart': 1280, 'bias': 16, 'cover': 6, 'depth': 1, 'header': 110, 'high': 3072, 'many': 32}
+r15 size -0.44% time +2.2% worst +0.1% dat, time +6% score -2.24 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 16}
+r15 nothing, 1 in a row, best at -1.61
+r16 size -0.50% time +5.5% worst +0.1% dat, time +9% score +0.35 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'mode': 1}
+r16 size -0.44% time +3.0% worst +0.1% dat, time +23% score -1.44 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'many': 32}
+r16 size -0.28% time +2.6% worst +0.7% object, time +7% score +0.30 | {'apart': 1280, 'cover': 2, 'depth': 2, 'header': 200, 'high': 3072, 'low': 224, 'many': 32}
+r16 size -0.42% time +2.5% worst +0.3% so, time +6% score -1.75 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'weight': 6}
+r16 size -0.38% time +2.5% worst +0.3% object, time +6% score -1.31 | {'apart': 1280, 'cover': 4, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r16 size -0.44% time +2.4% worst +0.1% dat, time +6% score -2.08 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'low': 288, 'many': 32}
+r16 size -0.44% time +2.5% worst +0.1% dat, time +6% score -2.01 | {'apart': 1280, 'cover': 6, 'dear1': 1700, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r16 size -0.44% time +2.3% worst +0.1% dat, time +5% score -2.06 | {'apart': 1280, 'cover': 6, 'dear0': 1550, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r16 size -0.01% time +3.2% worst +6.0% so, time +10% score +13.95 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'k0': 4, 'many': 32}
+r16 size -0.43% time +2.3% worst +0.1% dat, time +5% score -2.06 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 75, 'high': 3072, 'many': 32}
+r16 size -0.43% time +2.3% worst +0.1% dat, time +6% score -2.00 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 75, 'high': 3072}
+r16 size -0.47% time +2.6% worst -0.0% sdg, time +6% score -2.19 | {'cover': 6, 'dear1': 1700, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r16 size -0.38% time +2.2% worst +0.3% object, time +6% score -1.63 | {'apart': 1280, 'cover': 4, 'dear0': 1550, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r16 size -0.26% time +1.2% worst +0.3% so, time +4% score -1.45 | {'apart': 1536, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'shift': 49}
+r16 nothing, 2 in a row, best at -2.55
+r17 size -0.45% time +3.2% worst +0.1% dat, time +8% score -1.39 | {'apart': 1280, 'bias': 16, 'cover': 6, 'depth': 2, 'header': 110, 'high': 2816, 'many': 32}
+r17 size -0.44% time +3.3% worst +0.1% dat, time +7% score -1.16 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072}
+r17 size -0.44% time +2.7% worst +0.1% dat, time +6% score -1.74 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 950}
+r17 size -0.38% time +3.4% worst +0.3% object, time +11% score -0.48 | {'apart': 1280, 'cover': 4, 'depth': 2, 'header': 110, 'high': 3072, 'symbol': 950}
+r17 size -0.39% time +2.6% worst +0.1% so, time +6% score -1.43 | {'apart': 1536, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 950}
+r17 size -0.43% time +3.3% worst +0.5% po, time +9% score -1.02 | {'apart': 1280, 'bias': 96, 'cover': 6, 'depth': 2, 'fade': 13, 'header': 110, 'high': 3072, 'many': 32}
+r17 size -0.43% time +3.0% worst +0.1% dat, time +7% score -1.33 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'many': 32, 'symbol': 800}
+r17 size +0.76% time +4.4% worst +7.2% html, time +10% score +25.20 | {'apart': 1280, 'cover': 6, 'dear0': 1640, 'depth': 2, 'header': 110, 'high': 3072, 'k1': 3, 'many': 32, 'thorough': 1}
+r17 size -0.31% time +1.8% worst +0.2% perl, time +5% score -1.34 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'shift': 49}
+r17 size -0.01% time +3.9% worst +6.0% so, time +11% score +14.65 | {'apart': 1280, 'cover': 6, 'dear0': 1640, 'depth': 2, 'header': 110, 'high': 3072, 'k0': 4, 'many': 32, 'weight': 6}
+r17 size +0.82% time +1.7% worst +7.3% html, time +5% score +23.37 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'k1': 3, 'many': 32}
+r17 size -0.44% time +2.8% worst +0.1% po, time +6% score -1.59 | {'apart': 1280, 'cover': 6, 'depth': 2, 'fade': 11, 'header': 110, 'high': 2816, 'many': 32, 'weight': 12}
+r17 size -0.49% time +6.0% worst +0.3% po, time +9% score +0.98 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'mode': 1, 'weight': 12}
+r17 size -0.20% time +6.4% worst +5.9% so, time +12% score +14.98 | {'apart': 1280, 'cover': 6, 'depth': 3, 'header': 110, 'high': 3072, 'k0': 4, 'many': 32}
+r17 nothing, 3 in a row, best at -1.80
+r18 size -0.39% time +2.5% worst +0.1% so, time +7% score -1.41 | {'apart': 1536, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r18 size -0.44% time +2.6% worst +0.1% po, time +6% score -1.82 | {'apart': 1280, 'cover': 6, 'dear1': 1700, 'depth': 2, 'fade': 13, 'header': 110, 'high': 3072, 'many': 32}
+r18 size -0.48% time +3.0% worst -0.0% sdg, time +9% score -1.85 | {'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 950}
+r18 size +0.09% time +0.6% worst +0.4% s, time +6% score +1.53 | {'apart': 1280, 'cover': 6, 'depth': 1, 'header': 75, 'high': 3072, 'many': 32}
+r18 size -0.31% time +2.2% worst +0.4% ttf, time +6% score -0.91 | {'apart': 1280, 'cover': 6, 'dear0': 1640, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'shift': 49}
+r18 size -0.44% time +2.7% worst +0.3% po, time +8% score -1.78 | {'apart': 1280, 'cover': 6, 'dear1': 1700, 'depth': 2, 'fade': 13, 'header': 110, 'high': 2816, 'many': 32}
+r18 size -0.43% time +3.1% worst +0.1% ttf, time +7% score -1.26 | {'apart': 1280, 'cover': 6, 'dear0': 1640, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r18 size +0.69% time +4.9% worst +7.1% html, time +12% score +24.87 | {'apart': 1280, 'cover': 24, 'depth': 2, 'header': 110, 'high': 3072, 'k1': 3, 'many': 32}
+r18 size +0.79% time +2.6% worst +7.1% html, time +6% score +23.71 | {'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'k1': 3, 'many': 32, 'symbol': 800}
+r18 size -0.63% time +5.0% worst +0.1% dat, time +11% score -1.41 | {'apart': 1280, 'cover': 6, 'depth': 3, 'header': 110, 'high': 3072, 'many': 32}
+r18 size -0.47% time +4.0% worst -0.0% sdg, time +8% score -0.81 | {'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r18 size +0.82% time +1.3% worst +7.3% html, time +5% score +22.92 | {'apart': 1280, 'cover': 6, 'dear0': 1550, 'dear1': 1700, 'depth': 2, 'header': 110, 'high': 3072, 'k1': 3, 'many': 32}
+r18 size -0.45% time +2.8% worst +0.1% dat, time +6% score -1.72 | {'apart': 1280, 'cover': 6, 'dear1': 1700, 'depth': 2, 'high': 3072, 'many': 32}
+r18 size -0.29% time +2.6% worst +0.6% ttf, time +6% score -0.04 | {'apart': 1280, 'cover': 6, 'depth': 2, 'fade': 11, 'header': 110, 'high': 2816, 'many': 32, 'shift': 49}
+r18 nothing, 4 in a row, best at -1.89
+r19 size -0.46% time +3.5% worst +0.1% dat, time +13% score -1.15 | {'apart': 1280, 'dear1': 1600, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r19 size -0.01% time +2.8% worst +2.7% wasm, time +9% score +7.03 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'k1': 5, 'many': 32}
+r19 size +0.08% time +0.5% worst +0.3% s, time +7% score +1.22 | {'apart': 1280, 'bias': 32, 'cover': 6, 'depth': 1, 'header': 110, 'high': 3072, 'many': 32}
+r19 size -0.42% time +2.4% worst +0.4% po, time +8% score -1.84 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'low': 224, 'many': 32, 'symbol': 800, 'weight': 12}
+r19 size -1.01% time +16.2% worst +0.1% so, time +51% score +4.83 | {'apart': 1280, 'cover': 6, 'depth': 8, 'header': 110, 'high': 3072, 'many': 32, 'weight': 6}
+r19 size +0.52% time +3.6% worst +8.2% so, time +11% score +24.10 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'k0': 5, 'many': 32}
+r19 size -0.50% time +24.8% worst +0.1% dat, time +71% score +17.12 | {'apart': 1280, 'cover': 6, 'depth': 2, 'high': 3072, 'many': 32, 'mode': 1}
+r19 size -0.44% time +3.2% worst +0.1% dat, time +11% score -1.25 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'low': 224, 'many': 32}
+r19 size -0.43% time +1.9% worst +0.1% dat, time +6% score -2.43 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 800}
+r19 size -0.85% time +13.4% worst -0.0% sdg, time +19% score +4.06 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'mode': 3}
+r19 size +0.08% time -0.6% worst +0.5% po, time +11% score +0.26 | {'apart': 1280, 'cover': 6, 'depth': 1, 'fade': 13, 'header': 110, 'high': 3072, 'many': 32}
+r19 size -0.62% time +4.7% worst +0.5% po, time +27% score -1.58 | {'apart': 1280, 'cover': 6, 'dear0': 1640, 'depth': 3, 'fade': 13, 'header': 110, 'high': 3072, 'many': 32}
+r19 size -0.44% time +1.5% worst +0.2% ttf, time +5% score -2.87 | {'apart': 1280, 'cover': 6, 'dear0': 1640, 'dear1': 1700, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32}
+r19 size -0.60% time +6.7% worst +0.1% dat, time +17% score +0.50 | {'apart': 1280, 'cover': 32, 'depth': 2, 'header': 75, 'high': 3072, 'many': 32}
+r19 nothing, 5 in a row, best at -2.36
+r20 size -0.44% time +3.0% worst +0.1% dat, time +32% score -1.47 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3584, 'many': 32}
+r20 size -0.39% time +2.2% worst +0.6% so, time +6% score -1.59 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'weight': 4}
+r20 size -0.38% time +2.1% worst +0.3% object, time +13% score -1.69 | {'apart': 1280, 'cover': 4, 'depth': 2, 'header': 110, 'high': 3072, 'low': 288, 'many': 32}
+r20 size -0.45% time +0.9% worst +0.1% dat, time +5% score -3.56 | {'apart': 1280, 'cover': 6, 'depth': 2, 'high': 3072, 'many': 32}
+r20 size -0.42% time +17.8% worst +0.1% po, time +74% score +12.12 | {'apart': 1280, 'cover': 6, 'dear1': 1640, 'depth': 2, 'fade': 13, 'header': 110, 'high': 3072, 'many': 32}
+r20 size -0.02% time +2.1% worst +6.0% so, time +11% score +12.86 | {'apart': 1280, 'cover': 6, 'dear1': 1700, 'depth': 2, 'header': 110, 'high': 2816, 'k0': 4, 'many': 32}
+r20 size -0.50% time +8.1% worst +0.2% ttf, time +54% score +2.80 | {'apart': 1280, 'cover': 6, 'depth': 3, 'header': 110, 'high': 3072, 'low': 288, 'many': 32, 'shift': 49}
+r20 size -0.44% time +1.3% worst +0.4% po, time +7% score -3.16 | {'apart': 1280, 'bias': 32, 'cover': 6, 'depth': 2, 'header': 110, 'high': 2816, 'many': 32, 'weight': 12}
+r20 size +0.76% time +3.1% worst +7.2% html, time +12% score +23.89 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'k1': 3, 'low': 224, 'many': 32, 'thorough': 1}
+r20 size -0.49% time +5.1% worst +0.0% ttf, time +11% score +0.05 | {'apart': 1280, 'cover': 6, 'dear0': 1640, 'depth': 2, 'header': 110, 'high': 3072, 'many': 32, 'thorough': 1}
+r20 size -0.38% time +11.7% worst +0.3% object, time +45% score +7.25 | {'apart': 1280, 'bias': 64, 'cover': 4, 'depth': 2, 'header': 110, 'high': 3072, 'many': 16}
+r20 size +0.08% time +11.9% worst +0.4% s, time +55% score +12.07 | {'apart': 1280, 'cover': 6, 'dear1': 1700, 'depth': 1, 'header': 110, 'high': 3072, 'many': 32, 'symbol': 800}
+r20 size -0.44% time +1.5% worst +0.1% dat, time +9% score -2.94 | {'apart': 1280, 'cover': 6, 'depth': 2, 'header': 110, 'high': 3072, 'many': 16, 'symbol': 950}
+r20 size -0.30% time +2.4% worst +5.1% so, time +11% score +8.59 | {'apart': 1280, 'cover': 6, 'depth': 2, 'fade': 10, 'header': 110, 'high': 3072, 'many': 32}
+r20 nothing, 6 in a row, best at -1.94
+STOPPED best {"apart": 1280, "cover": 6, "depth": 2, "header": 110, "high": 3072, "many": 32} B size -0.37% time +2.5% worst +0.0% ruby, time +6% score -1.26 |
+== structures by hand. mode: 1 also length-2, 2 also the nearer match, 4 the nearer one's price if as long, 8 only the full length; tP: parts of P
+A size +0.00% time -1.2% worst +0.0% pyc, time +1% score -1.16 | t:
+A size -0.00% time +3.7% worst +0.0% bin, time +8% score +3.60 | t:mode=4
+A size +0.31% time -4.2% worst +0.7% map, time -1% score -0.83 | t:mode=8
+A size +0.30% time +2.5% worst +0.7% map, time +5% score +5.84 | t:mode=12
+A size -0.00% time +4.6% worst +0.0% bin, time +8% score +4.51 | t:mode=4,depth=1
+A size -0.52% time +7.5% worst -0.0% hyb, time +13% score +2.05 | t:mode=4,depth=2
+A size +0.00% time +0.3% worst +0.0% pyc, time +3% score +0.28 | t:depth=1
+A size +0.15% time +2.8% worst +1.3% so, time +10% score +5.92 | t2048:
+A size +0.20% time +3.6% worst +0.8% object, time +9% score +6.10 | t2048:fade=14
+A size -0.01% time -1.5% worst +0.8% po, time +11% score -1.11 | t8192:
+A size +0.01% time -1.9% worst +0.5% po, time +11% score -1.87 | t8192:fade=9
+A size +0.00% time +3.4% worst +0.5% po, time +18% score +3.40 | t8192:mode=4,fade=9
+A size +0.00% time -0.3% worst +0.0% pyc, time +1% score -0.29 | t:
+A size +0.00% time -0.1% worst +0.0% pyc, time +1% score -0.06 | tc:
+A size +0.00% time -0.2% worst +0.0% pyc, time +2% score -0.21 | tf:
+A size -0.01% time -0.2% worst +0.8% po, time +12% score +0.22 | tcf8:
+A size -0.51% time +3.7% worst +0.8% po, time +12% score -0.85 | tcf8:depth=2
+A size +0.31% time -3.6% worst +1.4% po, time +6% score +1.30 | tcf8:mode=8
+A size -0.19% time +0.0% worst +1.2% po, time +8% score -0.40 | tcf8:mode=8,depth=2
+A size -0.53% time +4.0% worst +1.1% po, time +13% score -0.12 | tcf8:mode=8,depth=4
+A size -0.22% time +1.4% worst +1.2% po, time +8% score +0.62 | tcf8:mode=8,depth=2,cover=16
+A size -0.59% time +6.3% worst +0.6% po, time +16% score +0.43 | tcf8:mode=1,depth=2
+A size -0.37% time +2.1% worst +1.1% po, time +9% score -0.49 | tcf8:depth=2,apart=2048,header=110
+A size +0.00% time -0.7% worst +0.0% pyc, time +0% score -0.69 | t:
+A size +0.00% time +0.2% worst +0.0% pyc, time +2% score +0.21 | tn:
+A size -0.52% time +3.5% worst -0.0% hyb, time +8% score -1.75 | tn:depth=2
+A size -0.39% time +2.5% worst -0.0% hyb, time +6% score -1.51 | tn:depth=2,nice=16
+A size -0.48% time +3.1% worst -0.0% hyb, time +8% score -1.72 | tn:depth=2,nice=32
+A size -0.50% time +3.4% worst -0.0% hyb, time +7% score -1.73 | tn:depth=2,nice=64
+A size -0.42% time +2.7% worst +0.1% object, time +6% score -1.46 | tn:depth=2,cover=4
+A size -0.38% time +2.8% worst +0.1% object, time +7% score -1.03 | tn:depth=2,nice=32,cover=4
+A size -0.12% time +5.7% worst +0.7% object, time +10% score +4.75 | tn:depth=2,cover=0
+A size +0.10% time +0.2% worst +0.4% object, time +2% score +1.28 | tn:cover=4
+A size -0.20% time +0.4% worst +0.4% hyb, time +5% score -1.65 | tn:mode=8,depth=2,nice=64
+A size -0.36% time +2.5% worst +0.4% hyb, time +9% score -1.09 | tn:mode=8,depth=3,nice=32
+== chosen before: depth 2, next to level 7 (depth 4, cover 16); sixth: 20 or so files that nothing had seen
+B size +0.00% time -0.1% worst +0.0% elf2, time +2% score -0.13 | t:
+B size -0.45% time +3.8% worst -0.0% sdv, time +8% score -0.76 | t:depth=2
+B size -0.86% time +9.2% worst -0.0% java, time +19% score +0.11 | t:depth=4,cover=16
+sixth size +0.00% time +0.1% worst +0.0% a, time +1% score +0.10 | t:
+sixth size -0.40% time +3.7% worst -0.0% jmod, time +5% score -0.36 | t:depth=2
+sixth size -0.77% time +10.2% worst -0.0% jmod, time +15% score +1.94 | t:depth=4,cover=16

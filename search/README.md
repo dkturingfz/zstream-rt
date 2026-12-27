@@ -1,10 +1,11 @@
 # Searches for a better compressor
 
-Three experiments. The programs here aren't proved or part of the library.
+Four experiments. The programs here aren't proved or part of the library.
 
 - The first, below, looked for smaller output, and found nothing worth its cost.
 - The second looked at size and speed together, for how each level looks for matches. **`//zdeflate` has what it found.**
 - The third changed the algorithm of level 1, one idea after the other. **`//zdeflate` has the one that was best.**
+- The fourth did the same for level 6, by size and speed, and found nothing that is better in both.
 
 ## Size and speed together
 
@@ -92,6 +93,33 @@ rule asked for 3%. **So it was left out**, and level 1 is as the rounds before m
 The bests of rounds 9 to 13, as the search had them, were also tried on those 24 files, and on 11 programs that hadn't been
 used. They are a trade and no gain: 7% to 10% less time for 0.9% to 1.5% more bytes, and 3.6% to 4.2% more on programs. A font
 got 7% larger. On the 83 files that they were chosen by, the bytes had seemed the same.
+
+## The algorithm of level 6
+
+This copy takes 24 numbers when it runs, and variants of the loop that plans. 120 files were cut into two halves, one to search
+on and one to check with. The score counted the worst file as well as the means. To go into the library, a version had to be no
+worse in size and time, and 1% smaller or 3% faster.
+
+A program changed the numbers for 20 rounds, until six in a row had found nothing. Then came changes by hand. **Nothing met the
+rule.** Each gain in size costs time, and the other way round:
+
+| Idea | Size | Time |
+| --- | ---: | ---: |
+| Follow one more link from a match of 8 bytes or more | −0.5% | +3.5% |
+| The same, only while the match is shorter than 32 | −0.5% | +3% |
+| Weigh the match of the nearest link too, when a longer one is held | −0.4% | +8% |
+| Weigh lengths two shorter too | −0.1% | +4% |
+| Weigh only the full length | +0.3% | −4% |
+| Only the full length, and one more link | −0.2% | 0% |
+| Try more codes for each block | −0.1% | +3% |
+| Blocks may end every 2048 tokens | +0.1% | −1% |
+| Plan parts of 8192 bytes | 0% | −2% to 0% |
+| Plan parts of 2048 bytes | +0.2% | +3% |
+| Correct the prices of literals by the bytes to come | +0.3% | +13% |
+| Plan the first part twice | 0% | 0% |
+
+The first is the best bargain. On 19 files that nothing had seen it gave −0.4% and +3.7%, and level 7 −0.8% and +10.2%. That is
+a trade and no gain, so level 6 stays as it is. [`planned.txt`](planned.txt) has all settings.
 
 ## Size alone
 
