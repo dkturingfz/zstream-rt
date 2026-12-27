@@ -1,0 +1,49 @@
+//! Compresses gzip on several threads. Each thread makes a member of its own, and a gzip file is any number of these.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use zencode::{Ask, Encoder, Format};
+
+/// A shorter part isn't worth a thread.
+const LEAST: usize = 1 << 17;
+
+/// Compresses `input` on up to `threads` threads, this one included, as gzip of as many members. These come in the order
+/// in which they are to be written. `level` is that of `zencode`.
+///
+/// For a long file, call this for one piece after the other, such as 4 MiB for each thread: `append` of `specs` says
+/// that all together are one gzip file.
+pub fn compress(input: &[u8], level: u8, threads: usize) -> Vec<Vec<u8>>
+    ensures { specs.Compresses input.now (specs.joined result) }
+    total_if { specs.exit_limit 0 < this-call.lock_limit }
+{
+    let parts = threads.min(input.len() / LEAST);
+    if parts < 2 {
+        let mut one = Vec::new();
+        one.push(member(input, level));
+        return one;
+    }
+    let (first, last) = input.split_at(input.len() - input.len() / parts);
+    let (last, mut all) = std::thread::join(
+        move || ensures { specs.Compresses last.now result } { member(last, level) },
+        move ||
+            requires { 0 < threads }
+            ensures { specs.Compresses first.now (specs.joined result) }
+            total_if { specs.exit_limit 0 < this-call.lock_limit }
+        { compress(first, level, threads - 1) },
+    );
+    all.push(last);
+    all
+}
+
+/// Compresses `input` as one member.
+fn member(input: &[u8], level: u8) -> Vec<u8>
+    ensures { specs.Compresses input.now result }
+{
+    // One byte more than an encoder ever gives
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_zeroed(input.len() + input.len() / 1024 * 6 + 31);
+    let done = Encoder::new(Format::Gzip, level).feed(input, &mut out, Ask::End);
+    out.truncate(done.wrote);
+    out
+}

@@ -1,0 +1,77 @@
+-- What it means that bytes are gzip of an input, such that more may follow.
+
+from Prim.Native.Nat use ℕ
+from Rattle.gunzip.specs.Reference use gunzip, header, member
+from Rattle.gunzip.specs.Rest use members, prepend
+from Rattle.gunzip.specs.Whole use gunzip_member, prepend_same, rest_of_file
+from Rattle.format.specs.Parser use and_then, next, times
+pub from Rattle.os.specs.Local use exit_limit
+from Rattle.zencode.specs use Decodes
+from Rattle.zencode.types use Format
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The reference decodes `out` to `input`, and then goes on with what follows, if there is something.
+abbrev pub Compresses : (input out : List ℕ) → Type 0
+Compresses input out = (rest : List ℕ) → gunzip (out ++ rest) ≡ prepend input (members rest)
+
+pub decodes : (input out : List ℕ) → Compresses input out → gunzip out ≡ some input
+unfolding prepend members
+decodes input out ok = ap gunzip (sym (append-nil out)) ∙ ok [] ∙ ap some (append-nil input)
+
+nothing_fails : gunzip [] ≡ none
+unfolding member header times next and_then
+nothing_fails = gunzip_member []
+
+-- The same for what may be nothing at all, as before the first piece of a file
+abbrev pub Continues : (input out : List ℕ) → Type 0
+Continues input out = (rest : List ℕ) → members (out ++ rest) ≡ prepend input (members rest)
+
+pub nothing_yet : Continues [] []
+unfolding prepend members
+nothing_yet [] = refl
+nothing_yet (x ∷ rest) = none_before (gunzip (x ∷ rest)) where
+  none_before : (a : Option (List ℕ)) → a ≡ prepend [] a
+  none_before none = refl
+  none_before (some _) = refl
+
+abbrev pub joined : List (List ℕ) → List ℕ
+joined [] = []
+joined (x ∷ xs) = x ++ joined xs
+
+pub continues : (input out : List ℕ) → Compresses input out → Continues input out
+unfolding members prepend
+continues input [] ok = absurd (let s = sym nothing_fails ∙ ok [] in grind_qf)
+continues input (x ∷ out) ok = ok
+
+pub one_more : (a b x y : List ℕ) → Continues a x → Continues b y → Continues (a ++ b) (x ++ y)
+one_more a b x y first second rest =
+    ap members (append_assoc x y rest) ∙ first (y ++ rest) ∙ ap (prepend a) (second rest)
+    ∙ prepend_same a b (members rest)
+
+-- After a last piece it is a file.
+pub ends : (a b x y : List ℕ) → Continues a x → Compresses b y → gunzip (x ++ y) ≡ some (a ++ b)
+unfolding members prepend
+ends a b x [] first second = absurd (let s = sym nothing_fails ∙ second [] in grind_qf)
+ends a b x (c ∷ y) first second =
+    is_file x ∙ ap members (sym (append-nil (x ++ c ∷ y)))
+    ∙ one_more a b x (c ∷ y) first (continues b (c ∷ y) second) [] ∙ ap some (append-nil (a ++ b))
+  where
+    is_file : (x : List ℕ) → gunzip (x ++ c ∷ y) ≡ members (x ++ c ∷ y)
+    is_file [] = refl
+    is_file (_ ∷ _) = refl
+
+-- One after the other they are one file.
+pub append : (a b x y : List ℕ) → Compresses a x → Compresses b y → Compresses (a ++ b) (x ++ y)
+append a b x y first second rest =
+    ap gunzip (append_assoc x y rest) ∙ first (y ++ rest) ∙ ap (prepend a) (continues b y second rest)
+    ∙ prepend_same a b (members rest)
+
+pub joined_with : (xs : List (List ℕ)) (x : List ℕ) → joined (xs ++ [ x ]) ≡ joined xs ++ x
+joined_with [] x = append-nil x
+joined_with (y ∷ ys) x = ap (y ++◌) (joined_with ys x) ∙ sym (append_assoc y (joined ys) x)
+
+pub of_member : (input out : List ℕ) → Decodes Format.Gzip input out → Compresses input out
+unfolding and_then
+of_member input out ok rest = gunzip_member (out ++ rest) ∙ ap (λ d. and_then d rest_of_file) (ok.1 rest)

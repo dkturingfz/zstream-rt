@@ -1,0 +1,59 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Threads {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+use Rattle.members.crate.needs {𝓁} as needs
+from Rattle.members.specs use Compresses, append, joined, joined_with, of_member
+from Rattle.zencode.specs use Ask, Decodes, Feeds, Progress, Status, Wrapped, begin, begins, never_more
+from Rattle.zencode.types use Format
+from native.List use length, length-append, length-replicate, length-take, replicate, take, take-append-drop
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+take_all : (xs : List ℕ) → take (length xs) xs ≡ xs
+take_all [] = refl
+take_all (x ∷ xs) = ap (x ∷◌) (take_all xs)
+
+-- With so much room, the encoder gets to the end in one call.
+in_one_call : (input out : List ℕ) (new : Wrapped) (p : Progress)
+    → Feeds (begin Format.Gzip) new input out Ask.End p
+    → length out ≡ length input + length input / 1024 * 6 + 31
+    → Compresses input (take p.wrote out)
+in_one_call input out new p feeds room = by p.status refl where
+  by : (status : Status) → p.status ≡ status → Compresses input (take p.wrote out)
+  by Status.NeedInput is = absurd (let s = rw is at feeds.stops in grind_qf)
+  by Status.Flushed is = absurd (let s = rw is at feeds.stops in grind_qf)
+  by Status.NeedOutput is =
+      absurd (omega (never_more new _ _ 0 (rw is at (feeds.keeps [] [] 0 (begins Format.Gzip))), room, feeds.read,
+        (rw is at feeds.stops).0,
+        ap length feeds.head, ap (λ f. elim f as (λ _. ℕ) [ Format.Gzip ↦ 8 | Format.Zlib ↦ 4 ]) feeds.format,
+        length-take p.read input, length-take p.wrote out))
+  by Status.Done is =
+      let all : p.read ≡ length input =
+        elim (rw is at feeds.stops).0 [ | inl now ↦ now.1 | inr before ↦ absurd grind_qf ] in
+      of_member input (take p.wrote out)
+        (subst (λ f. Decodes f input (take p.wrote out)) feeds.format
+          (subst (λ taken. Decodes new.format taken (take p.wrote out)) (ap (λ n. take n input) all ∙ take_all input)
+            ((rw is at feeds.tells) _ _ 0 (rw is at (feeds.keeps [] [] 0 (begins Format.Gzip))))))
+
+pub member-returns : needs.member-returns-goal
+member-returns known =
+    let feeds = rw known.new.ensures.value at known.feed-done.ensures.value in
+    rw (known.truncate.ensures.keeps, sym known.deref_mut.ensures.after)
+      (in_one_call known.args.input.now known.deref_mut.result.new known.borrow-feed.new known.feed-done.result feeds
+        (let slice = known.deref_mut in
+          omega (slice.range-last_length, ap length (slice.ensures.before ∙ known.extend_zeroed.ensures.value),
+            length-append known.new-out.result (replicate (known.len.result + known.len-2.result / 1024 * 6 + 31) 0),
+            length-replicate {A = ℕ} (known.len.result + known.len-2.result / 1024 * 6 + 31) 0,
+            ap length known.new-out.ensures.value, known.len.ensures.value, known.len-2.ensures.value)))
+
+pub compress-returns : needs.compress-returns-goal
+compress-returns known =
+    let (one, two) = known.join-last.ensures.value in
+    let halves = known.split_at-first.ensures in
+    let whole : known.split_at-first.result.0.now ++ known.split_at-first.result.1.now ≡ known.args.input.now =
+      rw (halves.front, halves.rest) (take-append-drop _ known.args.input.now) in
+    let all = append known.split_at-first.result.0.now known.split_at-first.result.1.now
+          (joined known.join-last.result.1) known.join-last.result.0 two.lower one.lower in
+    subst (λ input. Compresses input (joined known.borrow-push-2.new)) whole
+      (subst (Compresses _) (sym (ap joined known.push-2.ensures.value ∙ joined_with known.join-last.result.1 _)) all)

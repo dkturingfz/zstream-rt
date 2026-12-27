@@ -1,0 +1,204 @@
+-- What reads alone and writes alone do, and both one after the other.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Rattle.files.crate.proofs.Calls use Answered, as_error, calls_assoc, next_is, own_read, own_writes, was_read
+from Rattle.files.specs use Encoded, EndsWith, Fills, Gives, HasFailed, Moving, Reading, Since, Takes, Writing
+from Rattle.files.types use Piece
+from Rattle.members.specs use Compresses, Continues, continues, ends, one_more, joined as pieces
+from Rattle.std.specs.Lemmas.Io use joined_append, length_joined, read_transfers, writes_transfer
+from Rattle.std.specs.System.Io use
+    Exchange, Reads, StartsWith, Transfers, WritesOn, bytes_read, decode, input_of, is_counted, joined, output_of
+from Rattle.std.types use io-Errno
+from RattleGenerated.Prelude use Ok, Result, Some
+from RattleLanguage.Options use all
+from native.List use get_elem?, get_or, length, length-take_of_le, take
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
+from std.Option use none-ne-some, some, some-injective
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+pub is_item : (xs : List (List ℕ)) (i : ℕ) (x : List ℕ) → get_elem? xs i ≡ some x → get_or xs i [] ≡ x
+is_item [] i x is = absurd (none-ne-some x is)
+is_item (_ ∷ _) zero x is = some-injective _ _ is
+is_item (_ ∷ xs) (suc i) x is = is_item xs i x is
+
+map_append : (f : Exchange → List ℕ) (a b : List Exchange) → map f (a ++ b) ≡ map f a ++ map f b
+map_append f [] b = refl
+map_append f (x ∷ a) b = ap (f x ∷◌) (map_append f a b)
+
+all_append : (test : Exchange → Bool) (a b : List Exchange)
+    → all test a ≡ true → all test b ≡ true → all test (a ++ b) ≡ true
+all_append test [] b _ right = right
+all_append test (x ∷ a) b left right = by (test x) left λ left. all_append test a b left right where
+  by : (c : Bool)
+      → c && all test a ≡ true → (all test a ≡ true → all test (a ++ b) ≡ true)
+      → c && all test (a ++ b) ≡ true
+  by true left rest = rest left
+  by false left _ = left
+
+pub moved_on : {input output : ℕ} {a b : List Exchange} {taken given taken' given' : List ℕ}
+    → Transfers input output a taken given
+    → Transfers input output b taken' given'
+    → Transfers input output (a ++ b) (taken ++ taken') (given ++ given')
+moved_on {input} {output} {a} {b} one two = record {
+  nothing_else = all_append (is_counted input output) a b one.nothing_else two.nothing_else;
+  reads = parts (input_of input) ∙ ap₂ ◌++◌ one.reads two.reads;
+  writes = parts (output_of output) ∙ ap₂ ◌++◌ one.writes two.writes;
+} where
+  parts : (f : Exchange → List ℕ) → joined (map f (a ++ b)) ≡ joined (map f a) ++ joined (map f b)
+  parts f = ap joined (map_append f a b) ∙ joined_append (map f a) (map f b)
+
+pub took_nothing : {input : ℕ} → Takes input [] []
+took_nothing = λ _. record { nothing_else = refl; reads = refl; writes = refl }
+
+pub gave_nothing : {output : ℕ} → Gives output [] []
+gave_nothing = λ _. record { nothing_else = refl; reads = refl; writes = refl }
+
+take_first : (xs ys : List ℕ) → take (length xs) (xs ++ ys) ≡ xs
+take_first [] ys = refl
+take_first (x ∷ xs) ys = ap (x ∷◌) (take_first xs ys)
+
+same_front : (a b c : List ℕ) → a ++ c ≡ b ++ c → a ≡ b
+same_front a b c is =
+    sym (take_first a c) ∙ ap₂ take (omega (ap length is, length_joined a c, length_joined b c)) is
+    ∙ take_first b c
+
+mod _ {before now after : List Exchange} where
+  -- The calls until `now`, and those since
+  pub since_then : {Early Late : List Exchange → Type 0}
+      → Since before Early now
+      → Since now Late after
+      → (early late : List Exchange) × (before ++ (early ++ late) ≡ after) × Early early × Late late
+  since_then (early, is, holds) (late, there, holds') =
+      (early, late, sym (calls_assoc before early late) ∙ ap (◌++ late) is ∙ there, holds, holds')
+
+  pub took_more : {input size : ℕ} {taken : List ℕ}
+      → Since before (Takes input taken) now
+      → (it : Reads input size now after)
+      → Since before (Takes input (taken ++ bytes_read it.call)) after
+  took_more (own, is, takes) it =
+      (own ++ [ it.call ], next_is it.call is it.is_next,
+        λ output. read_transfers (takes output) (own_read {before = before} {own = own} it))
+
+  pub read_takes : {input size : ℕ} {taken buffer : List ℕ} {result : Result ℕ io-Errno}
+      → Since before (Takes input taken) now
+      → (it : Reads input size now after)
+      → StartsWith buffer it.call
+      → result ≡ decode Ok as_error it.call.result
+      → (own : List Exchange) × (before ++ own ≡ after)
+        × Takes input (taken ++ bytes_read it.call) own
+        × ((output : ℕ) → Answered input output buffer it.call own result)
+  read_takes (own, is, takes) it starts answers =
+      let mine = own_read {before = before} {own = own} it in
+      (own ++ [ it.call ], next_is it.call is it.is_next, λ output. read_transfers (takes output) mine,
+        λ output. was_read mine starts answers)
+
+  pub write_gives : {output : ℕ} {given part unsent : List ℕ}
+      → Since before (Gives output given) now
+      → WritesOn output part now after unsent
+      → (own : List Exchange) × (before ++ own ≡ after) × (sent : List ℕ) × (sent ++ unsent ≡ part)
+        × Gives output (given ++ sent) own
+  write_gives {output} {given} {part} {unsent} (own, is, gives) on =
+      let (more, there, on) = own_writes is on in
+      let (sent, is_all, _) = writes_transfer (gives 0) on in
+      (more, there, sent, is_all, λ input.
+        let (sent', is_all', moved) = writes_transfer (gives input) on in
+        subst (λ sent. Transfers input output more [] (given ++ sent))
+          (same_front sent' sent unsent (is_all' ∙ sym is_all)) moved)
+
+pub joins : {before now middle after own late later : List Exchange}
+    → before ++ own ≡ now → now ++ late ≡ middle → middle ++ later ≡ after
+    → before ++ ((own ++ late) ++ later) ≡ after
+joins {before} {own = own} {late = late} {later = later} is is' there =
+    sym (calls_assoc before (own ++ late) later)
+    ∙ ap (◌++ later) (sym (calls_assoc before own late) ∙ ap (◌++ late) is ∙ is') ∙ there
+
+-- The empty parts, put away
+pub once : {input output : ℕ} {own : List Exchange} (taken more given all : List ℕ)
+    → Transfers input output own ((taken ++ more) ++ []) ((given ++ []) ++ all)
+    → Transfers input output own (taken ++ more) (given ++ all)
+once {input} {output} {own} taken more given all =
+    subst₂ (Transfers input output own) (append-nil (taken ++ more)) (ap (◌++ all) (append-nil given))
+
+-- What the last call was stays, whatever was done before.
+pub ends_later : {Holds : Exchange → Type 0} (early late : List Exchange)
+    → EndsWith Holds late → EndsWith Holds (early ++ late)
+ends_later early late (before, last, is, holds) =
+    (early ++ before, last, calls_assoc early before [ last ] ∙ ap (early ++◌) is, holds)
+
+-- One more read after `n` bytes of the buffer
+pub filled : (old new more : List ℕ) (n count : ℕ)
+    → n ≤ length old → new ≡ take n old ++ more → take n old ++ take count more ≡ take (n + count) new
+filled old new more n count inside is =
+    sym (ap (take (n + count)) is
+      ∙ ap (λ k. take (k + count) (take n old ++ more)) (sym (length-take_of_le n old inside))
+      ∙ further (take n old) more count)
+  where
+    further : (xs ys : List ℕ) (k : ℕ) → take (length xs + k) (xs ++ ys) ≡ xs ++ take k ys
+    further [] ys k = ap (λ n. take n ys) {x = 0 + k} {y = k} omega
+    further (x ∷ xs) ys k =
+        ap (λ n. take n (x ∷ (xs ++ ys))) {x = suc (length xs) + k} {y = suc (length xs + k)} omega
+        ∙ ap (x ∷◌) (further xs ys k)
+
+-- The buffer after that read
+pub refilled : {input : ℕ} {own : List Exchange} (old new more : List ℕ) (n count : ℕ) {got : List ℕ}
+    → n ≤ length old → new ≡ take n old ++ more → got ≡ take count more
+    → Takes input (take n old ++ got) own → Takes input (take (n + count) new) own
+refilled {input} {own} old new more n count inside is got =
+    subst (λ taken. Takes input taken own) (ap (take n old ++◌) got ∙ filled old new more n count inside is)
+
+pub not_refilled : {input : ℕ} {own : List Exchange} (old new more : List ℕ) (n : ℕ) {got : List ℕ}
+    → n ≤ length old → new ≡ take n old ++ more → got ≡ []
+    → Takes input (take n old ++ got) own → Takes input (take n new) own
+not_refilled {input} {own} old new more n inside is got takes =
+    subst (λ k. Takes input (take k new) own) {x = n + 0} {y = n} omega
+      (refilled old new more n 0 inside is got takes)
+
+-- ---- One round of `gzip`: a piece is read, and then written
+
+-- Its gzip so far decodes to what was read so far.
+abbrev pub Rounds : (input output : ℕ) → List Exchange → Type 0
+Rounds input output own =
+    (taken given : List ℕ) × (Transfers input output own taken given × Continues taken given)
+
+mod _ {input output : ℕ} {before now : List Exchange} (rounds : Since before (Rounds input output) now) where
+  pub reading : {after : List Exchange} → Since now (Reading input) after → Since before (Moving input output) after
+  reading since =
+      let (early, late, there, (_, _, (moved, _)), (_, takes)) = since_then rounds since in
+      (early ++ late, there, (_, _, moved_on moved (takes output)))
+
+  mod _ {middle after : List Exchange} {buffer : List ℕ} {piece : Piece}
+      (fills : Since now (Fills input buffer (Some piece)) middle) where
+    pub writing : Since middle (Writing output) after → Since before (Moving input output) after
+    writing (later, there, (_, gives)) =
+        let (own, is, (_, _, (moved, _))) = rounds in
+        let (late, is', (_, takes, _)) = fills in
+        ((own ++ late) ++ later, joins is is' there,
+          (_, _, moved_on (moved_on moved (takes output)) (gives input)))
+
+    pub not_written : Since middle (HasFailed output) after → Since before (HasFailed output) after
+    not_written (later, there, failed) =
+        let (own, is, _) = rounds in
+        let (late, is', _) = fills in
+        ((own ++ late) ++ later, joins is is' there, ends_later (own ++ late) later failed)
+
+    mod _ (parts : List (List ℕ)) (written : Since middle (Gives output (pieces parts)) after)
+        (compressed : Compresses (take piece.len buffer) (pieces parts)) where
+      pub next_round : Since before (Rounds input output) after
+      next_round =
+          let (own, is, (taken, given, (moved, so_far))) = rounds in
+          let (late, is', (_, takes, _)) = fills in
+          let (later, there, gives) = written in
+          ((own ++ late) ++ later, joins is is' there,
+            (_, _, (once taken _ given _ (moved_on (moved_on moved (takes output)) (gives input)),
+              one_more taken _ given _ so_far (continues _ _ compressed))))
+
+      pub last_round : piece.is_last ≡ true → Since before (Encoded input output) after
+      last_round is_last =
+          let (own, is, (taken, given, (moved, so_far))) = rounds in
+          let (late, is', (_, takes, at_end)) = fills in
+          let (later, there, gives) = written in
+          let first = moved_on moved (takes output) in
+          ((own ++ late) ++ later, joins is is' there,
+            (_, _, once taken _ given _ (moved_on first (gives input)), ends taken _ given _ so_far compressed,
+              own ++ late, later, refl, ends_later own late (at_end is_last), _, first))

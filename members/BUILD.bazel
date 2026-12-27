@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "members",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//gunzip",
+        "//zencode",
+        "@rattle//examples/zlib/format",
+        "@rattle//examples/zlib/lemmas",
+        "@rattle//library/std",
+    ],
+)

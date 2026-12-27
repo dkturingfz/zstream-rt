@@ -1,0 +1,103 @@
+-- What the functions claim of their system calls. `input` and `output` are descriptors, and `gunzip` is RFC 1952's
+-- reference, which knows nothing of parts.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.files.types use Ending, Piece
+from Rattle.gunzip.specs use gunzip, prepend
+from Rattle.members.specs use joined
+from Rattle.std.specs.System.Io use Exchange, Transfers, is_transfer
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from RattleGenerated.Prelude use None, Option as Maybe, Some
+from RattleIntegers.Integer use negsuc, pos
+from native.List use length, take
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- What holds of the calls since those that were there before
+abbrev pub Since : (before : List Exchange) → (List Exchange → Type 0) → List Exchange → Type 0
+Since before Holds calls = (own : List Exchange) × (before ++ own ≡ calls) × Holds own
+
+abbrev pub EndsWith : (Exchange → Type 0) → List Exchange → Type 0
+EndsWith Holds calls = (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls) × Holds last
+
+-- The last call was a read that found the end of the file.
+abbrev pub HasEnded : (input : ℕ) → List Exchange → Type 0
+HasEnded input = EndsWith λ last. (is_transfer "read" input last ≡ true) × (last.result ≡ pos 0)
+
+-- The last call gave an error, or was a write that took nothing.
+abbrev pub HasFailed : (output : ℕ) → List Exchange → Type 0
+HasFailed output = EndsWith λ last.
+    ((error : ℕ) × (last.result ≡ negsuc error))
+    ⊎ ((is_transfer "write" output last ≡ true) × (last.result ≡ pos 0))
+
+mod _ (input output : ℕ) where
+  -- They have read `taken` and written `given`, and have done nothing else. `left` is what a valid file still decodes
+  -- to, as a function of the bytes that are still to come.
+  pub record Goes (left : List ℕ → Option (List ℕ)) (calls : List Exchange) : Type 0 where
+    pub taken : List ℕ
+    pub given : List ℕ
+    pub moved : Transfers input output calls taken given
+    pub same : (rest : List ℕ) → gunzip (taken ++ rest) ≡ prepend given (left rest)
+
+  -- At any time, the output is the start of what the file decodes to, if it turns out to be valid.
+  abbrev pub Decoding : List Exchange → Type 0
+  Decoding calls = (left : List ℕ → Option (List ℕ)) × Goes left calls
+
+  -- They have read a whole valid file, and written all that this decodes to.
+  abbrev pub Decoded : List Exchange → Type 0
+  Decoded calls =
+      HasEnded input calls
+      × (taken given : List ℕ) × Transfers input output calls taken given × (gunzip taken ≡ some given)
+
+  -- The file isn't valid, or no file that starts like this is.
+  abbrev pub Refused : List Exchange → Type 0
+  Refused calls =
+      (taken given : List ℕ) × Transfers input output calls taken given
+      × ((HasEnded input calls × (gunzip taken ≡ none)) ⊎ ((rest : List ℕ) → gunzip (taken ++ rest) ≡ none))
+
+  -- What `gunzip` has done when it returns
+  abbrev pub Ends : Ending → List Exchange → Type 0
+  Ends Ending.Done = Decoded
+  Ends Ending.Failed = HasFailed output
+  Ends Ending.Invalid = Refused
+
+  -- They have read from the one and written to the other, and have done nothing else.
+  abbrev pub Moving : List Exchange → Type 0
+  Moving calls = (taken given : List ℕ) × Transfers input output calls taken given
+
+  -- They have read a whole file, and written gzip that decodes to it. The first of them are those up to the file's end.
+  abbrev pub Encoded : List Exchange → Type 0
+  Encoded calls =
+      (taken given : List ℕ) × Transfers input output calls taken given × (gunzip given ≡ some taken)
+      × (first later : List Exchange) × (first ++ later ≡ calls) × HasEnded input first
+      × (early : List ℕ) × Transfers input output first taken early
+
+  -- What `gzip` has done when it returns
+  abbrev pub Closes : (is_done : Bool) → List Exchange → Type 0
+  Closes true = Encoded
+  Closes false = HasFailed output
+
+-- They have read this from `input` and have done nothing else, whatever `output` is, and the other way round.
+abbrev pub Takes : (input : ℕ) (taken : List ℕ) → List Exchange → Type 0
+Takes input taken calls = (output : ℕ) → Transfers input output calls taken []
+
+abbrev pub Gives : (output : ℕ) (given : List ℕ) → List Exchange → Type 0
+Gives output given calls = (input : ℕ) → Transfers input output calls [] given
+
+abbrev pub Reading : (input : ℕ) → List Exchange → Type 0
+Reading input calls = (taken : List ℕ) × Takes input taken calls
+
+abbrev pub Writing : (output : ℕ) → List Exchange → Type 0
+Writing output calls = (given : List ℕ) × Gives output given calls
+
+abbrev pub Fills : (input : ℕ) (buffer : List ℕ) → Maybe Piece → List Exchange → Type 0
+Fills input buffer None calls = (output : ℕ) → HasFailed output calls
+Fills input buffer (Some it) calls =
+    (it.len ≤ length buffer) × Takes input (take it.len buffer) calls × (it.is_last ≡ true → HasEnded input calls)
+
+abbrev pub Wrote : (output : ℕ) (parts : List (List ℕ)) (is_done : Bool) → List Exchange → Type 0
+Wrote output parts true = Gives output (joined parts)
+Wrote output parts false = HasFailed output

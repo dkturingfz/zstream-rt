@@ -1,0 +1,123 @@
+//! Decodes and compresses whole files, from one of Linux's file descriptors to another.
+
+#![targets("x86_64-linux")]
+
+use gunzip::{Gunzip, Status};
+use members::compress;
+use std::io::{self, Errno};
+
+const ROOM: usize = 1 << 16;
+
+/// Each thread gets so much at a time, and more threads than `MOST` aren't used.
+const PIECE: usize = 1 << 22;
+const MOST: usize = 1 << 10;
+
+/// Linux's number for a call that a signal cut short
+const INTERRUPTED: u16 = 4;
+
+/// How `gunzip` ended
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// All was read, and all of the result was written.
+    Done,
+    /// A read or a write failed.
+    Failed,
+    /// The input isn't valid. What it decodes to up to there is written, as far as that is known.
+    Invalid,
+}
+
+/// Decodes gzip from `input` to `output`, until the input ends or can't become valid any more.
+#[never_panics]
+pub fn gunzip(input: u32, output: u32) -> Ending
+    always io { specs.Own (specs.Since io.old (specs.Decoding input output)) io.log }
+    ensures io { specs.Since io.old (specs.Ends input output result) io.new }
+{
+    let mut decoder = Gunzip::new();
+    let mut buffer = [0; ROOM];
+    let mut out = [0; ROOM];
+    loop {
+        let count = match io::read(input, &mut buffer) {
+            Ok(count) => count,
+            Err(Errno(INTERRUPTED)) => continue,
+            Err(_) => return Ending::Failed,
+        };
+        if count == 0 {
+            return if decoder.is_complete() { Ending::Done } else { Ending::Invalid };
+        }
+        let mut bytes = buffer.split_at(count).0;
+        loop {
+            let part = decoder.feed(bytes, &mut out);
+            if let Err(_) = io::write_all(output, out.split_at(part.wrote).0) {
+                return Ending::Failed;
+            }
+            bytes = bytes.split_at(part.read).1;
+            match part.status {
+                Status::NeedInput => break,
+                Status::NeedOutput => {}
+                Status::Invalid | Status::Mismatch => return Ending::Invalid,
+            }
+        }
+    }
+}
+
+/// Compresses `input` to `output` as gzip, until the input ends, on up to `threads` threads, this one included. Gives
+/// whether it got there: if not, a read or a write failed. `level` is that of `zencode`. It writes one member for each
+/// 4 MiB, more or less, and takes about 10 MiB of memory for each thread.
+#[never_panics]
+pub fn gzip(input: u32, output: u32, level: u8, threads: usize) -> bool
+    always io { specs.Own (specs.Since io.old (specs.Moving input output)) io.log }
+    ensures io { specs.Since io.old (specs.Closes input output result) io.new }
+{
+    let threads = threads.max(1).min(MOST);
+    let mut buffer: Vec<u8> = Vec::new();
+    buffer.extend_zeroed(threads * PIECE);
+    loop {
+        let Some(Piece { len, is_last }) = fill(input, &mut buffer) else { return false };
+        if !write_each(output, &compress(buffer.split_at(len).0, level, threads)) {
+            return false;
+        }
+        if is_last {
+            return true;
+        }
+    }
+}
+
+/// How much of the buffer is filled, and whether the input has ended
+struct Piece {
+    len: usize,
+    is_last: bool,
+}
+
+/// Reads until the buffer is full or the input ends, or gives `None` if a read failed.
+#[never_panics]
+fn fill(input: u32, buffer: &mut [u8]) -> Option<Piece>
+    always io { specs.Own (specs.Since io.old (specs.Reading input)) io.log }
+    ensures io { specs.Since io.old (specs.Fills input buffer.new result) io.new }
+{
+    let mut len = 0;
+    while len < buffer.len() {
+        match io::read(input, buffer.split_at_mut(len).1) {
+            Ok(0) => return Some(Piece { len, is_last: true }),
+            Ok(count) => len += count,
+            Err(Errno(INTERRUPTED)) => {}
+            Err(_) => return None,
+        }
+    }
+    Some(Piece { len, is_last: false })
+}
+
+/// Writes all of the parts, and gives whether that went well.
+#[never_panics]
+fn write_each(output: u32, parts: &[Vec<u8>]) -> bool
+    always io { specs.Own (specs.Since io.old (specs.Writing output)) io.log }
+    ensures io { specs.Since io.old (specs.Wrote output parts.now result) io.new }
+{
+    let mut i = 0;
+    while i < parts.len() {
+        if let Err(_) = io::write_all(output, &parts[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}

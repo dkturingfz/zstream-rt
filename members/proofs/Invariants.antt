@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌
+use Rattle.members.crate.given {𝓁} as given
+
+abbrev pub compress-size : given.compress-size-type
+compress-size input level threads = 2 * threads
+
+abbrev pub compress-closure-2-FnOnce-call_once-size : given.compress-closure-2-FnOnce-call_once-size-type
+compress-closure-2-FnOnce-call_once-size outer-ghosts self = λ _. 2 * (self.threads - 1) + 1

@@ -6,6 +6,6 @@ rattle_binary(
     whole_program = True,
     deps = [
         "@rattle//library/std",
-        "@zstream//gunzip",
+        "@zstream//files",
     ],
 )

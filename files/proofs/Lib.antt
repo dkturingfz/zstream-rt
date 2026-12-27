@@ -1,0 +1,238 @@
+from RattleGenerated.Prelude use ThisTarget, Some
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Calls
+pub mod Moves
+
+from Rattle.files.crate.needs use fill-needs, gunzip-needs, gzip-needs, write_each-needs
+from Rattle.files.crate.proofs.Calls use
+    at_first, drop_all, failed_since, is_cut, is_done, is_wrong, read_since, reads_since, same_bytes, writes_since,
+    wrote_since
+from Rattle.files.crate.proofs.Moves use
+    ends_later, gave_nothing, is_item, last_round, next_round, not_refilled, not_written, read_takes, reading,
+    refilled, since_then, took_more, took_nothing, write_gives, writing
+from Rattle.files.specs use Fills, Gives, Since
+from Rattle.members.specs use joined, joined_with, nothing_yet
+from Rattle.std.specs.System.Io use bytes_read
+from RattleStatements.Proofs.OwnCalls use own_steps
+from Rattle.lemmas.specs.Base use take_all, take_more
+from native.List use drop, length, length-drop, take
+from std.List use [], append-nil, ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+pub gunzip {𝓁} : gunzip-needs {𝓁}
+gunzip = record {
+  loop-input-init = λ known. ([], append-nil _, at_first known.new-decoder.ensures.value);
+  read-requires = λ known. record { plain = tt; io = omega known.ranges-loop-input.buffer-length };
+  read-always = λ known. own_steps λ _ it.
+      let (own, there, goes) = reads_since known.loop-input.invariant it in (own, there, (_, goes));
+  loop-input-preserved = λ known.
+      let (it, starts, is) = known.read.ensures.io in
+      let (own, there, goes, (nothing, _)) =
+        read_since known.loop-input.invariant it starts (sym known.in-Err.is ∙ is) in
+      (own, there, same_bytes known.loop-input.decoder nothing goes);
+  returns-in_default = λ known.
+      let (it, starts, is) = known.read.ensures.io in
+      let (own, there, _, (_, failed)) =
+        read_since known.loop-input.invariant it starts (sym known.in-Err.is ∙ is) in
+      record { plain = tt; io = (own, there, failed) };
+  returns-then-count-eq0 = λ known.
+      let (it, starts, is) = known.read.ensures.io in
+      let (own, there, goes, answered) = read_since known.loop-input.invariant it starts (sym known.in-Ok.is ∙ is) in
+      let (same, at_end) = answered in
+      let nothing : bytes_read it.call ≡ [] = same
+        ∙ ap (λ n. take n known.borrow-read.new) known.if-count-eq0.is in
+      let goes = same_bytes known.loop-input.decoder nothing goes in
+      record {
+        plain = tt;
+        io = elim known.if-is_complete.branch [
+          | inl way ↦ rw way.value-is (own, there,
+              is_done goes (at_end known.if-count-eq0.is) (known.is_complete.ensures.yes way.if-is_complete.is))
+          | inr way ↦ rw way.value-is (own, there,
+              is_cut goes (at_end known.if-count-eq0.is) (known.is_complete.ensures.no way.if-is_complete.is))
+        ];
+      };
+  split_at-bytes-requires = λ known.
+      omega (known.read.ensures.plain.at_most _ known.in-Ok.is, known.read.ensures.plain.same_length);
+  loop-output-init = λ known.
+      let (it, starts, is) = known.read.ensures.io in
+      let (own, there, goes, answered) = read_since known.loop-input.invariant it starts (sym known.in-Ok.is ∙ is) in
+      (own, there, same_bytes known.loop-input.decoder
+        (answered.0 ∙ sym known.split_at-bytes.ensures.front) goes);
+  split_at-requires = λ known. known.feed-part.ensures.wrote;
+  write_all-requires = λ known. record { plain = tt; io = tt };
+  write_all-always = λ known. own_steps λ _ (_, on).
+      let (own, there, goes) =
+        writes_since known.loop-output.invariant known.feed-part.ensures.same known.split_at.ensures.front on in
+      (own, there, (_, goes));
+  returns-in-Err = λ known.
+      record {
+        plain = tt;
+        io = failed_since known.loop-output.invariant.1 (rw known.in-Err-write_all.is at known.write_all.ensures.io);
+      };
+  split_at-bytes-2-requires = λ known. known.feed-part.ensures.read;
+  returns-in-Invalid = λ known.
+      let (own, there, goes) = wrote_since known.loop-output.invariant known.feed-part.ensures.same
+          known.split_at.ensures.front (rw known.in-Ok-write_all.is at known.write_all.ensures.io) in
+      let status = known.feed-part.ensures.status in
+      record { plain = tt; io = (own, there, is_wrong goes λ rest. elim known.in-Invalid.is [
+          | inl h ↦ (rw h.is at status) _
+          | inr h ↦ (rw h.is at status) _
+        ]) };
+  loop-output-preserved = λ known.
+      let (own, there, goes) = wrote_since known.loop-output.invariant known.feed-part.ensures.same
+          known.split_at.ensures.front (rw known.in-Ok-write_all.is at known.write_all.ensures.io) in
+      (own, there, same_bytes known.borrow-feed-2.new
+        (sym known.split_at-bytes-2.ensures.rest) goes);
+  loop-input-preserved-2 = λ known.
+      let (own, there, goes) = wrote_since known.loop-output.invariant known.feed-part.ensures.same
+          known.split_at.ensures.front (rw known.in-Ok-write_all.is at known.write_all.ensures.io) in
+      let all_read = rw known.in-NeedInput.is at known.feed-part.ensures.status in
+      (own, there, same_bytes known.borrow-feed-2.new
+        (ap (λ n. drop n known.loop-output.bytes.now) all_read ∙ drop_all known.loop-output.bytes.now) goes);
+}
+
+pub fill {𝓁} : fill-needs {𝓁}
+fill = record {
+  loop-len-init = λ known. (omega, ([], append-nil _, took_nothing));
+  split_at_mut-requires = λ known. known.loop-len.invariant.0;
+  read-requires = λ known.
+      record {
+        plain = tt;
+        io = omega (ap length known.split_at_mut.ensures.rest, length-drop known.loop-len.len known.loop-len.buffer,
+          known.loop-len-test.is, known.len.ensures.value);
+      };
+  read-always = λ known. own_steps λ _ it.
+      let (all, there, takes) = took_more known.loop-len.invariant.1 it in
+      (all, there, (_, takes));
+  returns-in_0 = λ known.
+      let (it, starts, is) = known.read.ensures.io in
+      let (own, there, takes, answered) = read_takes known.loop-len.invariant.1 it starts (sym known.in-Ok.is ∙ is) in
+      let parts = known.split_at_mut.ensures in
+      let old = known.loop-len.buffer in
+      let new : known.borrow-split_at_mut.new ≡ take known.loop-len.len old ++ known.borrow-read.new =
+        parts.writes_back ∙ ap₂ ◌++◌ (known.end-value.0 ∙ parts.front) known.end-value.1.0 in
+      let (none_read, at_end) = answered 0 in
+      let inside = known.loop-len.invariant.0 in
+      record {
+        plain = tt;
+        io = (own, there, rw known.end-buffer
+          (omega (inside, known.borrow-split_at_mut.length),
+            not_refilled old _ known.borrow-read.new _ inside new (rw known.in_0.is at none_read) takes,
+            λ _. at_end known.in_0.is));
+      };
+  overflow_add-len = λ known. omega (known.read.ensures.plain.at_most _ known.in-Ok.is, known.loop-len.invariant.0,
+      known.split_at_mut.range-field-1-length, ap length known.split_at_mut.ensures.rest,
+      length-drop known.loop-len.len known.loop-len.buffer, known.ranges-loop-len.buffer-length);
+  returns-in_default = λ known.
+      let (it, starts, is) = known.read.ensures.io in
+      let (own, there, _, answered) = read_takes known.loop-len.invariant.1 it starts (sym known.in-Err.is ∙ is) in
+      record { plain = tt; io = (own, there, λ output. (answered output).1) };
+  loop-len-preserved = λ known.
+      let (it, starts, is) = known.read.ensures.io in
+      let parts = known.split_at_mut.ensures in
+      let old = known.loop-len.buffer in
+      let new : known.borrow-split_at_mut.new ≡ take known.loop-len.len old ++ known.borrow-read.new =
+        parts.writes_back ∙ ap₂ ◌++◌ (known.end-value.0 ∙ parts.front) known.end-value.1.0 in
+      elim known.match-read.branch [
+        | inl way ↦
+            let (own, there, takes, answered) =
+              read_takes known.loop-len.invariant.1 it starts (sym way.in-Ok.is ∙ is) in
+            rw (way.len-is, way.len-2.is)
+              (omega (known.read.ensures.plain.at_most _ way.in-Ok.is, known.loop-len.invariant.0,
+                known.borrow-split_at_mut.length, ap length parts.rest, length-drop known.loop-len.len old),
+                (own, there, refilled old _ known.borrow-read.new _ way.in-Ok.field-0 known.loop-len.invariant.0 new
+                (answered 0).0 takes))
+        | inr way ↦
+            let (own, there, takes, answered) =
+              read_takes known.loop-len.invariant.1 it starts (sym way.in-Err.is ∙ is) in
+            rw way.len-is
+              (omega (known.loop-len.invariant.0, known.borrow-split_at_mut.length),
+                (own, there, not_refilled old _ known.borrow-read.new _ known.loop-len.invariant.0 new
+                  (answered 0).0 takes))
+      ];
+  returns = λ known.
+      let (own, there, takes) = known.loop-len.invariant.1 in
+      record {
+        plain = tt;
+        io = (own, there, rw known.end-buffer (known.loop-len.invariant.0, takes, λ is. absurd grind_qf));
+      };
+}
+
+pub write_each {𝓁} : write_each-needs {𝓁}
+write_each = record {
+  loop-i-init = λ known. ([], append-nil _, gave_nothing);
+  in_bounds-parts = λ known. omega (known.loop-i-test.is, known.len.ensures.value);
+  write_all-requires = λ known. record { plain = tt; io = tt };
+  write_all-always = λ known. own_steps λ _ (_, on).
+      let (own, there, _, _, gives) = write_gives known.loop-i.invariant on in (own, there, (_, gives));
+  returns-in-Err = λ known.
+      record {
+        plain = tt;
+        io = failed_since known.loop-i.invariant.1 (rw known.in-Err.is at known.write_all.ensures.io);
+      };
+  overflow_add-i = λ known. omega (known.loop-i-test.is, known.len.range, known.len.ensures.value);
+  loop-i-preserved = λ known.
+      let (own, there, sent, is_all, gives) =
+        write_gives known.loop-i.invariant (rw known.in-Ok.is at known.write_all.ensures.io) in
+      let i = known.loop-i.i in
+      let parts = known.args.parts.now in
+      (own, there, subst (λ given. Gives known.args.output given own)
+        (ap (joined (take i parts) ++◌) (sym (append-nil sent) ∙ is_all ∙ known.deref.ensures.value
+            ∙ sym (is_item parts i _ known.element-parts.is))
+          ∙ sym (joined_with (take i parts) _)
+          ∙ ap joined (sym (take_more parts i [] omega) ∙ ap (λ n. take n parts) (sym known.i.is)))
+        gives);
+  returns = λ known.
+      let (own, there, gives) = known.loop-i.invariant in
+      record {
+        plain = tt;
+        io = (own, there, subst (λ given. Gives known.args.output given own)
+          (ap joined (take_all known.loop-i.i known.args.parts.now omega)) gives);
+      };
+}
+
+pub gzip {𝓁} : gzip-needs {𝓁}
+gzip = record {
+  overflow_mul-threads = λ known. omega (known.min-threads.ensures.value, known.wide_words.address_space);
+  loop-input-init = λ known. ([], append-nil _, ([], [], (took_nothing _, nothing_yet)));
+  fill-len-requires = λ known. record { plain = tt; io = tt };
+  fill-len-always = λ known. own_steps λ _. reading known.loop-input.invariant;
+  returns-else-fill = λ known.
+      let (early, late, there, _, failed) =
+        since_then known.loop-input.invariant (rw known.in-None.is at known.fill-len.ensures.io) in
+      record { plain = tt; io = (early ++ late, there, ends_later early late (failed _)) };
+  split_at-requires = λ known.
+      let got : Since known.loop-input.io
+          (Fills known.args.input known.deref_mut.result.new (Some known.in-Some.field-0)) known.fill-len.io =
+        rw known.in-Some.is at known.fill-len.ensures.io in
+      let (_, _, (inside, _, _)) = got in
+      omega (inside, ap length known.deref_mut.ensures.after, ap length known.deref.ensures.value);
+  compress-allowed = λ known never. never;
+  write_each-requires = λ known. record { plain = tt; io = tt };
+  write_each-always = λ known. own_steps λ _.
+      writing known.loop-input.invariant (rw known.in-Some.is at known.fill-len.ensures.io);
+  returns-then-not-write_each = λ known.
+      record {
+        plain = tt;
+        io = not_written known.loop-input.invariant (rw known.in-Some.is at known.fill-len.ensures.io)
+          (rw known.if-not-write_each.is at known.write_each.ensures.io);
+      };
+  returns-then-is_last = λ known.
+      record {
+        plain = tt;
+        io = last_round known.loop-input.invariant (rw known.in-Some.is at known.fill-len.ensures.io)
+          known.deref-2.result.now
+          (rw known.if-not-write_each.is at known.write_each.ensures.io)
+          (rw (known.split_at.ensures.front, known.deref.ensures.value, sym known.deref_mut.ensures.after,
+              sym known.deref-2.ensures.value) at known.compress.ensures.value)
+          known.if-is_last.is;
+      };
+  loop-input-preserved = λ known.
+      next_round known.loop-input.invariant (rw known.in-Some.is at known.fill-len.ensures.io)
+        known.deref-2.result.now
+        (rw known.if-not-write_each.is at known.write_each.ensures.io)
+        (rw (known.split_at.ensures.front, known.deref.ensures.value, sym known.deref_mut.ensures.after,
+            sym known.deref-2.ensures.value) at known.compress.ensures.value);
+}

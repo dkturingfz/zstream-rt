@@ -1,18 +1,23 @@
-"""Checks `pack` with Python's zlib on random data: `differential.py PROGRAM SEED SECONDS`.
+"""Checks `pack` with Python's zlib on random data: `differential.py PROGRAM SEED SECONDS [THREADS]`.
 
 The buffers have random sizes, and in most of the runs each call is given a random part of them, and some ask for a flush.
 The formats are chosen at random. zlib has to give the data back, and after each flush all that was taken until then.
 The output has to keep to the bound that the contract gives.
+
+THREADS is the program `pack/threads`. With it, some of the runs are of that one, with input that comes in small reads.
 """
 
 import collections
+import gzip
 import random
 import subprocess
 import sys
+import threading
 import time
 import zlib
 
 program, seed, seconds = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
+threads = sys.argv[4:]
 random.seed(seed)
 # zlib's name for each format, and the bytes of its header and trailer
 FORMATS = {"gzip": (31, 18), "named": (31, 18 + 9), "zlib": (15, 6), "raw": (-15, 0)}
@@ -53,8 +58,30 @@ def some_data():
     return bytes([random.randrange(256)]) * size
 
 
+def many_threads():
+    data = some_data()
+    if random.random() < 0.3:
+        # More than one round of its buffer, or just one
+        data = (data + b"some bytes") * (5000000 // (len(data) + 10) + 1)
+        data = data[: 4194304 + random.choice([-1, 0, 1, random.randint(0, len(data) - 4194304)])]
+    command = [*threads, str(random.choice([1, 6, 9])), str(random.randint(0, 5))]
+    # Through `cat`, so that its reads are short
+    with subprocess.Popen(["cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as source:
+        with subprocess.Popen(command, stdin=source.stdout, stdout=subprocess.PIPE) as it:
+            source.stdout.close()
+            giver = threading.Thread(target=lambda: (source.stdin.write(data), source.stdin.close()))
+            giver.start()
+            out = it.stdout.read()
+            giver.join()
+    assert it.returncode == 0 and gzip.decompress(out) == data, (seed, command, len(data))
+
+
 runs, flushes, end = collections.Counter(), 0, time.monotonic() + seconds
 while time.monotonic() < end:
+    if threads and random.randrange(8) == 0:
+        many_threads()
+        runs["threads"] += 1
+        continue
     data = some_data()
     level = random.choice([1, 1, 6, 7, 8, 9, 10])
     format = random.choice(list(FORMATS))

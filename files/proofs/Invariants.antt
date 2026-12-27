@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.files.crate.given use fill-given, gunzip-given, gzip-given, write_each-given
+from Rattle.files.specs use Gives, Goes, Since, Takes
+from Rattle.members.specs use Continues, joined
+from Rattle.std.specs.System.Io use Transfers
+from native.List use length, take
+from std.List use List, ◌++◌
+
+abbrev pub gunzip {𝓁} : gunzip-given {𝓁, _}
+gunzip = record {
+  loop-input = λ now. Since now.io.old (Goes now.args.input now.args.output now.decoder) now.io.now;
+  loop-output = λ now.
+      Since now.io.old (Goes now.args.input now.args.output λ rest. now.decoder (now.bytes.now ++ rest)) now.io.now;
+}
+
+-- What was read so far is what the gzip so far decodes to.
+abbrev pub gzip {𝓁} : gzip-given {𝓁, _}
+gzip = record {
+  loop-input = λ now.
+      Since now.io.old
+        (λ own.
+          (taken given : List ℕ)
+          × (Transfers now.args.input now.args.output own taken given × Continues taken given))
+        now.io.now;
+}
+
+abbrev pub fill {𝓁} : fill-given {𝓁, _}
+fill = record {
+  loop-len = λ now.
+      (now.len ≤ length now.buffer.old)
+      × Since now.io.old (Takes now.args.input (take now.len now.buffer.old)) now.io.now;
+}
+
+abbrev pub write_each {𝓁} : write_each-given {𝓁, _}
+write_each = record {
+  loop-i = λ now. Since now.io.old (Gives now.args.output (joined (take now.i now.args.parts.now))) now.io.now;
+}

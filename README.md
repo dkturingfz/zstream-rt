@@ -19,9 +19,11 @@ repetitive data of some kinds, and on files below about 1 KiB. See [`bench`](ben
 | `//zdeflate` | A DEFLATE encoder. `feed` takes input, and flushes or ends the stream if asked. `//zencode` uses it. |
 | `//zencode` | An encoder of a gzip member or a zlib stream, with its header and checksum. |
 | `//blocks` | The blocks of a DEFLATE stream, from literals and matches. `//zdeflate` uses it. |
+| `//members` | Compresses gzip on several threads, as one member for each. |
+| `//files` | Decodes or compresses a whole gzip file, from one descriptor to another. The compressor takes several threads. |
 
-`//unpack` and `//pack` are programs for tests and trials. Their own loops have no contract. [`examples/zcat`](examples/zcat) has one, and
-shows how to use the libraries from another module.
+`//unpack` and `//pack` are programs for tests and trials. Their own loops have no contract, but those of `//files` do.
+[`examples/zcat`](examples/zcat) shows how to use the libraries from another module.
 
 ## What the contracts say
 
@@ -105,6 +107,38 @@ slower than zlib-rs at level 6. On data that repeats itself throughout it has 0.
 [`bench`](bench/README.md) has it all. `//pack` takes 1.3 MiB
 of memory at level 1, 1.6 MiB at level 6 and 2.1 MiB at level 10, all in all.
 
+## Whole files, and several threads
+
+`//files` reads and writes for you. `gunzip(input, output)` and `gzip(input, output, level, threads)` take two of Linux's
+file descriptors, and go on until the input ends. Their contracts, in `files/specs/Lib.antt`, are about the system calls:
+
+- They make no calls but reads of `input` and writes of `output`.
+- If `gunzip` returns `Done`, it has read up to the end, and written just what the reference gives for that. At any time
+  before, the output is the start of what the file decodes to, if it turns out to be valid. `Invalid` means that
+  the file isn't, or that no file with this start is.
+- If `gzip` returns `true`, it has read up to the end, and the reference decodes what it wrote to what it read.
+- `Failed`, or `false`, means that the last call gave an error, or was a write that took nothing. A read that a signal
+  cut short is tried again.
+
+`//members` is what `gzip` runs on several threads: `compress(input, level, threads)` cuts the input into parts of the same
+length, at least 128 KiB each, and gives one gzip member for each. By its contract the reference decodes them together to
+the input, and goes on with whatever follows them. So the results for many pieces are one gzip file, as `append` in its
+`specs` says.
+
+This is `gzip` of `//files` on 68 MB of mixed files, from a file to a file, on 4 processors, median of 9 runs:
+
+| Level | Threads | MB/s | Size |
+| --- | ---: | ---: | ---: |
+| 1 | 1 | 297 | 32.7% |
+| 1 | 2 | 407 | 32.7% |
+| 1 | 4 | 597 | 32.7% |
+| 6 | 1 | 166 | 27.2% |
+| 6 | 2 | 245 | 27.2% |
+| 6 | 4 | 349 | 27.2% |
+
+This machine doesn't get to four times the speed in any way: at level 6, four programs at once, with one thread each, get to
+411 MB/s together.
+
 ## What is checked
 
 | | State |
@@ -118,11 +152,13 @@ of memory at level 1, 1.6 MiB at level 6 and 2.1 MiB at level 10, all in all.
 | Each step of the encoder, taking input, writing blocks and sliding the buffer | Proved, of the model |
 | What an encoder gives comes out of a `//zinflate` decoder as it went in, at the end and after each flush | Proved, from the contracts |
 | What `//zencode` gives comes out of `//gunzip` or `//unzlib` as it went in, at the end and after each flush | Proved, from the contracts |
-| The Rattle code of all nine libraries meets its contracts, and ends | Proved: `bazel build` accepts it |
+| The Rattle code of all eleven libraries meets its contracts, and ends. `//files` isn't proved to end, since it waits for its input | Proved: `bazel build` accepts it |
 | Where a DEFLATE stream ends, and what it gives, doesn't depend on what comes after it | Proved, of the reference and the model |
 | After a `Mismatch`, another checksum and length would have made the input valid | Proved: it is in the contract of `feed` |
 | The program `//unpack`, against zlib | Tried on random streams with `unpack/differential.py`, and on all of the fixed codes with `unpack/fixed.py` |
-| The program `//pack`, against zlib | Tried on random data with `pack/differential.py` |
+| The program `//pack`, and `gzip` of `//files` on several threads, against zlib | Tried on random data with `pack/differential.py` |
+| Several threads together write gzip that decodes to their input | Proved: it is in the contract of `//members` |
+| `//files`, from its reads to its writes | Proved: it is in its contracts |
 | A flushed message has been handed out in full when `feed` returns `NeedInput` | Proved, from the contracts |
 | Messages that zlib has flushed come out of `//unpack` at once | Tried with `unpack/flush.py` |
 | The program `examples/zcat`, from its reads to its writes | Proved, and tried with its `check.py` |
@@ -146,19 +182,22 @@ Put this in your `MODULE.bazel`, with the path of your own checkout of Rattle, i
     )
 
 Then `@zstream//gunzip`, and the other libraries, can stand in the `deps` of a `rattle_library` or `rattle_binary`. Your
-first build checks their proofs too, which takes some minutes.
+first build checks their proofs too. That takes about 10 minutes on 4 processors, and most of it is for the proofs of Rattle's
+own `core` and `std`. With Bazel's `--disk_cache=PATH`, for instance in a `.bazelrc`, your other modules can
+share the results.
 
-[`examples/zcat`](examples/zcat) is a Bazel module of its own. It uses only what `//gunzip` gives to everyone, and has all
+[`examples/zcat`](examples/zcat) is a Bazel module of its own. It uses only what `//files` gives to everyone, and has all
 that you need:
 
 - `MODULE.bazel` is as above, but takes zstream from this checkout. Your module has to say where Rattle is, since
   zstream's own `local_path_override` counts only when zstream is the main module. Take the version in `.bazelversion`.
-- `src/main.rt` reads, calls `feed` until it returns `NeedInput`, and writes each part.
+- `src/main.rt` calls `files::gunzip`.
 - `specs/Lib.antt` says what that means for the program's system calls. If it exits with 0, it has read the whole input and
   written just what `gunzip`, the reference, gives for it. At any time before, the output is a
   prefix of what the file decodes to, if it turns out to be valid.
-- `proofs` are about 240 lines. `Goes` in `specs` is what each loop keeps, and `proofs/Calls.antt` has the steps. To write
-  to something else than a descriptor, replace those.
+- `proofs` are about 30 lines, since the loop is in `//files`. To read or write something else than a descriptor, write
+  a loop of your own with `//gunzip`, as in `files/src/lib.rt`: it calls `feed` until that returns `NeedInput`, and writes each
+  part. `Goes` in `files/specs/Lib.antt` is what the loop keeps, and `files/proofs/Calls.antt` has the steps.
 
 `parts`, in the same module, does so with `//zinflate` and `//unzlib`. It is smaller: it decodes a stream that comes in
 two parts, and proves that the result is the reference's for both together.
@@ -187,10 +226,15 @@ From version 0.1.0 on, these stay as they are, or a new version says what change
 | `//crc32` | `Crc32`: `new`, `update`, `value` | `ones`, `run`, `run-append`, `crc32` |
 | `//adler32` | `Adler32`: `new`, `update`, `value` | `start`, `run`, `run-append`, `value`, `value_is` |
 | `//zencode` | `Encoder`: `new`, `reset`, `describe`, `feed`. `Format`, `Ask`, `Status`, `Progress` | `Wrapped` with its `format` and `head`, `begin`, `described`, `begun`, `titled`, `NoZero`, `Describes`, `Stands`, `Feeds`, `Stops`, `Tells`, `Decodes`, `Flushed`, `most`, `around`, and the proofs `begins`, `describes`, `never_more`, `gzip_round_trip`, `gzip_message`, `zlib_round_trip`, `zlib_message` |
+| `//members` | `compress` | `Compresses`, `joined`, and the proofs `decodes`, `append`, `joined_with` |
+| `//files` | `gunzip`, `gzip`. `Ending` | `Since`, `Decoding`, `Ends` with `Decoded`, `HasFailed` and `Refused`, `Moving`, `Closes` with `Encoded` |
 
 The names in contracts are those of each library's `specs`. Those of flushing, since version 0.1.1, are `Flushed`, `Arrives`
 and `Follows`, and the proofs of the last two, `arrives` and `follows`. A contract may promise more in a later version, but not less.
 What the functions accept and refuse is part of this too, as [Strictness](#strictness) has it.
+
+`//members` and `//files` will be public from the next version on, which isn't out yet. How they cut the input into members isn't
+promised.
 
 Version 0.3.0 makes `//zencode` public. The other public libraries are as in 0.2.0. An `Encoder` accepts any
 `level`, and that stays so. What isn't promised is what a level does, how long the output is below the bound, and that the same
@@ -203,7 +247,7 @@ code that names the types for `//unzlib` has to take them from there. What is ac
 All else may change at any time, even where the language lets you name it:
 
 - `//zdeflate`, `//symbols` and `//blocks`, which are there for the other libraries, and the other fields of `Wrapped`
-- The programs `//unpack`, `//pack`, `//bench/rattle` and `//bench/encode`
+- The programs `//unpack`, `//pack`, `//pack/threads`, `//bench/rattle` and `//bench/encode`
 - `State` and `Mode` of `//gunzip` and `//unzlib`, and all other `specs` and `proofs`. `Drains` rests on some of these:
   that no output is held back stays, but not how it is put.
 - Speed, and how much memory is used
@@ -214,7 +258,8 @@ the commit of Rattle that is used, and only the one below is tried.
 ## Many members
 
 A gzip file may be many members, one after another, and the output is theirs together. The decoder reads them from start
-to end. It has no random access and decodes no members in parallel. Files from tools that write many small members, such
+to end. It has no random access and decodes no members in parallel, those of `//members` included. Files from
+tools that write many small members, such
 as `bgzip`, need nothing special.
 
 ## Strictness
@@ -238,7 +283,7 @@ use lemmas of its examples, so another commit may not do. This one was used:
 The versions of everything else are in `.bazelversion` and `MODULE.bazel`. A build checks the proofs, and fails if one
 doesn't hold:
 
-    bazel build //symbols //zinflate //gunzip //unzlib //crc32 //adler32 //blocks //zdeflate //zencode
+    bazel build //symbols //zinflate //gunzip //unzlib //crc32 //adler32 //blocks //zdeflate //zencode //members //files
 
 The tests compare `//unpack` with zlib, for each of `gzip`, `zlib` and `raw`, from a seed and for so many seconds. The
 streams are zlib's own and ones that no compressor writes, whole or damaged, and cut into parts at random:
@@ -246,11 +291,11 @@ streams are zlib's own and ones that no compressor writes, whole or damaged, and
     bazel build //unpack
     python3 unpack/differential.py bazel-bin/unpack/unpack gzip 1 60
 
-Those of `//pack` give random data to it, for any of the three formats, and gzip with a name, in parts of random sizes and with flushes, and zlib
-has to give it back:
+Those of `//pack` give random data to it, for any of the three formats, and gzip with a name, in parts of random sizes and
+with flushes, or to `//files` on several threads, and zlib has to give it back:
 
-    bazel build //pack
-    python3 pack/differential.py bazel-bin/pack/pack 1 60
+    bazel build //pack //pack/threads
+    python3 pack/differential.py bazel-bin/pack/pack 1 60 bazel-bin/pack/threads/threads
 
 All that the fixed codes can say is tried one by one:
 

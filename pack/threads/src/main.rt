@@ -1,0 +1,15 @@
+//! `threads LEVEL THREADS` is `gzip` of `//files`, from standard input to standard output. It exits with 1 if a read or a
+//! write fails.
+
+#![targets("x86_64-linux")]
+
+use std::env;
+
+fn main() -> u8
+    always io { ⊤ }
+{
+    let mut arguments = env::args().skip(1);
+    let level = arguments.next().unwrap().parse().unwrap();
+    let threads = arguments.next().unwrap().parse().unwrap();
+    if files::gzip(0, 1, level, threads) { 0 } else { 1 }
+}

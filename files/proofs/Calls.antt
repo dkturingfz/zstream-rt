@@ -1,0 +1,259 @@
+-- What the calls of one read, and of writing one part of the output, do to `Goes`.
+
+from Prim.Native.Nat use ℕ
+from Rattle.files.specs use Decoded, Goes, HasEnded, HasFailed, Refused, Since
+from Rattle.gunzip.specs use gunzip, prepend
+from Rattle.std.specs.Lemmas.Io use
+    append_assoc, append_nothing, is_a_read, is_a_write, read_transfers, writes_transfer
+from Rattle.std.specs.System.Io use
+    Exchange, GivesUp, Reads, StartsWith, Writes, WritesOn, bytes_read, count_of, decode, no_write_yet,
+    one_more_write
+from Rattle.std.types use io-Errno
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev Answer : Type 0
+Answer = Option (List ℕ)
+
+prepend_twice : (xs ys : List ℕ) (a : Answer) → prepend xs (prepend ys a) ≡ prepend (xs ++ ys) a
+unfolding prepend
+prepend_twice xs ys none = refl
+prepend_twice xs ys (some zs) = ap some (sym (append_assoc xs ys zs))
+
+prepend_nothing : (a : Answer) → prepend [] a ≡ a
+unfolding prepend
+prepend_nothing none = refl
+prepend_nothing (some _) = refl
+
+prepend_none : (xs : List ℕ) → prepend xs none ≡ none
+unfolding prepend
+prepend_none xs = refl
+
+prepend_end : (xs : List ℕ) → prepend xs (some []) ≡ some xs
+unfolding prepend
+prepend_end xs = ap some (append_nothing xs)
+
+pub drop_all : (bytes : List ℕ) → drop (length bytes) bytes ≡ []
+drop_all [] = refl
+drop_all (_ ∷ bytes) = drop_all bytes
+
+pub at_first : {input output : ℕ} {left : List ℕ → Answer}
+    → ((file : List ℕ) → left file ≡ gunzip file) → Goes input output left []
+at_first is_new = record {
+  taken = [];
+  given = [];
+  moved = record { nothing_else = refl; reads = refl; writes = refl };
+  same = λ rest. sym (prepend_nothing _ ∙ is_new rest);
+}
+
+-- The same bytes, put in another way
+pub same_bytes : {input output : ℕ} {calls : List Exchange} {xs ys : List ℕ} (left : List ℕ → Answer)
+    → xs ≡ ys
+    → Goes input output (λ rest. left (xs ++ rest)) calls
+    → Goes input output (λ rest. left (ys ++ rest)) calls
+same_bytes {input} {output} {calls} left is =
+    subst (λ bytes. Goes input output (λ rest. left (bytes ++ rest)) calls) is
+
+mod _ {input output : ℕ} {left : List ℕ → Answer} {before after : List Exchange}
+    (goes : Goes input output left before) where
+  pub reads_on : {size : ℕ} (it : Reads input size before after)
+      → Goes input output (λ rest. left (bytes_read it.call ++ rest)) after
+  reads_on it = record {
+    taken = goes.taken ++ bytes_read it.call;
+    given = goes.given;
+    moved = read_transfers goes.moved it;
+    same = λ rest. ap gunzip (append_assoc goes.taken _ rest) ∙ goes.same (bytes_read it.call ++ rest);
+  }
+
+  mod _ {taken part unsent : List ℕ} {later : List ℕ → Answer}
+      (is_next : (rest : List ℕ) → left rest ≡ prepend taken (later rest))
+      (is_taken : part ≡ taken) where
+    -- Of `part`, `unsent` is still to be written.
+    pub writes_on : WritesOn output part before after unsent
+        → Goes input output (λ rest. prepend unsent (later rest)) after
+    writes_on on =
+        let (sent, is_all, moved) = writes_transfer goes.moved on in
+        record {
+          taken = goes.taken;
+          given = goes.given ++ sent;
+          moved = moved;
+          same = λ rest.
+              goes.same rest
+              ∙ ap (prepend goes.given)
+                  (is_next rest
+                    ∙ ap (λ xs. prepend xs (later rest)) (sym (is_all ∙ is_taken))
+                    ∙ sym (prepend_twice sent _ (later rest)))
+              ∙ prepend_twice goes.given sent _;
+        }
+
+  pub wrote_all : {taken part : List ℕ} {later : List ℕ → Answer}
+      → ((rest : List ℕ) → left rest ≡ prepend taken (later rest))
+      → part ≡ taken
+      → WritesOn output part before after []
+      → Goes input output later after
+  wrote_all is_next is_taken on =
+      let it = writes_on is_next is_taken on in
+      record {
+        taken = it.taken;
+        given = it.given;
+        moved = it.moved;
+        same = λ rest. it.same rest ∙ ap (prepend it.given) (prepend_nothing _);
+      }
+
+mod _ {input output : ℕ} {left : List ℕ → Answer} {calls : List Exchange} (goes : Goes input output left calls) where
+  pub is_done : HasEnded input calls → left [] ≡ some [] → Decoded input output calls
+  is_done ended whole =
+      (ended, goes.taken, goes.given, goes.moved,
+        ap gunzip (sym (append_nothing goes.taken))
+          ∙ goes.same []
+          ∙ ap (prepend goes.given) whole
+          ∙ prepend_end goes.given)
+
+  pub is_cut : HasEnded input calls → left [] ≡ none → Refused input output calls
+  is_cut ended not_whole =
+      (goes.taken, goes.given, goes.moved,
+        inl (ended,
+          ap gunzip (sym (append_nothing goes.taken))
+            ∙ goes.same []
+            ∙ ap (prepend goes.given) not_whole
+            ∙ prepend_none goes.given))
+
+  pub is_wrong : ((rest : List ℕ) → left rest ≡ none) → Refused input output calls
+  is_wrong wrong =
+      (goes.taken, goes.given, goes.moved,
+        inr λ rest. goes.same rest ∙ ap (prepend goes.given) (wrong rest) ∙ prepend_none goes.given)
+
+abbrev pub as_error : ℕ → Result ℕ io-Errno
+as_error error = Err (record { field-0 = error })
+
+-- What a read gives, for each result
+abbrev pub Answered : (input output : ℕ) (buffer : List ℕ) (call : Exchange) (after : List Exchange)
+    → Result ℕ io-Errno → Type 0
+Answered input output buffer call after (Ok count) =
+    (bytes_read call ≡ take count buffer) × (count ≡ 0 → HasEnded input after)
+Answered input output _ call after (Err _) = (bytes_read call ≡ []) × HasFailed output after
+
+pub was_read : {input output size : ℕ} {buffer : List ℕ} {before after : List Exchange}
+    {result : Result ℕ io-Errno} (it : Reads input size before after)
+    → StartsWith buffer it.call
+    → result ≡ decode Ok as_error it.call.result
+    → Answered input output buffer it.call after result
+was_read {input = input} {output = output} {buffer = buffer} {before = before} {after = after} it starts is =
+    subst (Answered input output buffer it.call after) (sym is) (by it.call.result refl) where
+  by : (answer : ℤ) → it.call.result ≡ answer →
+      Answered input output buffer it.call after (decode Ok as_error answer)
+  by (pos count) answered =
+      (sym starts ∙ ap (λ r. take (count_of (record it.call { result = r })) buffer) answered,
+        λ none_left. (before, it.call, it.is_next, (is_a_read it, answered ∙ ap pos none_left)))
+  by (negsuc error) answered =
+      (ap (λ r. bytes_read (record it.call { result = r })) answered,
+        (before, it.call, it.is_next, inl (error, answered)))
+
+pub gave_up : {output : ℕ} {part : List ℕ} {before after : List Exchange} {error : ℕ}
+    → GivesUp output part before after error
+    → HasFailed output after
+gave_up {output = output} {after = after} (middle, _, _, it, took_none, _) = by it.call.result refl where
+  by : (answer : ℤ) → it.call.result ≡ answer → HasFailed output after
+  by (pos count) answered =
+      (middle, it.call, it.is_next,
+        inr (is_a_write it,
+          answered ∙ ap pos (sym (ap (λ r. count_of (record it.call { result = r })) answered) ∙ took_none)))
+  by (negsuc error) answered = (middle, it.call, it.is_next, inl (error, answered))
+
+-- ---- The same for the calls since `before`
+
+pub calls_assoc : (a b c : List Exchange) → (a ++ b) ++ c ≡ a ++ (b ++ c)
+calls_assoc [] _ _ = refl
+calls_assoc (x ∷ a) b c = ap (x ∷◌) (calls_assoc a b c)
+
+mod _ {before : List Exchange} where
+  abbrev pub own_read : {file size : ℕ} {own now after : List Exchange} (it : Reads file size now after)
+      → Reads file size own (own ++ [ it.call ])
+  own_read it = record {
+    call = it.call;
+    is_next = refl;
+    name = it.name;
+    arguments = it.arguments;
+    not_empty = it.not_empty;
+    at_most = it.at_most;
+    has_bytes = it.has_bytes;
+  }
+
+  pub next_is : {own now after : List Exchange} (call : Exchange)
+      → before ++ own ≡ now → now ++ [ call ] ≡ after → before ++ (own ++ [ call ]) ≡ after
+  next_is {own} call is next = sym (calls_assoc before own [ call ]) ∙ ap (◌++ [ call ]) is ∙ next
+
+  abbrev pub own_write : {file : ℕ} {bytes : List ℕ} {own now after : List Exchange}
+      → before ++ own ≡ now → (it : Writes file bytes now after) → Writes file bytes own (own ++ [ it.call ])
+  own_write is it = record {
+    call = it.call;
+    is_next = refl;
+    name = it.name;
+    arguments = it.arguments;
+    not_empty = it.not_empty;
+    sent = it.sent;
+    at_most = it.at_most;
+  }
+
+  -- Writes after `now` are writes after `own`.
+  pub own_writes : {file : ℕ} {bytes : List ℕ} {own now after : List Exchange} {left : List ℕ}
+      → before ++ own ≡ now
+      → WritesOn file bytes now after left
+      → (later : List Exchange) × (before ++ later ≡ after) × WritesOn file bytes own later left
+  own_writes {own} is no_write_yet = (own, is, no_write_yet)
+  own_writes is (one_more_write middle after left on it) =
+      let (later, there, on') = own_writes is on in
+      (later ++ [ it.call ], next_is it.call there it.is_next, one_more_write later _ left on' (own_write there it))
+
+  mod _ {input output : ℕ} {left : List ℕ → Answer} {now after : List Exchange}
+      (since : Since before (Goes input output left) now) where
+    pub reads_since : {size : ℕ} (it : Reads input size now after)
+        → Since before (Goes input output λ rest. left (bytes_read it.call ++ rest)) after
+    reads_since it =
+        let (own, is, goes) = since in
+        (own ++ [ it.call ], next_is it.call is it.is_next, reads_on goes (own_read it))
+
+    -- A read that gave nothing or failed is the last call.
+    pub read_since : {size : ℕ} {buffer : List ℕ} {result : Result ℕ io-Errno} (it : Reads input size now after)
+        → StartsWith buffer it.call
+        → result ≡ decode Ok as_error it.call.result
+        → (own : List Exchange) × (before ++ own ≡ after)
+          × Goes input output (λ rest. left (bytes_read it.call ++ rest)) own
+          × Answered input output buffer it.call own result
+    unfolding reads_since
+    read_since it starts is =
+        let (own, there, goes) = reads_since it in
+        (own, there, goes, was_read (own_read {own = since.0} it) starts is)
+
+    mod _ {taken part unsent : List ℕ} {later : List ℕ → Answer}
+        (is_next : (rest : List ℕ) → left rest ≡ prepend taken (later rest)) (is_taken : part ≡ taken) where
+      pub writes_since : WritesOn output part now after unsent
+          → Since before (Goes input output λ rest. prepend unsent (later rest)) after
+      writes_since on =
+          let (own, is, goes) = since in
+          let (more, there, on) = own_writes is on in
+          (more, there, writes_on goes is_next is_taken on)
+
+    pub wrote_since : {taken part : List ℕ} {later : List ℕ → Answer}
+        → ((rest : List ℕ) → left rest ≡ prepend taken (later rest))
+        → part ≡ taken
+        → WritesOn output part now after []
+        → Since before (Goes input output later) after
+    wrote_since is_next is_taken on =
+        let (own, is, goes) = since in
+        let (more, there, on) = own_writes is on in
+        (more, there, wrote_all goes is_next is_taken on)
+
+  pub failed_since : {output : ℕ} {part : List ℕ} {own now after : List Exchange} {error : ℕ}
+      → before ++ own ≡ now
+      → GivesUp output part now after error
+      → Since before (HasFailed output) after
+  failed_since is (middle, left, on, it, took_none, why) =
+      let (own', there, on') = own_writes is on in
+      (own' ++ [ it.call ], next_is it.call there it.is_next,
+        gave_up (own', left, on', own_write there it, took_none, why))
