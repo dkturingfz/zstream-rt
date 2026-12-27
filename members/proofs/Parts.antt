@@ -1,0 +1,112 @@
+-- The parts of an input, made in any order and put back into theirs.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.format.specs.Parser use if◌then◌else◌
+from Rattle.lemmas.specs.Base use le-ltb, lt-ltb, ltb-false
+from Rattle.members.specs use Compresses, Each, Fits, UpTo, append, first, joined, joined_with, part
+from RattleGenerated.Prelude use None, Option as Maybe, Some
+from native.Bool use ltb
+from native.Nat use add-mul, zero-mul
+from native.List use drop, get_elem?, get_or, set, take, take-add, take-append-drop
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some-injective
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} {Holds : A → Type 0} where
+  pub each_append : (xs ys : List A) → Each Holds xs → Each Holds ys → Each Holds (xs ++ ys)
+  each_append [] ys _ right = right
+  each_append (x ∷ xs) ys (now, left) right = (now, each_append xs ys left right)
+
+  pub each_take : (n : ℕ) (xs : List A) → Each Holds xs → Each Holds (take n xs)
+  each_take zero xs _ = tt
+  each_take (suc n) [] _ = tt
+  each_take (suc n) (x ∷ xs) (now, rest) = (now, each_take n xs rest)
+
+  pub each_at : (xs : List A) (i : ℕ) {x : A} → Each Holds xs → get_elem? xs i ≡ Some x → Holds x
+  each_at [] i _ is = absurd grind_qf
+  each_at (x ∷ xs) zero (now, _) is = subst Holds (some-injective _ _ is) now
+  each_at (x ∷ xs) (suc i) (_, rest) is = each_at xs i rest is
+
+abbrev pub Slots : Type 0
+Slots = List (Maybe (List ℕ))
+
+still_empty : (slots : Slots) (i : ℕ) → get_or (slots ++ [ None ]) i None ≡ get_or slots i None
+still_empty [] zero = refl
+still_empty [] (suc i) = refl
+still_empty (x ∷ slots) zero = refl
+still_empty (x ∷ slots) (suc i) = still_empty slots i
+
+pub fits_more : (input : List ℕ) (size count : ℕ) (slots : Slots)
+    → Fits input size count slots → Fits input size count (slots ++ [ None ])
+fits_more input size count slots fits i out is = fits i out (sym (still_empty slots i) ∙ is)
+
+after_set : (slots : Slots) (i j : ℕ) (new found : Maybe (List ℕ))
+    → get_or (set slots i new) j None ≡ found
+    → (get_or slots j None ≡ found) ⊎ ((j ≡ i) × (new ≡ found))
+after_set [] i j new found is = inl is
+after_set (x ∷ slots) zero zero new found is = inr (refl, is)
+after_set (x ∷ slots) zero (suc j) new found is = inl is
+after_set (x ∷ slots) (suc i) zero new found is = inl is
+after_set (x ∷ slots) (suc i) (suc j) new found is = elim (after_set slots i j new found is) [
+  | inl old ↦ inl old
+  | inr (at, now) ↦ inr (ap suc at, now)
+]
+
+pub fits_set : (input : List ℕ) (size count : ℕ) (slots : Slots) (i : ℕ) (new : Maybe (List ℕ))
+    → Fits input size count slots
+    → ((out : List ℕ) → new ≡ Some out → Compresses (part input size count i) out)
+    → Fits input size count (set slots i new)
+fits_set input size count slots i new fits it j out is = elim (after_set slots i j new (Some out) is) [
+  | inl old ↦ fits j out old
+  | inr (at, now) ↦ subst (λ j. Compresses (part input size count j) out) (sym at) (it out now)
+]
+
+pub get_at : (slots : Slots) (i : ℕ) {x : Maybe (List ℕ)} → get_elem? slots i ≡ Some x → get_or slots i None ≡ x
+get_at [] i is = absurd grind_qf
+get_at (x ∷ slots) zero is = some-injective _ _ is
+get_at (x ∷ slots) (suc i) is = get_at slots i is
+
+nothing_first : (input : List ℕ) (size count i : ℕ) → i ≡ 0 → i < count → first input size count i ≡ []
+unfolding if◌then◌else◌
+nothing_first input size count i at lt =
+    ap (λ b. if b then take (i * size) input else input) (lt-ltb i count lt)
+    ∙ ap (λ n. take n input) {x = i * size} {y = 0} (ap (◌* size) at ∙ zero-mul size)
+
+next_part : (input : List ℕ) (size count i : ℕ) → i < count
+    → first input size count i ++ part input size count i ≡ first input size count (i + 1)
+unfolding if◌then◌else◌
+next_part input size count i lt = by (ltb i count) refl (ltb (i + 1) count) refl where
+  Next : (now after : Bool) → Type 0
+  Next now after =
+      (if now then take (i * size) input else input)
+      ++ (if after then take size (drop (i * size) input) else drop (i * size) input)
+      ≡ (if after then take ((i + 1) * size) input else input)
+  by : (now : Bool) → ltb i count ≡ now → (after : Bool) → ltb (i + 1) count ≡ after → Next now after
+  by true _ true _ = sym (take-add (i * size) size input) ∙ ap (λ n. take n input) (omega (add-mul i 1 size))
+  by true _ false _ = take-append-drop (i * size) input
+  by false past after _ = absurd (omega (ltb-false i count past, lt))
+
+pub one_more_part : (input : List ℕ) (size count i : ℕ) (outs : List (List ℕ)) (out : List ℕ)
+    → i < count
+    → UpTo input size count i outs
+    → Compresses (part input size count i) out
+    → UpTo input size count (i + 1) (outs ++ [ out ])
+one_more_part input size count i outs out lt so_far it = elim so_far [
+  | inl (at, none) ↦ inr (subst₂ Compresses (at_first at ∙ next_part input size count i lt)
+      (sym (ap (λ outs. joined (outs ++ [ out ])) none ∙ append-nil out)) it)
+  | inr before ↦ inr (subst₂ Compresses (next_part input size count i lt) (sym (joined_with outs out))
+      (append _ _ _ _ before it))
+] where
+  at_first : i ≡ 0 → part input size count i ≡ first input size count i ++ part input size count i
+  at_first at = ap (◌++ part input size count i) (sym (nothing_first input size count i at lt))
+
+pub all_parts : (input : List ℕ) (size count i : ℕ) (outs : List (List ℕ))
+    → 0 < count → count ≤ i → UpTo input size count i outs → Compresses input (joined outs)
+unfolding if◌then◌else◌
+all_parts input size count i outs some all so_far = elim so_far [
+  | inl (at, _) ↦ absurd omega
+  | inr it ↦ subst (λ b. Compresses (if b then take (i * size) input else input) (joined outs))
+      (le-ltb i count all) it
+]

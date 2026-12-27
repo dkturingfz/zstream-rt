@@ -3,12 +3,17 @@
 #![targets("x86_64-linux")]
 #![total]
 
+use core::sync::atomic::{AtomicUsize, Ordering};
 use zencode::{Ask, Encoder, Format};
 
 /// A shorter part isn't worth a thread.
 const LEAST: usize = 1 << 17;
 
-/// Compresses `input` on up to `threads` threads, this one included, as gzip of as many members. These come in the order
+/// So many parts are made for each thread. A thread that is done with one takes the next, so that none waits for long at
+/// the end.
+const SHARES: usize = 4;
+
+/// Compresses `input` on up to `threads` threads, this one included, as gzip of some members. These come in the order
 /// in which they are to be written. `level` is that of `zencode`.
 ///
 /// For a long file, call this for one piece after the other, such as 4 MiB for each thread: `append` of `specs` says
@@ -17,23 +22,95 @@ pub fn compress(input: &[u8], level: u8, threads: usize) -> Vec<Vec<u8>>
     ensures { specs.Compresses input.now (specs.joined result) }
     total_if { specs.exit_limit 0 < this-call.lock_limit }
 {
-    let parts = threads.min(input.len() / LEAST);
-    if parts < 2 {
-        let mut one = Vec::new();
-        one.push(member(input, level));
-        return one;
+    let shares = if threads < 2 { 1 } else { SHARES };
+    let size = (input.len() / threads.max(1) / shares).max(LEAST);
+    let count = (input.len() / size).max(1);
+    let next = AtomicUsize::new(0);
+    let mut made = together(input, size, count, level, threads.min(count), &next);
+
+    let mut slots: Vec<Option<Vec<u8>>> = Vec::new();
+    let mut i = 0;
+    while i < count {
+        slots.push(None);
+        i += 1;
     }
-    let (first, last) = input.split_at(input.len() - input.len() / parts);
-    let (last, mut all) = std::thread::join(
-        move || ensures { specs.Compresses last.now result } { member(last, level) },
-        move ||
-            requires { 0 < threads }
-            ensures { specs.Compresses first.now (specs.joined result) }
-            total_if { specs.exit_limit 0 < this-call.lock_limit }
-        { compress(first, level, threads - 1) },
-    );
-    all.push(last);
+    while let Some(Made { i, out }) = made.pop() {
+        slots[i] = Some(out);
+    }
+    let mut all = Vec::new();
+    let mut i = 0;
+    while i < count {
+        // Each has been made. The proof is spared that, since this would make it.
+        let out = match slots[i].take() {
+            Some(out) => out,
+            None => member(part(input, size, count, i), level),
+        };
+        all.push(out);
+        i += 1;
+    }
     all
+}
+
+/// Part `i`, compressed
+#[derive(Drop)]
+struct Made {
+    i: usize,
+    out: Vec<u8>,
+}
+
+/// Part `i` of `count`, each of `size` bytes but the last, which has the rest.
+fn part(input: &[u8], size: usize, count: usize, i: usize) -> &[u8]
+    requires { i < count × (count - 1) * size ≤ length input.now }
+    ensures { result.now ≡ specs.part input.now size count i }
+{
+    let rest = input.split_at(i * size).1;
+    if i + 1 < count { rest.split_at(size).0 } else { rest }
+}
+
+/// Makes parts on `threads` threads, this one included, until `next` has got to `count`. Gives each with its number.
+fn together(
+    input: &[u8],
+    size: usize,
+    count: usize,
+    level: u8,
+    threads: usize,
+    next: &AtomicUsize,
+) -> Vec<Made>
+    requires { (count - 1) * size ≤ length input.now }
+    ensures { specs.Each (specs.IsPart input.now size count) result }
+    total_if { specs.exit_limit 0 < this-call.lock_limit }
+{
+    if threads < 2 {
+        return alone(input, size, count, level, next);
+    }
+    let (mut made, mut others) = std::thread::join(
+        move ||
+            requires { (count - 1) * size ≤ length input.now }
+            ensures { specs.Each (specs.IsPart input.now size count) result }
+        { alone(input, size, count, level, next) },
+        move ||
+            requires { (count - 1) * size ≤ length input.now × 0 < threads }
+            ensures { specs.Each (specs.IsPart input.now size count) result }
+            total_if { specs.exit_limit 0 < this-call.lock_limit }
+        { together(input, size, count, level, threads - 1, next) },
+    );
+    made.append(&mut others);
+    made
+}
+
+fn alone(input: &[u8], size: usize, count: usize, level: u8, next: &AtomicUsize) -> Vec<Made>
+    requires { (count - 1) * size ≤ length input.now }
+    ensures { specs.Each (specs.IsPart input.now size count) result }
+{
+    let mut made = Vec::new();
+    for _ in 0..count {
+        let i = next.fetch_add(1, Ordering::Relaxed);
+        if i >= count {
+            break;
+        }
+        made.push(Made { i, out: member(part(input, size, count, i), level) });
+    }
+    made
 }
 
 /// Compresses `input` as one member.

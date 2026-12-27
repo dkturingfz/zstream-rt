@@ -1,14 +1,19 @@
 -- What it means that bytes are gzip of an input, such that more may follow.
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌
 from Rattle.gunzip.specs.Reference use gunzip, header, member
 from Rattle.gunzip.specs.Rest use members, prepend
 from Rattle.gunzip.specs.Whole use gunzip_member, prepend_same, rest_of_file
-from Rattle.format.specs.Parser use and_then, next, times
+from Rattle.format.specs.Parser use and_then, next, times, if◌then◌else◌
 pub from Rattle.os.specs.Local use exit_limit
 from Rattle.zencode.specs use Decodes
 from Rattle.zencode.types use Format
+from Rattle.members.types use Made
+from RattleGenerated.Prelude use None, Option as Maybe, Some
+from native.Bool use ltb
+from native.List use drop, get_or, take
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -67,6 +72,29 @@ pub append : (a b x y : List ℕ) → Compresses a x → Compresses b y → Comp
 append a b x y first second rest =
     ap gunzip (append_assoc x y rest) ∙ first (y ++ rest) ∙ ap (prepend a) (continues b y second rest)
     ∙ prepend_same a b (members rest)
+
+-- Part `i` of `count`, each of `size` bytes but the last, which has the rest
+abbrev pub part : (input : List ℕ) (size count i : ℕ) → List ℕ
+part input size count i = if ltb (i + 1) count then take size (drop (i * size) input) else drop (i * size) input
+
+abbrev pub IsPart : (input : List ℕ) (size count : ℕ) → Made → Type 0
+IsPart input size count made = (made.i < count) × Compresses (part input size count made.i) made.out
+
+abbrev pub Each : {A : Type 0} → (A → Type 0) → List A → Type 0
+Each Holds [] = Unit
+Each Holds (x ∷ xs) = Holds x × Each Holds xs
+
+-- What stands in slot `i`, if something does, is part `i`.
+abbrev pub Fits : (input : List ℕ) (size count : ℕ) → List (Maybe (List ℕ)) → Type 0
+Fits input size count slots =
+    (i : ℕ) (out : List ℕ) → get_or slots i None ≡ Some out → Compresses (part input size count i) out
+
+-- The first `i` parts
+abbrev pub first : (input : List ℕ) (size count i : ℕ) → List ℕ
+first input size count i = if ltb i count then take (i * size) input else input
+
+abbrev pub UpTo : (input : List ℕ) (size count i : ℕ) → List (List ℕ) → Type 0
+UpTo input size count i outs = ((i ≡ 0) × (outs ≡ [])) ⊎ Compresses (first input size count i) (joined outs)
 
 pub joined_with : (xs : List (List ℕ)) (x : List ℕ) → joined (xs ++ [ x ]) ≡ joined xs ++ x
 joined_with [] x = append-nil x

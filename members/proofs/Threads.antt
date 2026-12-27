@@ -1,13 +1,18 @@
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, None
 mod Threads {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌
 use Rattle.members.crate.needs {𝓁} as needs
-from Rattle.members.specs use Compresses, append, joined, joined_with, of_member
+from Rattle.format.specs.Parser use if◌then◌else◌
+from Rattle.lemmas.specs.Base use le-ltb, lt-ltb
+from Rattle.members.crate.proofs.Parts use
+    all_parts, each_append, each_at, each_take, fits_more, fits_set, get_at, one_more_part
+from Rattle.members.specs use Compresses, Each, of_member, part
 from Rattle.zencode.specs use Ask, Decodes, Feeds, Progress, Status, Wrapped, begin, begins, never_more
 from Rattle.zencode.types use Format
-from native.List use length, length-append, length-replicate, length-take, replicate, take, take-append-drop
-from std.List use List, [], ◌++◌, ◌∷◌
+from native.List use drop, get_or, length, length-append, length-replicate, length-set, length-take, replicate, take
+from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
+from std.Option use some-injective
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 take_all : (xs : List ℕ) → take (length xs) xs ≡ xs
@@ -47,13 +52,73 @@ member-returns known =
             length-replicate {A = ℕ} (known.len.result + known.len-2.result / 1024 * 6 + 31) 0,
             ap length known.new-out.ensures.value, known.len.ensures.value, known.len-2.ensures.value)))
 
+pub compress-loop-i-preserved : needs.compress-loop-i-preserved-goal
+compress-loop-i-preserved known =
+    let (all, inside, fits) = known.loop-i.invariant in
+    rw (known.push.ensures.value)
+      (omega (all, known.i.is, ap length known.push.ensures.value, length-append known.loop-i.slots [ None ]),
+        omega (known.i.is, known.loop-i-test.is),
+        fits_more _ _ _ known.loop-i.slots fits)
+
+pub compress-in_bounds-value : needs.compress-in_bounds-value-goal
+compress-in_bounds-value known =
+    let (all, _, made) = known.loop-made.invariant in
+    omega ((each_at known.loop-made.made _ made (sym known.pop.ensures.last ∙ known.in-Some.is)).0, all,
+      ap length known.deref_mut.ensures.before)
+
+pub compress-loop-made-preserved : needs.compress-loop-made-preserved-goal
+compress-loop-made-preserved known =
+    let (all, fits, made) = known.loop-made.invariant in
+    let (_, it) = each_at known.loop-made.made _ made (sym known.pop.ensures.last ∙ known.in-Some.is) in
+    rw (sym known.deref_mut.ensures.after, known.end-value, known.deref_mut.ensures.before, known.pop.ensures.rest)
+      (length-set _ _ _ ∙ all,
+        fits_set _ _ _ known.loop-made.slots _ _ fits (λ out is. subst (Compresses _) (some-injective _ _ is) it),
+        each_take _ _ made)
+
+pub compress-loop-i-2-preserved : needs.compress-loop-i-2-preserved-goal
+compress-loop-i-2-preserved known =
+    let (all, fits, inside, so_far) = known.loop-i-2.invariant in
+    let i = known.loop-i-2.i in
+    let made : Compresses (part known.args.input.now known.max-size.result known.max-count.result i)
+        known.match-take.out =
+          elim known.match-take.branch [
+            | inl way ↦ rw way.out-is (fits i _
+                (ap (λ slots. get_or slots i None) (sym known.deref_mut-2.ensures.before)
+                ∙ get_at known.deref_mut-2.result.old i known.element-value.is
+                ∙ sym known.take.ensures.value ∙ way.in-Some-take.is))
+            | inr way ↦ rw way.out-is (subst (λ input. Compresses input way.member-out.result) way.part.ensures.value
+                way.member-out.ensures.value)
+          ] in
+    rw (sym known.deref_mut-2.ensures.after, known.end-value, known.deref_mut-2.ensures.before, known.i.is,
+        known.push-2.ensures.value)
+      (length-set _ _ _ ∙ all,
+        fits_set _ _ _ known.loop-i-2.slots i _ fits (λ out is. absurd (let new = known.take.ensures.unnamed-2 in grind_qf)),
+        omega known.loop-i-2-test.is,
+        one_more_part _ _ _ i _ _ known.loop-i-2-test.is so_far made)
+
 pub compress-returns : needs.compress-returns-goal
 compress-returns known =
-    let (one, two) = known.join-last.ensures.value in
-    let halves = known.split_at-first.ensures in
-    let whole : known.split_at-first.result.0.now ++ known.split_at-first.result.1.now ≡ known.args.input.now =
-      rw (halves.front, halves.rest) (take-append-drop _ known.args.input.now) in
-    let all = append known.split_at-first.result.0.now known.split_at-first.result.1.now
-          (joined known.join-last.result.1) known.join-last.result.0 two.lower one.lower in
-    subst (λ input. Compresses input (joined known.borrow-push-2.new)) whole
-      (subst (Compresses _) (sym (ap joined known.push-2.ensures.value ∙ joined_with known.join-last.result.1 _)) all)
+    let (_, _, _, so_far) = known.loop-i-2.invariant in
+    all_parts _ _ _ _ _ (omega known.max-count.ensures.value) (omega known.loop-i-2-test.is) so_far
+
+pub part-returns : needs.part-returns-goal
+unfolding if◌then◌else◌
+part-returns known =
+    let rest = drop (known.args.i * known.args.size) known.args.input.now in elim known.if-i-count.branch [
+  | inl way ↦ ap (λ s. s.now) way.value-is ∙ way.split_at.ensures.front
+      ∙ ap (take known.args.size) known.split_at-rest.ensures.rest
+      ∙ sym (ap (λ b. if b then take known.args.size rest else rest) (lt-ltb _ _ way.if-i-count.is))
+  | inr way ↦ ap (λ s. s.now) way.value-is ∙ known.split_at-rest.ensures.rest
+      ∙ sym (ap (λ b. if b then take known.args.size rest else rest) (le-ltb _ _ way.if-i-count.is))
+]
+
+pub together-returns : needs.together-returns-goal
+together-returns known =
+    let (one, two) = known.join-made.ensures.value in
+    subst (Each _) (sym known.append.ensures.elements) (each_append _ _ one.lower two.lower)
+
+pub alone-loop-input-preserved : needs.alone-loop-input-preserved-goal
+alone-loop-input-preserved known =
+    subst (Each _) (sym known.push.ensures.value)
+      (each_append _ _ known.loop-input.invariant ((known.if-i-count.is,
+        subst (λ input. Compresses input known.member.result) known.part.ensures.value known.member.ensures.value), tt))

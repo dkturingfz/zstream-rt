@@ -1,10 +1,33 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌
+from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 use Rattle.members.crate.given {𝓁} as given
+from Rattle.members.specs use Each, Fits, IsPart, UpTo
+from native.List use length
+from std.Path use ◌≡◌
 
-abbrev pub compress-size : given.compress-size-type
-compress-size input level threads = 2 * threads
+abbrev pub together-size : given.together-size-type
+together-size input size count level threads next = 2 * threads
 
-abbrev pub compress-closure-2-FnOnce-call_once-size : given.compress-closure-2-FnOnce-call_once-size-type
-compress-closure-2-FnOnce-call_once-size outer-ghosts self = λ _. 2 * (self.threads - 1) + 1
+abbrev pub together-closure-2-FnOnce-call_once-size : given.together-closure-2-FnOnce-call_once-size-type
+together-closure-2-FnOnce-call_once-size outer-ghosts self = λ _. 2 * (self.threads - 1) + 1
+
+abbrev pub compress : given.compress-given
+compress = record {
+  loop-i = λ now.
+      (length now.slots ≡ now.i) × (now.i ≤ now.count) × Fits now.args.input.now now.size now.count now.slots;
+  loop-i-measure = λ now. now.count - now.i;
+  loop-made = λ now.
+      (length now.slots ≡ now.count) × Fits now.args.input.now now.size now.count now.slots
+      × Each (IsPart now.args.input.now now.size now.count) now.made;
+  loop-made-measure = λ now. length now.made;
+  loop-i-2 = λ now.
+      (length now.slots ≡ now.count) × Fits now.args.input.now now.size now.count now.slots
+      × (now.i ≤ now.count) × UpTo now.args.input.now now.size now.count now.i now.all;
+  loop-i-2-measure = λ now. now.count - now.i;
+}
+
+abbrev pub alone : given.alone-given
+alone = record {
+  loop-input = λ now. Each (IsPart now.args.input.now now.args.size now.args.count) now.made;
+}

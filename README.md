@@ -19,7 +19,7 @@ repetitive data of some kinds, and on files below about 1 KiB. See [`bench`](ben
 | `//zdeflate` | A DEFLATE encoder. `feed` takes input, and flushes or ends the stream if asked. `//zencode` uses it. |
 | `//zencode` | An encoder of a gzip member or a zlib stream, with its header and checksum. |
 | `//blocks` | The blocks of a DEFLATE stream, from literals and matches. `//zdeflate` uses it. |
-| `//members` | Compresses gzip on several threads, as one member for each. |
+| `//members` | Compresses gzip on several threads, as members that make one file. |
 | `//files` | Decodes or compresses a whole gzip file, from one descriptor to another. The compressor takes several threads. |
 
 `//unpack` and `//pack` are programs for tests and trials. Their own loops have no contract, but those of `//files` do.
@@ -120,24 +120,25 @@ file descriptors, and go on until the input ends. Their contracts, in `files/spe
 - `Failed`, or `false`, means that the last call gave an error, or was a write that took nothing. A read that a signal
   cut short is tried again.
 
-`//members` is what `gzip` runs on several threads: `compress(input, level, threads)` cuts the input into parts of the same
-length, at least 128 KiB each, and gives one gzip member for each. By its contract the reference decodes them together to
-the input, and goes on with whatever follows them. So the results for many pieces are one gzip file, as `append` in its
-`specs` says.
+`//members` is what `gzip` runs on several threads: `compress(input, level, threads)` cuts the input into four parts
+of the same length for each thread, at least 128 KiB each, and gives one gzip member for each part. A thread that is
+done with a part takes the next one that is left. By its contract the reference decodes them together to the input,
+and goes on with whatever follows them. So the results for many pieces are one gzip file, as `append` in its `specs`
+says.
 
 This is `gzip` of `//files` on 68 MB of mixed files, from a file to a file, on 4 processors, median of 9 runs:
 
 | Level | Threads | MB/s | Size |
 | --- | ---: | ---: | ---: |
-| 1 | 1 | 297 | 32.7% |
-| 1 | 2 | 407 | 32.7% |
-| 1 | 4 | 597 | 32.7% |
-| 6 | 1 | 166 | 27.2% |
-| 6 | 2 | 245 | 27.2% |
-| 6 | 4 | 349 | 27.2% |
+| 1 | 1 | 316 | 32.7% |
+| 1 | 2 | 459 | 32.7% |
+| 1 | 4 | 663 | 32.7% |
+| 6 | 1 | 171 | 27.2% |
+| 6 | 2 | 258 | 27.3% |
+| 6 | 4 | 389 | 27.3% |
 
 This machine doesn't get to four times the speed in any way: at level 6, four programs at once, with one thread each, get to
-411 MB/s together.
+443 MB/s together.
 
 ## What is checked
 

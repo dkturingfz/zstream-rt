@@ -61,8 +61,8 @@ pub fn gunzip(input: u32, output: u32) -> Ending
 }
 
 /// Compresses `input` to `output` as gzip, until the input ends, on up to `threads` threads, this one included. Gives
-/// whether it got there: if not, a read or a write failed. `level` is that of `zencode`. It writes one member for each
-/// 4 MiB, more or less, and takes about 10 MiB of memory for each thread.
+/// whether it got there: if not, a read or a write failed. `level` is that of `zencode`. It writes a member for each 4
+/// MiB on one thread, and for each MiB on several, more or less, and takes about 10 MiB of memory for each thread.
 #[never_panics]
 pub fn gzip(input: u32, output: u32, level: u8, threads: usize) -> bool
     always io { specs.Own (specs.Since io.old (specs.Moving input output)) io.log }
