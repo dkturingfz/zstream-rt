@@ -72,7 +72,11 @@ fn pass(data: &[u8], start: usize, stop: usize, heads: &mut [u16], blocks: &mut 
                 at += len;
                 done = at;
                 if data.len() - at >= 8 {
-                    heads[crate::fast::slot(load64(data, at - 2))] = (at - 2 & 0xffff) as u16;
+                    note(data, at - len + 1, heads);
+                    note(data, at - len + 2, heads);
+                    note(data, at - len / 2, heads);
+                    note(data, at - 2, heads);
+                    note(data, at - 1, heads);
                 }
                 continue;
             }
@@ -85,6 +89,15 @@ fn pass(data: &[u8], start: usize, stop: usize, heads: &mut [u16], blocks: &mut 
         done = stop;
     }
     done
+}
+
+/// Makes `at` the last place with its hash.
+#[inline(always)]
+fn note(data: &[u8], at: usize, heads: &mut [u16])
+    requires { (at + 8 ≤ length data.now) × (length heads.old ≡ types.fast-SLOTS) }
+    ensures { length heads.new ≡ length heads.old }
+{
+    heads[slot(load64(data, at))] = (at & 0xffff) as u16;
 }
 
 /// How long the match of two places is. Most are short, and take one step.

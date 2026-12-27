@@ -1,9 +1,10 @@
 # Searches for a better compressor
 
-Two experiments. The programs here aren't proved or part of the library.
+Three experiments. The programs here aren't proved or part of the library.
 
 - The first, below, looked for smaller output, and found nothing worth its cost.
 - The second looked at size and speed together, for how each level looks for matches. **`//zdeflate` has what it found.**
+- The third changed the algorithm of level 1, one idea after the other. **`//zdeflate` has the one that was best.**
 
 ## Size and speed together
 
@@ -28,6 +29,33 @@ size and speed, and these it measures. It runs on a copy of the module in which 
 ```sh
 python3 search/levels.py bazel-bin/bench/encode/encode TRAIN HELD 60
 ```
+
+## The algorithm of level 1
+
+Here no program searches. Each idea is written by hand into a copy without proofs and timed in turns with the old one. The
+rules were set before: 24 files to choose by, and then one measurement on files of 16 other kinds. An idea had to give 2%
+fewer bytes in no more time, or take 5% less time for no more bytes, with no file more than 2% larger or 5% slower.
+[`fast.txt`](fast.txt) has every setting that was tried, 58 of them next to the old one. This is what each idea did by itself:
+
+| Idea | Size | Time |
+| --- | ---: | ---: |
+| **Note five places inside a match, in place of one** | −3.6% | −3% |
+| Extend a match to the left | −2.1% | +4% |
+| Look one place further before taking a match | −3.9% | +9% |
+| Two places for each hash | −2.7% | +27% |
+| Look at two places at once | −1.4% | +1% |
+| Try the last distance first | −0.8% | +3% |
+| Keep 16 more bits of the hash, to look at fewer places | −0.1% | +12% |
+| A table of half the size | +1.7% | −7% |
+| One of twice the size | −1.1% | +9% |
+| Hash 6 bytes | +0.6% | −1% |
+| Hash 4 bytes | +1.8% | +2% |
+
+The first was chosen. It gives longer matches, so there are fewer tokens, which saves more time than the notes take. On the
+16 files it gave −2.2% and −1.9%, but one file was 2.3% larger, so by the rules **it failed**. The copy noted later places
+first, and so an earlier place with the same hash replaced them. The version for the library notes them in order. It got
+another 16 files, of kinds not used before, with the same rules: **−2.8% and −2.6%**, no file larger, and none more than 1.1%
+slower. Its proof is one contract of two lines.
 
 ## Size alone
 

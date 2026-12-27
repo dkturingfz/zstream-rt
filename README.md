@@ -96,13 +96,13 @@ source code, JSON, XML and text), next to level 6 of zlib 1.4 and of zlib-rs 0.6
 
 | Level | Size, zlib | Speed, zlib | Size, zlib-rs | Speed, zlib-rs |
 | --- | ---: | ---: | ---: | ---: |
-| 1 | 23.8% larger | 9.7 times | 20.7% larger | 4.1 times |
+| 1 | 19.4% larger | 9.9 times | 16.2% larger | 4.3 times |
 | 6 | 0.7% smaller | 4.9 times | 3.2% smaller | 2.1 times |
 | 8 | 3.1% smaller | 3.2 times | 5.6% smaller | 1.4 times |
 | 10 | 4.2% smaller | 1.8 times | 6.6% smaller | 0.75 times |
 
-Next to level 1 of zlib-rs, level 1 is 16% smaller and 1.1 times as fast. That is a mean: on some text that compresses well
-it is up to 13% slower. At level 6 it is faster than zlib-rs at any level but 1. On small inputs, from 20 bytes on, it is no
+Next to level 1 of zlib-rs, level 1 is 19% smaller and 1.2 times as fast. That is a mean: on some text that compresses well
+it is up to 12% slower. At level 6 it is faster than zlib-rs at any level but 1. On small inputs, from 20 bytes on, it is no
 slower than zlib-rs at level 6. On data that repeats itself throughout it has 0.6 to 0.8 of the speed, for fewer bytes.
 [`bench`](bench/README.md) has it all. `//pack` takes 1.3 MiB
 of memory at level 1, 1.6 MiB at level 6 and 2.1 MiB at level 10, all in all.
@@ -130,15 +130,15 @@ This is `gzip` of `//files` on 68 MB of mixed files, from a file to a file, on 4
 
 | Level | Threads | MB/s | Size |
 | --- | ---: | ---: | ---: |
-| 1 | 1 | 316 | 32.7% |
-| 1 | 2 | 459 | 32.7% |
-| 1 | 4 | 663 | 32.7% |
-| 6 | 1 | 171 | 27.2% |
-| 6 | 2 | 258 | 27.3% |
-| 6 | 4 | 389 | 27.3% |
+| 1 | 1 | 325 | 31.8% |
+| 1 | 2 | 451 | 31.8% |
+| 1 | 4 | 625 | 31.8% |
+| 6 | 1 | 172 | 27.2% |
+| 6 | 2 | 229 | 27.3% |
+| 6 | 4 | 370 | 27.3% |
 
 This machine doesn't get to four times the speed in any way: at level 6, four programs at once, with one thread each, get to
-443 MB/s together.
+439 MB/s together.
 
 ## What is checked
 

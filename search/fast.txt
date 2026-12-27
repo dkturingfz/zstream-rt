@@ -1,0 +1,76 @@
+# Every setting that was tried for level 1, next to the old one. The rounds in order, 9 to 41 turns each. dev: the 24 files to
+# choose by, new: the first 16 others. after: which places in a match are noted, bits: of the table, back: extends to the left,
+# two: two places at once, rep: tries the last distance, ways: two places for each hash, tag: more bits of the hash
+dev   1 size +0.00% time +0.0% | worst size cpp +0.0% time cpp +0% best time cpp +0% | base
+dev  11 size +0.00% time +2.2% | worst size cpp +0.0% time pak +16% best time html -1% | {}
+dev  12 size +1.70% time -7.0% | worst size svg +2.9% time json +0% best time csv -15% | {'bits': 12}
+dev  13 size -1.05% time +9.1% | worst size csv -0.2% time elf2 +22% best time html -1% | {'bits': 14}
+dev  14 size -1.51% time +13.8% | worst size csv -0.3% time elf2 +38% best time html -3% | {'bits': 15}
+dev  15 size +1.83% time +2.1% | worst size html +6.7% time elf +10% best time table -3% | {'hash': 4}
+dev  16 size +0.57% time -1.4% | worst size elf2 +4.8% time table +4% best time elf2 -9% | {'hash': 6}
+dev  17 size +1.16% time +1.4% | worst size cpp +2.2% time po +4% best time table -1% | {'after': 0}
+dev  18 size -0.78% time -1.3% | worst size csv -0.1% time po +1% best time cpp -3% | {'after': 2}
+dev  19 size -1.80% time -0.2% | worst size ttf -0.6% time elf2 +4% best time html -5% | {'after': 3}
+dev  20 size -2.10% time +4.0% | worst size csv -0.6% time cpp +8% best time csv +1% | {'back': 1}
+dev  21 size +0.74% time -1.0% | worst size ttf +3.0% time ts +3% best time elf2 -5% | {'skip': 16}
+dev  22 size -0.22% time -0.0% | worst size csv +0.1% time so +3% best time headers -3% | {'skip': 64}
+dev  23 size -0.09% time +12.0% | worst size pod +0.2% time csv +18% best time xml +5% | {'tag': 1}
+dev  24 size -1.42% time +0.6% | worst size csv -0.4% time cpp +6% best time ttf -6% | {'two': 1}
+dev  25 size -0.81% time +2.5% | worst size csv +0.5% time elf2 +9% best time html -8% | {'rep': 1}
+dev  26 size -2.68% time +26.6% | worst size elf2 -0.8% time svg +35% best time ttf +16% | {'ways': 1}
+dev  27 size -3.92% time +9.0% | worst size ttf -1.0% time pod +14% best time csv +3% | {'lazy': 1}
+dev   1 size +0.00% time +0.0% | worst size cpp +0.0% time cpp +0% best time cpp +0% | base
+dev  11 size -1.80% time -1.8% | worst size ttf -0.6% time elf2 +1% best time html -5% | {'after': 3}
+dev  12 size -1.89% time +0.3% | worst size csv -0.7% time json +4% best time csv -4% | {'after': 3, 'two': 1}
+dev  13 size -2.41% time -2.4% | worst size ttf -0.8% time csv +1% best time html -5% | {'after': 4}
+dev  14 size -2.37% time -2.8% | worst size ttf -0.8% time elf2 -1% best time html -8% | {'after': 5}
+dev  15 size -2.08% time -0.5% | worst size ttf -0.5% time elf2 +4% best time html -6% | {'after': 7}
+dev  16 size -0.82% time +0.3% | worst size ttf -0.2% time elf2 +3% best time table -3% | {'after': 6}
+dev  17 size +0.00% time -7.8% | worst size elf +1.4% time css -2% best time csv -15% | {'after': 3, 'bits': 12}
+dev  18 size -0.14% time -5.5% | worst size pod +1.1% time json +3% best time csv -17% | {'after': 3, 'two': 1, 'bits': 12}
+dev  19 size -0.61% time -6.9% | worst size elf2 +0.9% time css +2% best time csv -19% | {'after': 4, 'two': 1, 'bits': 12}
+dev  20 size -3.37% time +2.5% | worst size csv -1.3% time elf2 +6% best time table -2% | {'after': 3, 'back': 1}
+dev  21 size -1.53% time -0.3% | worst size ttf +0.2% time json +4% best time csv -5% | {'after': 3, 'two': 1, 'skip': 16}
+dev  22 size -3.27% time +2.9% | worst size csv -1.0% time css +7% best time csv -1% | {'after': 3, 'two': 1, 'back': 1, 'skip': 16}
+dev  23 size -1.42% time +0.2% | worst size elf2 +3.1% time ts +6% best time elf2 -7% | {'after': 3, 'two': 1, 'hash': 6}
+dev  24 size -1.17% time -0.6% | worst size elf2 +4.0% time python +7% best time elf2 -5% | {'after': 3, 'hash': 6}
+dev  25 size -2.56% time +0.3% | worst size csv -0.7% time json +4% best time csv -4% | {'after': 4, 'two': 1}
+dev  26 size +0.29% time -6.8% | worst size ttf +2.2% time css +2% best time csv -19% | {'after': 3, 'two': 1, 'skip': 16, 'bits': 12}
+dev  27 size -2.06% time +3.1% | worst size elf2 +1.0% time json2 +10% best time csv -8% | {'after': 3, 'lazy': 1, 'bits': 12}
+dev   1 size +0.00% time +0.0% | worst size cpp +0.0% time cpp +0% best time cpp +0% | base
+dev  11 size -2.37% time -1.4% | worst size ttf -0.8% time cpp +1% best time html -6% | {'after': 5}
+dev  12 size -0.52% time -7.7% | worst size pyc +1.2% time json -2% best time csv -14% | {'after': 5, 'bits': 12}
+dev  13 size -3.02% time -2.4% | worst size ttf -1.0% time elf2 -0% best time html -7% | {'after': 8}
+dev  14 size -0.95% time -7.2% | worst size elf +1.1% time json -2% best time csv -15% | {'after': 8, 'bits': 12}
+dev  15 size -2.76% time -1.8% | worst size ttf -1.1% time elf2 +1% best time html -8% | {'after': 9}
+dev  16 size -0.77% time -7.0% | worst size pyc +1.0% time css -1% best time csv -16% | {'after': 9, 'bits': 12}
+dev  17 size -3.64% time -2.2% | worst size ttf -1.2% time elf2 +1% best time html -8% | {'after': 10}
+dev  18 size -1.48% time -7.7% | worst size pyc +0.8% time json -2% best time csv -14% | {'after': 10, 'bits': 12}
+dev  19 size -2.52% time -1.7% | worst size ttf -1.0% time so +1% best time html -7% | {'after': 13}
+dev  20 size -0.67% time -6.5% | worst size pyc +1.0% time json -2% best time csv -14% | {'after': 13, 'bits': 12}
+dev  21 size -2.72% time -4.1% | worst size elf2 +0.2% time json +3% best time csv -13% | {'after': 5, 'back': 1, 'bits': 12}
+dev  22 size -2.97% time -4.6% | worst size elf2 +0.1% time json +3% best time csv -13% | {'after': 8, 'back': 1, 'bits': 12}
+dev  23 size -0.66% time -8.4% | worst size pod +1.0% time json -3% best time csv -14% | {'after': 5, 'bits': 12, 'skip': 64}
+dev  24 size +3.06% time -11.8% | worst size html +11.4% time css -4% best time csv -19% | {'after': 5, 'bits': 11}
+dev  25 size -2.32% time -2.2% | worst size ttf +1.8% time css +1% best time svg -6% | {'after': 8, 'skip': 16}
+dev  26 size -1.06% time -7.3% | worst size elf2 +0.7% time json +3% best time csv -20% | {'after': 8, 'bits': 12, 'two': 1}
+dev  27 size -3.48% time -4.0% | worst size elf2 -0.1% time css +3% best time csv -12% | {'after': 10, 'bits': 12, 'back': 1}
+dev   1 size +0.00% time +0.0% | worst size cpp +0.0% time cpp +0% best time cpp +0% | base
+dev  11 size -3.64% time -3.2% | worst size ttf -1.2% time elf2 -1% best time html -9% | {'after': 10}
+dev  12 size -1.48% time -7.9% | worst size pyc +0.8% time json -1% best time csv -15% | {'after': 10, 'bits': 12}
+dev  13 size -4.08% time -1.5% | worst size ttf -1.3% time table +2% best time html -10% | {'after': 14}
+dev  14 size -1.76% time -5.9% | worst size pyc +0.8% time json +0% best time csv -14% | {'after': 14, 'bits': 12}
+dev  15 size -4.10% time -2.4% | worst size ttf -1.3% time so +1% best time html -12% | {'after': 15}
+dev  16 size -1.86% time -7.0% | worst size elf2 +0.8% time json -1% best time csv -13% | {'after': 15, 'bits': 12}
+dev  17 size -3.98% time -0.9% | worst size ttf -1.3% time table +3% best time html -8% | {'after': 16}
+dev  18 size -1.68% time -7.2% | worst size elf2 +0.2% time json -2% best time csv -13% | {'after': 10, 'bits': 12, 'skip': 64}
+dev  19 size -1.92% time -6.1% | worst size pyc +0.1% time json +0% best time csv -13% | {'after': 14, 'bits': 12, 'skip': 64}
+dev  20 size -3.79% time -4.4% | worst size elf2 -0.2% time json +3% best time csv -13% | {'after': 14, 'bits': 12, 'back': 1}
+dev  21 size -3.12% time -4.2% | worst size ttf +2.5% time json +4% best time ttf -14% | {'after': 14, 'bits': 12, 'back': 1, 'skip': 16}
+dev  22 size -3.02% time -5.6% | worst size elf2 +3.4% time table +2% best time html -12% | {'after': 10, 'hash': 6}
+new   1 size +0.00% time +0.0% | worst size archive +0.0% time archive +0% best time archive +0% | base
+new  11 size -2.21% time -1.9% | worst size ui +2.3% time ui +2% best time rbs -5% | {'after': 10}
+new  12 size -0.36% time -7.4% | worst size ui +3.2% time ui +3% best time otf -14% | {'after': 10, 'bits': 12}
+third, the version for the library, 81 turns, size and time for each file:
+size -2.80% time -2.62%
+bin -1.6/-1.7 cjs -4.3/-3.7 cmake -4.5/-5.0 headless_shell -6.8/-7.2 hyb -0.7/-1.8 mjs -2.5/-3.3 mo -2.6/-4.5 otp -0.0/+1.1 properties -4.5/-0.4 pyi -4.1/-3.1 s -3.3/-2.3 sdg -0.7/-0.7 sdv -0.0/-1.1 wasm -1.8/-3.0 xba -4.2/-4.2 xsl -2.8/-0.9
