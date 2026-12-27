@@ -206,3 +206,18 @@ dev  22 size +0.71% time -6.2% | worst size headless_shell +3.6% time java -2% b
 fifth, the proved version that was left out, 31 turns, size and time for each file:
 size +0.06% time -2.56%
 a +0.6/-5.3 go -0.0/-1.2 h -0.2/-1.9 html -0.3/-2.2 jmod +0.0/-3.1 js +0.0/-2.2 json +0.3/-0.5 map -0.2/-1.6 mjs +0.1/-1.7 node +0.1/-2.0 o +0.6/-3.1 pm -0.1/-2.3 py -0.1/-1.6 pyc +0.2/-2.5 rb -1.3/-1.7 s +0.4/-2.9 so +0.5/-4.7 svg -0.3/-3.5 ts -0.2/-1.2 ttf +0.5/-6.6 txt +0.3/-2.2 vim +0.3/-3.1 xml +0.6/-3.7 yaml -0.3/-0.6
+== the bests of rounds 9 to 13 on files they had not seen: fifth, and elf5 of 11 programs
+fifth   1 size +0.00% time +0.0% | worst size a +0.0% time a +0% best time a +0% | base
+fifth  11 size +0.00% time +1.7% | worst size a +0.0% time xml +4% best time map -0% | {}
+fifth  12 size +0.93% time -6.8% | worst size ttf +6.4% time jmod -0% best time ttf -15% | {'apart': 4096, 'hash': 6, 'limit': 1, 'notes': 311}
+fifth  13 size +1.32% time -8.0% | worst size ttf +6.6% time jmod -2% best time ttf -15% | {'apart': 4096, 'hash': 6, 'limit': 1, 'notes': 311, 'reuse': 1}
+fifth  14 size +1.06% time -7.6% | worst size ttf +6.6% time jmod -1% best time ttf -15% | {'apart': 4096, 'fill': 16, 'hash': 6, 'limit': 1, 'notes': 311, 'reuse': 1}
+fifth  15 size +1.46% time -10.1% | worst size ttf +7.4% time jmod -4% best time ttf -18% | {'apart': 8192, 'fill': 16, 'hash': 6, 'limit': 1, 'notes': 311, 'reuse': 1, 'wide': 1}
+fifth  16 size +1.34% time -9.6% | worst size ttf +7.3% time jmod -5% best time ttf -18% | {'apart': 8192, 'fill': 16, 'hash': 6, 'limit': 1, 'notes': 307, 'reuse': 1, 'wide': 1}
+elf5   1 size +0.00% time +0.0% | worst size callgrind-x86-linux +0.0% time callgrind-x86-linux +0% best time callgrind-x86-linux +0% | base
+elf5  11 size +0.00% time +3.6% | worst size callgrind-x86-linux +0.0% time perl +4% best time ctest +2% | {}
+elf5  12 size +3.63% time -8.4% | worst size callgrind-x86-linux +4.9% time lackey-amd64-linux -8% best time x86_64-linux-gnu-gcc-13 -11% | {'apart': 4096, 'hash': 6, 'limit': 1, 'notes': 311}
+elf5  13 size +3.88% time -8.7% | worst size callgrind-x86-linux +5.0% time gh -8% best time x86_64-linux-gnu-gcc-13 -11% | {'apart': 4096, 'hash': 6, 'limit': 1, 'notes': 311, 'reuse': 1}
+elf5  14 size +3.87% time -9.2% | worst size callgrind-x86-linux +5.0% time lackey-amd64-linux -8% best time x86_64-linux-gnu-gcc-13 -11% | {'apart': 4096, 'fill': 16, 'hash': 6, 'limit': 1, 'notes': 311, 'reuse': 1}
+elf5  15 size +4.16% time -11.0% | worst size callgrind-x86-linux +5.3% time gh -9% best time x86_64-linux-gnu-gcc-13 -13% | {'apart': 8192, 'fill': 16, 'hash': 6, 'limit': 1, 'notes': 311, 'reuse': 1, 'wide': 1}
+elf5  16 size +4.08% time -10.9% | worst size callgrind-x86-linux +5.3% time gh -9% best time x86_64-linux-gnu-gcc-13 -13% | {'apart': 8192, 'fill': 16, 'hash': 6, 'limit': 1, 'notes': 307, 'reuse': 1, 'wide': 1}

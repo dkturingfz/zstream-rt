@@ -89,6 +89,10 @@ changes were left: blocks of up to 4096 tokens, a note at every 16th place of lo
 gave −0.6% and −4.3% on the 83 files. As a proved version, on 24 files that hadn't been used, it was +0.1% and −2.6%, and the
 rule asked for 3%. **So it was left out**, and level 1 is as the rounds before made it.
 
+The bests of rounds 9 to 13, as the search had them, were also tried on those 24 files, and on 11 programs that hadn't been
+used. They are a trade and no gain: 7% to 10% less time for 0.9% to 1.5% more bytes, and 3.6% to 4.2% more on programs. A font
+got 7% larger. On the 83 files that they were chosen by, the bytes had seemed the same.
+
 ## Size alone
 
 This was on the encoder of Rattle's own example, before `//zdeflate`. The question was whether a machine search over its
